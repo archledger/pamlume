@@ -4,15 +4,18 @@
 extern crate renamed;
 use renamed::{Arguments, Context, Session, SessionFlags, Status};
 
+mod fixture;
+use fixture::event;
+
 struct Probe;
 
 impl Session for Probe {
-    fn open_session(_: &mut Context<'_>, _: SessionFlags, _: Arguments<'_>) -> Status {
-        Status::SESSION_ERR
+    fn open_session(ctx: &mut Context<'_>, f: SessionFlags, args: Arguments<'_>) -> Status {
+        event(ctx, args, 3, f.bits(), f.unknown_bits(), f.silent(), 0)
     }
 
-    fn close_session(_: &mut Context<'_>, _: SessionFlags, _: Arguments<'_>) -> Status {
-        Status::SESSION_ERR
+    fn close_session(ctx: &mut Context<'_>, f: SessionFlags, args: Arguments<'_>) -> Status {
+        event(ctx, args, 4, f.bits(), f.unknown_bits(), f.silent(), 0)
     }
 }
 

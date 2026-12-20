@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Build isolated Linux-PAM test consumers without loading their libraries."""
+"""Build Linux-PAM test consumers and run native cases only inside Bubblewrap."""
 
 import argparse
 import json
@@ -8,6 +8,8 @@ import re
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+from native import isolate
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,12 +21,14 @@ ENTRIES = {
     "Session": ("pam_sm_open_session", "pam_sm_close_session"),
     "Password": ("pam_sm_chauthtok",),
 }
+ALL_ENTRIES = tuple(name for group in ENTRIES.values() for name in group)
 MARKER = "pamlume_module_registration"
 BRIDGES = (
     "authenticate", "set_credentials", "check_account",
     "open_session", "close_session", "change_token",
 )
 SELECTION = "Probe: Authentication, Session"
+DIRECT_POLICY = "session required /fixture.so\n"
 
 
 def require_finished(messages, success):
@@ -96,7 +100,7 @@ def require_rejection(messages, returncode, stderr, package_id, expected):
             details = [error["message"], *(c["message"] for c in error["children"])]
             details.extend(s["label"] or "" for s in error["spans"])
             text = "\n".join(details)
-            if not all(item in text for item in items):
+            if not all(re.search(rf"(?<!\w){re.escape(item)}(?!\w)", text) for item in items):
                 raise ValueError(f"expected {expected}, got {details}")
 
 
@@ -121,6 +125,7 @@ crate-type = ["cdylib"]
 {dependency} = {{ package = "pamlume", path = {json.dumps(str(ROOT))} }}
 """)
     (project / "lib.rs").write_text("#![deny(warnings, unsafe_op_in_unsafe_fn)]\n" + source)
+    (project / "fixture.rs").write_bytes((CONSUMERS / "fixture.rs").read_bytes())
     target_dir = project.resolve() / "target"
 
     def cargo(*args, check=True):
@@ -208,9 +213,79 @@ def compile_suite(toolchain, profile):
         check(f"rejected {name}", control.replace(before, after), rejection=(code, items))
 
 
+def direct_cases(session):
+    if session:
+        return tuple("session-" + name for name in ENTRIES["Session"])
+    return (*ALL_ENTRIES, "panic", "panic-drop")
+
+
+def check_direct(case, output, stderr):
+    if case not in direct_cases(case.startswith("session-")):
+        raise ValueError(f"unknown direct case: {case}")
+    entry = case.removeprefix("session-")
+    diagnostics = ""
+    if case in ("panic", "panic-drop"):
+        entry = "pam_sm_authenticate"
+        expected = [(4, 1), (25, 1)]
+        # The two supported compilers differ on the thread ID in the default hook.
+        location = r"\nthread '<unnamed>'(?: \(2\))? panicked at fixture\.rs:\d+:\d+:\n"
+        note = "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+        diagnostics = location + ("fixture unwind\n" if case == "panic" else "Box<dyn Any>\n") + note
+        if case == "panic-drop":
+            diagnostics += location + "fixture disposal\n"
+    else:
+        expected = [(25, 1)] * 2 + [(3, 0)] * 4 + [(25, 1)] * 3
+        if entry == "pam_sm_authenticate":
+            expected += [(3, 1)]  # No active driver script.
+            expected += [(code, 1) for code in range(32)]
+        elif entry == "pam_sm_setcred":
+            expected += [(17, 0)] * 4 + [(3, 0)] + [(25, 1)] * 8
+        elif entry == "pam_sm_chauthtok":
+            expected += [(3, 0)] * 5 + [(25, 1)] * 4
+    if output != "".join(f"{entry} {status} {calls}\n" for status, calls in expected):
+        raise ValueError(f"{case}: unexpected direct results")
+    if not re.fullmatch(diagnostics, stderr):
+        raise ValueError(f"{case}: unexpected diagnostics")
+
+
+def build_driver(root):
+    driver = root / "driver"
+    source = ROOT / "tests" / "native" / "driver.c"
+    subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-UNDEBUG",
+                    "-Wl,--export-dynamic-symbol=pamlume_test_event", source.name,
+                    "-o", driver.resolve(), "-lpam", "-ldl", "-lmd"],
+                   cwd=source.parent, check=True, timeout=30)
+    return driver
+
+
+def native_module(root, toolchain, profile, session):
+    if session:
+        path = build_cdylib(root / "session", (CONSUMERS / "session.rs").read_text(),
+                            toolchain, profile, edition="2024", dependency="renamed")
+        return isolate.inspect_module(path, ENTRIES["Session"])
+    path = build_cdylib(root / "all", module_source(ENTRIES), toolchain, profile)
+    return isolate.inspect_module(path, ALL_ENTRIES)
+
+
+def direct_suite(toolchain, profile):
+    with TemporaryDirectory(prefix="pamlume-") as scratch:
+        root = Path(scratch)
+        driver = build_driver(root)
+        for session in (False, True):
+            module = native_module(root, toolchain, profile, session)
+            cases = direct_cases(session)
+            if not cases:
+                raise ValueError("empty direct selection")
+            for case in cases:
+                result = isolate.run_case(driver, module, DIRECT_POLICY, case)
+                identity, _, output = result.stdout.partition("\n")
+                check_direct(case, output, result.stderr)
+                print(f"ok: {identity} ({len(output.splitlines())} calls)", flush=True)
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(allow_abbrev=False)
-    parser.add_argument("command", choices=["compile"])
+    parser.add_argument("command", choices=["compile", "direct"])
     parser.add_argument("--toolchain", required=True)
     parser.add_argument("--profile", required=True, choices=["debug", "release"])
     args = parser.parse_args(argv)
@@ -221,4 +296,5 @@ def parse_args(argv=None):
 
 if __name__ == "__main__":
     args = parse_args()
-    compile_suite(args.toolchain, args.profile)
+    suite = {"compile": compile_suite, "direct": direct_suite}[args.command]
+    suite(args.toolchain, args.profile)

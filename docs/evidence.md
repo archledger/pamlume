@@ -172,3 +172,58 @@ builds covered every ordering of distinct, nonempty groups. Each dynamic
 symbol table defined exactly the selected functions and the marker.
 These are compile and static inspection results. They do not establish
 which object a loader uses, callback behavior or stack outcomes.
+
+## 2026-12-20: Direct calls in a private process
+
+How can a C caller verify the consumer it invoked and detect a missed or
+repeated callback, including after a panic?
+
+- Linux-PAM 1.7.3 [`pam_modules.h`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/include/security/pam_modules.h#L33-L64)
+  and [`_pam_types.h`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/include/security/_pam_types.h#L29-L124)
+  supply the prototypes, 32 results, selectors, phases and other flag masks.
+  The C driver type-checks the six prototypes and compares each named Rust
+  result and flag observation with the installed headers. Each direct call
+  gets a new [`pam_start_confdir`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_start.3.xml#L98-L105)
+  transaction and a matching [`pam_end`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_end.3.xml#L29-L76).
+  [Start initializes handlers](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_start.c)
+  so isolation and private service checks must precede start as well as `dlopen`.
+- [Bubblewrap 0.13.1](https://github.com/containers/bubblewrap/blob/v0.13.1/bwrap.xml)
+  copies the driver, module, service and check data into read-only mounts.
+  The child compares [namespace inode numbers](https://man7.org/linux/man-pages/man7/namespaces.7.html)
+  with the parent's for user, PID, IPC, network and mount isolation. It checks
+  non-root IDs, dropped capabilities, private paths and the exact service.
+  The only host mounts are seven individual read-only interpreter and runtime
+  files identified from the program headers and recursive `DT_NEEDED` lists.
+  The C driver uses the installed [libmd 1.3.0 `SHA256File`](https://github.com/guillemj/libmd/blob/1.3.0/include/sha2.h)
+  to rehash the mounted module and policy before loading. This adds one
+  test-only runtime file and leaves the Rust dependency list unchanged.
+  [Python 3.14 `subprocess.run`](https://docs.python.org/3.14/library/subprocess.html#subprocess.run)
+  bounds each launch to 30 seconds. Each response must identify the current
+  invocation, case and selected digest. There is no host execution fallback.
+- [GNU `readelf` 2.47](https://www.sourceware.org/binutils/docs-2.47/binutils/readelf.html)
+  checks the defined visible `pam_sm_*` functions. Linux man-pages 6.20
+  describes how [`dlsym`](https://man7.org/linux/man-pages/man3/dlsym.3.html)
+  also searches dependencies and why an x86-64 function reference can point
+  at the caller's procedure linkage table in [`dladdr`](https://man7.org/linux/man-pages/man3/dladdr.3.html).
+  The driver checks `dlerror` and compares the device and inode of the
+  owner of each resolved address with the mounted module. A lookup of
+  `free` through the same handle must have a different owner. The fixture's
+  required driver import also checks an address inside the callback code.
+  Events record the ownership check, operation, flags, comparison results,
+  counts and status. They omit addresses and all item and argument bytes.
+- Rust's [1.88.0](https://github.com/rust-lang/rust/blob/1.88.0/library/std/src/panicking.rs#L280-L307)
+  and [1.100.1](https://github.com/rust-lang/rust/blob/1.100.1/library/std/src/panicking.rs#L270-L296)
+  default panic hooks differ in their thread ID output. The runner permits
+  only the observed hook formats, including the second panic on payload
+  disposal. It checks the complete output, status 4 and one handler call,
+  followed by status 25 and one call on a fresh transaction in that process.
+
+On x86-64 Arch Linux (`pam` 1.7.3-1, glibc 2.44+r95+ga19add984c22-1),
+both compilers passed 10 isolated cases per profile in debug and release.
+Each run made 131 direct calls with 89 handler invocations, 42 pre-dispatch
+rejections and no prompts. The renamed session-only consumer exposed two
+PAM functions; its other four lookups failed. A failed launcher, a stale
+digest or invocation, and near-match compiler identifiers all failed their
+respective checks. These observations cover direct dispatch and ordinary
+unwinds on this image. Stack controls, other platforms, abort recovery and
+production use remain outside this evidence.

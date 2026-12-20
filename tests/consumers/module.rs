@@ -6,40 +6,58 @@ use pamlume::{
     Session, SessionFlags, Status,
 };
 
+mod fixture;
+use fixture::event;
+
 pub struct Probe;
 
 impl Authentication for Probe {
-    fn authenticate(_: &mut Context<'_>, _: AuthFlags, _: Arguments<'_>) -> Status {
-        Status::AUTH_ERR
+    fn authenticate(ctx: &mut Context<'_>, f: AuthFlags, args: Arguments<'_>) -> Status {
+        let detail = i32::from(f.disallow_null_token());
+        event(ctx, args, 0, f.bits(), f.unknown_bits(), f.silent(), detail)
     }
 
     fn set_credentials(
-        _: &mut Context<'_>,
-        _: pamlume::CredentialFlags,
-        _: Arguments<'_>,
+        ctx: &mut Context<'_>,
+        f: pamlume::CredentialFlags,
+        args: Arguments<'_>,
     ) -> Status {
-        Status::CRED_ERR
+        use pamlume::CredentialOperation;
+        let detail = match f.operation() {
+            CredentialOperation::Establish => 1,
+            CredentialOperation::Delete => 2,
+            CredentialOperation::Reinitialize => 3,
+            CredentialOperation::Refresh => 4,
+        };
+        event(ctx, args, 1, f.bits(), f.unknown_bits(), f.silent(), detail)
     }
 }
 
 impl Account for Probe {
-    fn check_account(_: &mut Context<'_>, _: AccountFlags, _: Arguments<'_>) -> Status {
-        Status::PERM_DENIED
+    fn check_account(ctx: &mut Context<'_>, f: AccountFlags, args: Arguments<'_>) -> Status {
+        let detail = i32::from(f.disallow_null_token());
+        event(ctx, args, 2, f.bits(), f.unknown_bits(), f.silent(), detail)
     }
 }
 
 impl Session for Probe {
-    fn open_session(_: &mut Context<'_>, _: SessionFlags, _: Arguments<'_>) -> Status {
-        Status::SESSION_ERR
+    fn open_session(ctx: &mut Context<'_>, f: SessionFlags, args: Arguments<'_>) -> Status {
+        event(ctx, args, 3, f.bits(), f.unknown_bits(), f.silent(), 0)
     }
 
-    fn close_session(_: &mut Context<'_>, _: SessionFlags, _: Arguments<'_>) -> Status {
-        Status::SESSION_ERR
+    fn close_session(ctx: &mut Context<'_>, f: SessionFlags, args: Arguments<'_>) -> Status {
+        event(ctx, args, 4, f.bits(), f.unknown_bits(), f.silent(), 0)
     }
 }
 
 impl Password for Probe {
-    fn change_token(_: &mut Context<'_>, _: PasswordFlags, _: Arguments<'_>) -> Status {
-        Status::AUTHTOK_ERR
+    fn change_token(ctx: &mut Context<'_>, f: PasswordFlags, args: Arguments<'_>) -> Status {
+        use pamlume::PasswordPhase;
+        let phase = match f.phase() {
+            PasswordPhase::Preliminary => 1,
+            PasswordPhase::Update => 2,
+        };
+        let detail = phase + 4 * i32::from(f.expired_only());
+        event(ctx, args, 5, f.bits(), f.unknown_bits(), f.silent(), detail)
     }
 }
