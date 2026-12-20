@@ -80,6 +80,8 @@ static void verify_policy(const char *path, const char *service)
     } else if (!strcmp(service, "stack-user")) {
         expect_rule(file, "auth required " MODULE " A ", service);
         expect_rule(file, "password required " MODULE " A ", service);
+    } else if (!strcmp(service, "stack-message")) {
+        expect_rule(file, "auth required " MODULE " A ", service);
     } else if (!strcmp(service, "stack-prelim-stop")) {
         expect_rule(file, "password required " MODULE " A ", service);
     } else if (!strcmp(service, "stack-required") || !strcmp(service, "stack-sufficient") ||
@@ -199,6 +201,7 @@ static _Thread_local int script = DISCONNECTED;
 static _Thread_local int calls, prompts;
 static _Thread_local int handle_id, returns;
 static _Thread_local int user_selector;
+static _Thread_local int message_selector;
 static _Thread_local bool parallel;
 static pthread_barrier_t rendezvous;
 struct observation {
@@ -220,6 +223,10 @@ int pamlume_test_event(const void *origin, int op, int bits, int unknown, int si
         if (user_selector) {
             assert(args == 'A' && (op == AUTH || op == TOKEN));
             return user_selector;
+        }
+        if (message_selector) {
+            assert(args == 'A' && op == AUTH && items == 1);
+            return message_selector;
         }
         if (parallel) {
             // Both independent transactions must be inside callbacks together.
@@ -434,6 +441,7 @@ static int step(pam_handle_t *handle, int op, int flags, int action)
 }
 
 #include "user.h"
+#include "message.h"
 
 struct transaction {
     const char *service;
@@ -519,6 +527,8 @@ int main(int argc, char **argv)
         struct transaction first = {name, 1}, second = {name, 2};
         if (!strcmp(name, "stack-user")) {
             user_stack();
+        } else if (!strcmp(name, "stack-message")) {
+            message_stack();
         } else if (!strcmp(name, "stack-parallel")) {
             pthread_t thread;
             assert(pthread_barrier_init(&rendezvous, NULL, 2) == 0);

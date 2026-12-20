@@ -505,3 +505,60 @@ conversation callback invocations, including delivery of a pending reply.
 The expected transcript has 17 events, 16 operations, 10 invocations and
 8 visible prompts. These are test expectations. Native confirmation requires
 the disposable VM and applies only to the tested operations and image.
+
+## 2026-12-20: Display-only messages
+
+How can a module submit literal bytes without taking ownership of a reply?
+
+- Linux-PAM 1.7.3 [`pam_ext.h`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/include/security/pam_ext.h)
+  defines `pam_info` and `pam_error` as macros that pass a null `char **`
+  to the variadic [`pam_prompt`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_prompt.3.xml).
+  [`_pam_types.h`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/include/security/_pam_types.h)
+  assigns `PAM_TEXT_INFO` (4) and `PAM_ERROR_MSG` (3). The installed headers
+  agree. The [application guide](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/adg/Linux-PAM_ADG.xml)
+  instructs modules to suppress messages under `PAM_SILENT`. The helper
+  takes no flags, so both methods check the current dispatch before calling it.
+- [`pam_vprompt`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_vprompt.c)
+  formats the message with `vasprintf`, invokes the conversation once and
+  returns its code. A fixed `%s` takes one [borrowed C string](https://doc.rust-lang.org/1.88.0/std/ffi/struct.CStr.html#method.as_ptr).
+  Neither the wrapper nor this helper clips the message to `PAM_MAX_MSG_SIZE`
+  (512). Allocation can fail and applications may impose their own limits.
+  Libpam can issue generic syslog diagnostics on conversation failure.
+- The [`pam_conv` contract](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_conv.3.xml)
+  requires an allocated response array on success. A display-only reply
+  string may be null. With no output requested, this libpam overwrites and
+  frees any supplied string and frees the array. Historical `pam_vprompt`
+  leak fixes [a4f79c12525](https://github.com/linux-pam/linux-pam/commit/a4f79c12525ff134ef9bcd141f7b5223e9772b9b)
+  and [cde46e48b82](https://github.com/linux-pam/linux-pam/commit/cde46e48b824a65d2697c20747167e40cf533c3a)
+  concern that cleanup. [PR #2](https://github.com/linux-pam/linux-pam/pull/2)
+  and [c8dc2b4](https://github.com/linux-pam/linux-pam/commit/c8dc2b4c2045bb44a038356751e0f0428afe1171)
+  concern an input consumer in `pam_exec` that received success with a null
+  reply. Pamlume never reads or retains a display response.
+
+`stack-message` uses one required authentication rule and a fixed synthetic
+user. The C application checks one message, its style and every byte without
+printing it. Success supplies a zeroed one-entry array, with a disposable
+string for the empty message only. Pending and failure supply no allocation.
+`prompts` counts conversation calls, none of which asks for input. `visible`
+counts simulated displays on acceptance or initial suspension; the application
+counts a resumed request only once. This policy gives no presentation guarantee.
+
+| Handle | Required sequence | Operations | `prompts` | `visible` |
+| --- | --- | ---: | ---: | ---: |
+| 1 | Suppress then accept info and error separately. Check literal percent sequences, non-UTF-8 bytes, empty text, 513 bytes and repeated info. | 7 | 5 | 5 |
+| 2 | Suspend info, then resume with the same flags, style and bytes. | 2 | 2 | 1 |
+| 3 | End the handle with an error message pending. | 1 | 1 | 1 |
+| 4 | Cancel, recover, report buffer failure and raw incomplete, recover, then abort. | 6 | 6 | 2 |
+
+Only `PAM_SUCCESS` means `Accepted`. The fixture returns `PAM_PERM_DENIED`
+for acceptance and `PAM_AUTHINFO_UNAVAIL` for silence. Only `PAM_CONV_AGAIN`
+means `Pending`, for which this fixture returns `PAM_INCOMPLETE`. A synthetic
+raw `PAM_INCOMPLETE` remains `Error::Pam` and the fixture returns `PAM_AUTH_ERR`.
+It passes through `PAM_CONV_ERR`, `PAM_BUF_ERR` and `PAM_ABORT`, ending the
+last transaction on [abort](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_authenticate.3.xml).
+Each handler status and application result is checked separately.
+
+Expected totals: 16 events, 16 operations, 14 conversation calls and 9
+simulated displays for `stack-message`. The 12 private services together
+require 57 events and 53 operations on 24 handles, alongside 10 direct cases
+and 31 compile cases. Native results require verification in a disposable VM.

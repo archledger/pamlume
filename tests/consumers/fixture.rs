@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use super::{Arguments, Context, Error, Status, UserAcquisition};
+use super::{Arguments, Context, Error, MessageOutcome, Status, UserAcquisition};
 use std::ffi::c_void;
 
 // SAFETY: Only the C test driver supplies these imports. It checks address
@@ -45,6 +45,29 @@ fn acquire(ctx: &mut Context<'_>, selector: i32) -> Status {
         Ok(UserAcquisition::Silent) => Status::AUTHINFO_UNAVAIL,
         Ok(UserAcquisition::Pending) => Status::INCOMPLETE,
         Err(Error::Pam(status @ (Status::CONV_ERR | Status::ABORT))) => status,
+        _ => Status::SERVICE_ERR,
+    }
+}
+
+fn display(ctx: &mut Context<'_>, selector: i32) -> Status {
+    let result = match selector {
+        200 => ctx.info(c"100% %s %%"),
+        201 => ctx.error(c"\xffprobe"),
+        202 => ctx.info(c""),
+        203 => {
+            let Ok(long) = std::ffi::CString::new([b'x'; 513]) else {
+                return Status::SERVICE_ERR;
+            };
+            ctx.error(&long)
+        }
+        _ => return Status::SERVICE_ERR,
+    };
+    match result {
+        Ok(MessageOutcome::Accepted) => Status::PERM_DENIED,
+        Ok(MessageOutcome::Silent) => Status::AUTHINFO_UNAVAIL,
+        Ok(MessageOutcome::Pending) => Status::INCOMPLETE,
+        Err(Error::Pam(status @ (Status::CONV_ERR | Status::BUF_ERR | Status::ABORT))) => status,
+        Err(Error::Pam(Status::INCOMPLETE)) => Status::AUTH_ERR,
         _ => Status::SERVICE_ERR,
     }
 }
@@ -104,6 +127,11 @@ pub(super) fn event(
         match (op, detail) {
             (5, 1) => Status::SUCCESS,
             (0, _) | (5, 2) => acquire(ctx, action),
+            _ => Status::SERVICE_ERR,
+        }
+    } else if service.as_deref() == Ok(c"stack-message") {
+        match op {
+            0 => display(ctx, action),
             _ => Status::SERVICE_ERR,
         }
     } else {

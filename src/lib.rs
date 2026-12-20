@@ -26,12 +26,16 @@
 //! Each non-null element must point to a readable, NUL-terminated string.
 //! Keep this storage unchanged until return. A zero count permits a null vector.
 //!
-//! [`Context::acquire_user`] can invoke the application's conversation. Keep
-//! its function and data valid through the transaction. The callback must
-//! neither re-enter the handle nor modify or retain borrowed messages. On
-//! success supply a `free`-compatible response array and NUL-terminated reply
-//! with zero response code. On failure or pending input, clean up any partial
-//! response and return none. Never unwind across the C boundary.
+//! [`Context::acquire_user`], [`Context::info`] and [`Context::error`] can
+//! invoke the application's conversation. Keep its function and data valid
+//! through the transaction. Never re-enter the handle, modify or retain
+//! borrowed messages, or unwind across the C boundary. On success supply a
+//! `free`-compatible response array with one entry per message and zero
+//! response codes. Each reply must be a writable, `free`-compatible,
+//! NUL-terminated string, except that a display-only entry may have a null
+//! reply. On failure or pending input, clean up any partial response and
+//! return none. Libpam handles cleanup of transferred responses. Pamlume
+//! retains none.
 //!
 //! # Dispatch failures
 //!
@@ -59,7 +63,7 @@ mod module;
 mod native;
 mod status;
 
-pub use context::{Arguments, Context, UserAcquisition};
+pub use context::{Arguments, Context, MessageOutcome, UserAcquisition};
 pub use flags::{
     AccountFlags, AuthFlags, CredentialFlags, CredentialOperation, PasswordFlags, PasswordPhase,
     SessionFlags,

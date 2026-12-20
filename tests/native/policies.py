@@ -7,7 +7,7 @@ import re
 CASES = (
     "stack-full", "stack-repeat", "stack-missing", "stack-empty", "stack-parallel",
     "stack-required", "stack-sufficient", "stack-optional", "stack-prelim-stop",
-    "stack-session", "stack-user",
+    "stack-session", "stack-user", "stack-message",
 )
 
 
@@ -22,6 +22,7 @@ def policy(case):
         "stack-full": ("auth", "account", "session", "password"),
         "stack-session": ("session",),
         "stack-user": ("auth", "password"),
+        "stack-message": ("auth",),
         "stack-prelim-stop": ("password",),
     }.get(case, ("account",))
     return "".join(f"{group} required /fixture.so A {case}\n" for group in groups)
@@ -73,6 +74,19 @@ EXPECTED = {
               "event pam_sm_chauthtok A 8192 2 0 6", "result pam_chauthtok 0 6",
               "visible 1", "prompts 2"],
     },
+    "stack-message": {
+        "1": [*operation("authenticate", 32768, 9), *operation("authenticate", 0, 6),
+              *operation("authenticate", 32769, 9, detail=1), *operation("authenticate", 0, 6),
+              *operation("authenticate", 0, 6), *operation("authenticate", 0, 6),
+              *operation("authenticate", 0, 6), "visible 5", "prompts 5"],
+        "2": [*operation("authenticate", 1, 31, detail=1), *operation("authenticate", 1, 6, detail=1),
+              "visible 1", "prompts 2"],
+        "3": [*operation("authenticate", 0, 31), "visible 1", "prompts 1"],
+        "4": [*operation("authenticate", 0, 19), *operation("authenticate", 0, 6),
+              *operation("authenticate", 0, 5), *operation("authenticate", 0, 7),
+              *operation("authenticate", 0, 6), *operation("authenticate", 0, 26),
+              "visible 2", "prompts 6"],
+    },
 }
 
 
@@ -87,6 +101,12 @@ def check_stack(case, selected_digest, stdout, stderr):
     for line in rows[:-1].split("\n"):
         handle, _, row = line.partition(" ")
         handles.setdefault(handle, []).append(row)
+    if case == "stack-message":
+        ordered = "".join(f"{handle} {row}\n" for handle, events in EXPECTED[case].items()
+                          for row in events)
+        if rows != ordered:
+            raise ValueError(f"{case}: unexpected display message transcript")
+        return match[2], handles
     if case == "stack-user":
         if handles != EXPECTED[case]:
             raise ValueError(f"{case}: unexpected username acquisition transcript")
@@ -96,5 +116,5 @@ def check_stack(case, selected_digest, stdout, stderr):
         expected["2"] = [*operation("acct_mgmt", user=3), *operation("acct_mgmt", 0x8000, 6, user=3),
                          "prompts 0"]
     if handles != expected:
-        raise ValueError(f"{case}: expected {expected}, observed {handles}")
+        raise ValueError(f"{case}: unexpected stack transcript")
     return match[2], handles

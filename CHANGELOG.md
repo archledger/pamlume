@@ -18,3 +18,6 @@
   `PAM_SILENT` and distinguishes an owned name, silent absence and pending
   input. `cached_user()` remains passive. Modules decide when to return
   `Status::INCOMPLETE`; Pamlume never retries a conversation.
+- Added `Context::info()` and `Context::error()` for literal display-only
+  messages. `MessageOutcome` distinguishes acceptance, suppression under
+  `PAM_SILENT` and pending conversation. Acceptance does not guarantee display.

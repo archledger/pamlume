@@ -22,4 +22,16 @@ unsafe extern "C" {
         user: *mut *const c_char,
         prompt: *const c_char,
     ) -> c_int;
+
+    /// # Safety
+    /// `pamh` must be live and exclusive with a valid application conversation.
+    /// Use a display-only style, null `response` and a fixed `%s` format with
+    /// one `const char *`. Both strings must stay readable and immutable until return.
+    pub(crate) fn pam_prompt(
+        pamh: *mut c_void,
+        style: c_int,
+        response: *mut *mut c_char,
+        fmt: *const c_char,
+        ...
+    ) -> c_int;
 }

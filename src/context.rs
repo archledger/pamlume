@@ -28,6 +28,29 @@ pub enum UserAcquisition {
     Pending,
 }
 
+/// The outcome of one [`Context::info`] or [`Context::error`] request.
+///
+/// Pamlume neither retries nor deduplicates messages. On `Pending`, a
+/// resumable handler may return [`Status::INCOMPLETE`] before doing work
+/// it cannot repeat. The application must keep its conversation state and
+/// resume the same operation on the same handle with the same flags. The
+/// handler must then submit the same message with the same style.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[must_use = "decide how to handle a pending message"]
+pub enum MessageOutcome {
+    /// The application accepted the message. It may never show it.
+    Accepted,
+    /// `PAM_SILENT` suppressed the request before any native call.
+    Silent,
+    /// The conversation returned `PAM_CONV_AGAIN`.
+    Pending,
+}
+
+enum MessageStyle {
+    Info = 4,
+    Error = 3,
+}
+
 enum StringItem {
     Service = 1,
     User = 2,
@@ -107,6 +130,64 @@ impl Context<'_> {
         unsafe { acquired_user(code, &slot) }
     }
 
+    /// Sends one informational message (`PAM_TEXT_INFO`) unless `PAM_SILENT` is set.
+    ///
+    /// The application receives literal bytes, including percent signs, without
+    /// a request for input. Keep secrets out of messages. This is a conversation
+    /// with the application; Linux-PAM may log generic failure diagnostics.
+    ///
+    /// # Errors
+    /// [`Error::Pam`] preserves failures including `PAM_CONV_ERR`, `PAM_BUF_ERR`,
+    /// `PAM_ABORT` and a raw `PAM_INCOMPLETE`. Only `PAM_CONV_AGAIN` yields
+    /// [`MessageOutcome::Pending`]. Unknown codes yield [`Error::UnknownStatus`].
+    pub fn info(&mut self, message: &CStr) -> Result<MessageOutcome, Error> {
+        self.display(MessageStyle::Info, message)
+    }
+
+    /// Sends one error message (`PAM_ERROR_MSG`) unless `PAM_SILENT` is set.
+    ///
+    /// Like [`Self::info`], this sends literal bytes to the application without
+    /// asking for input. Keep secrets out of messages.
+    ///
+    /// # Errors
+    /// Returns [`Error::Pam`] or [`Error::UnknownStatus`] as in [`Self::info`].
+    ///
+    /// # Examples
+    /// This resumable handler denies access even if the application accepts the message.
+    ///
+    /// ```no_run
+    /// use pamlume::{Context, MessageOutcome, Status};
+    ///
+    /// fn refuse(ctx: &mut Context<'_>) -> Status {
+    ///     match ctx.error(c"Access denied") {
+    ///         Ok(MessageOutcome::Pending) => Status::INCOMPLETE,
+    ///         Ok(MessageOutcome::Accepted | MessageOutcome::Silent) => Status::PERM_DENIED,
+    ///         Err(_) => Status::AUTH_ERR,
+    ///     }
+    /// }
+    /// ```
+    pub fn error(&mut self, message: &CStr) -> Result<MessageOutcome, Error> {
+        self.display(MessageStyle::Error, message)
+    }
+
+    fn display(&mut self, style: MessageStyle, message: &CStr) -> Result<MessageOutcome, Error> {
+        if self.silent {
+            return Ok(MessageOutcome::Silent);
+        }
+        // SAFETY: The handle is exclusive. Both C strings live through the call;
+        // %s reads one string and a null output leaves reply cleanup to libpam.
+        let code = unsafe {
+            native::pam_prompt(
+                self.handle.as_ptr(),
+                style as c_int,
+                ptr::null_mut(),
+                c"%s".as_ptr(),
+                message.as_ptr(),
+            )
+        };
+        message_outcome(code)
+    }
+
     /// Copies `PAM_RHOST` without resolving the name or deciding locality.
     ///
     /// A missing host leaves the request's origin unknown.
@@ -174,6 +255,14 @@ unsafe fn acquired_user(
     unsafe { snapshot(code, slot) }?
         .map(UserAcquisition::Name)
         .ok_or(Error::InvalidOutput)
+}
+
+fn message_outcome(code: c_int) -> Result<MessageOutcome, Error> {
+    match Status::try_from(code)? {
+        Status::SUCCESS => Ok(MessageOutcome::Accepted),
+        Status::CONV_AGAIN => Ok(MessageOutcome::Pending),
+        status => Err(Error::Pam(status)),
+    }
 }
 
 fn service_value(value: Option<CString>) -> Result<CString, Error> {
@@ -342,6 +431,22 @@ mod tests {
             let result = unsafe { acquired_user(0, &slot) };
             drop(source);
             assert!(matches!(result, Ok(UserAcquisition::Name(name)) if name.as_bytes() == bytes));
+        }
+    }
+
+    #[test]
+    fn message_acceptance_and_pending_have_distinct_native_codes() {
+        assert_eq!(message_outcome(0), Ok(MessageOutcome::Accepted));
+        assert_eq!(message_outcome(30), Ok(MessageOutcome::Pending));
+        for (code, error) in [
+            (5, Error::Pam(Status::BUF_ERR)),
+            (19, Error::Pam(Status::CONV_ERR)),
+            (26, Error::Pam(Status::ABORT)),
+            (31, Error::Pam(Status::INCOMPLETE)),
+            (-1, Error::UnknownStatus(-1)),
+            (32, Error::UnknownStatus(32)),
+        ] {
+            assert_eq!(message_outcome(code), Err(error));
         }
     }
 

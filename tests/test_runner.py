@@ -444,7 +444,7 @@ time.sleep(6)
         self.assertEqual(set(policies.CASES), {
             "stack-full", "stack-session", "stack-repeat", "stack-missing", "stack-empty",
             "stack-parallel", "stack-required", "stack-sufficient", "stack-optional",
-            "stack-prelim-stop", "stack-user",
+            "stack-prelim-stop", "stack-user", "stack-message",
         })
         selected_digest = "a" * 64
         for control, expected_entries, expected_result in [
@@ -562,6 +562,41 @@ time.sleep(6)
             with self.subTest(before=before), self.assertRaises(ValueError):
                 policies.check_stack(case, digest, head + rows.replace(before, after), "")
 
+    def test_display_message_transcript(self):
+        case = "stack-message"
+        digest = "d" * 64
+        head = f"identity {case} {digest} 12:1 55\n"
+        lines = []
+        for handle, calls, visible, prompts in [
+            (1, [(32768, 9), (0, 6), (32769, 9), (0, 6), (0, 6), (0, 6), (0, 6)], 5, 5),
+            (2, [(1, 31), (1, 6)], 1, 2),
+            (3, [(0, 31)], 1, 1),
+            (4, [(0, 19), (0, 6), (0, 5), (0, 7), (0, 6), (0, 26)], 2, 6),
+        ]:
+            for flags, status in calls:
+                lines.append(f"{handle} event pam_sm_authenticate A {flags} {flags & 1} 1 {status}\n")
+                lines.append(f"{handle} result pam_authenticate {flags} {status}\n")
+            lines.extend([f"{handle} visible {visible}\n", f"{handle} prompts {prompts}\n"])
+        report = head + "".join(lines)
+        loaded, handles = policies.check_stack(case, digest, report, "")
+        self.assertEqual(loaded, digest)
+        self.assertEqual(handles["2"][-2:], ["visible 1", "prompts 2"])
+        for i, line in enumerate(lines):
+            changed = line.rsplit(" ", 1)[0] + " 0\n"
+            for replacement in ("", line + line, changed):
+                bad = "".join(lines[:i] + [replacement] + lines[i + 1:])
+                with self.subTest(index=i), self.assertRaises(ValueError):
+                    policies.check_stack(case, digest, head + bad, "")
+            if i:
+                swapped = lines.copy()
+                swapped[i - 1], swapped[i] = swapped[i], swapped[i - 1]
+                with self.subTest(swap=i), self.assertRaises(ValueError):
+                    policies.check_stack(case, digest, head + "".join(swapped), "")
+        for stdout, stderr in [(report + "4 unexpected-data\n", ""), (report, "unexpected-data")]:
+            with self.assertRaises(ValueError) as error:
+                policies.check_stack(case, digest, stdout, stderr)
+            self.assertNotIn("unexpected-data", str(error.exception))
+
     def test_skipped_callback_is_not_coverage(self):
         case = "stack-optional"
         digest = "f" * 64
@@ -583,10 +618,13 @@ time.sleep(6)
                     "account required /fixture.so B stack-required\n")
             user = ("auth required /fixture.so A stack-user\n"
                     "password required /fixture.so A stack-user\n")
+            message = "auth required /fixture.so A stack-message\n"
             with patch.object(isolate, "bounded_run") as launch:
                 for name, content in [
                     ("stack-unknown", good), ("stack-optional", good),
                     ("stack-user", user.replace(" A ", " B ")), ("stack-user", user + good),
+                    ("stack-message", message.replace("auth", "account")),
+                    ("stack-message", message.replace(" A ", " B ")), ("stack-message", message * 2),
                     (case, good + "account include other\n"),
                     (case, good.replace("/fixture.so", "fixture.so")), (case, good.replace(" B ", " A ")),
                     (case, good + "\0"), (case, run.DIRECT_POLICY),
@@ -596,6 +634,7 @@ time.sleep(6)
                 launch.assert_not_called()
             self.assertEqual(policies.policy(case), good)
             self.assertEqual(policies.policy("stack-user"), user)
+            self.assertEqual(policies.policy("stack-message"), message)
 
     def test_stack_phases_and_application_flags(self):
         case = "stack-full"

@@ -104,6 +104,29 @@ the application keeps the input request per transaction and supplies its
 reply on the second call. To abandon the request, end the transaction.
 Check resumption support for the particular operation and application.
 
+## Sending display-only messages
+
+`ctx.info(message)` submits `PAM_TEXT_INFO` and `ctx.error(message)` submits
+`PAM_ERROR_MSG` to the application's conversation. Both borrow a `&CStr`
+and return `Result<MessageOutcome, Error>`. Percent signs are literal data.
+Pamlume preserves empty and non-UTF-8 messages and adds no length cutoff.
+Keep secrets out of messages. Neither method requests input or provides a
+logging API. Linux-PAM 1.7.3 can log generic conversation failures to syslog.
+
+- `Silent`: the current callback has `PAM_SILENT`. The method skips libpam.
+- `Accepted`: the conversation returned `PAM_SUCCESS`. The application
+  decides whether to show the message. The module still decides its status.
+- `Pending`: the conversation returned `PAM_CONV_AGAIN`. If the operation
+  supports resumption, the module can explicitly return `Status::INCOMPLETE`.
+  The application keeps its state and resumes the same operation on the
+  same handle with the same flags when ready. Submit the same style and bytes
+  on re-entry. The application must prevent duplicate display if needed.
+
+Each non-silent request calls `pam_prompt` once. Pamlume does not retry or
+deduplicate. All other recognized results, including cancellation reported
+as `PAM_CONV_ERR`, `PAM_BUF_ERR`, `PAM_ABORT` and raw `PAM_INCOMPLETE`,
+remain `Error::Pam`. Unknown codes yield `Error::UnknownStatus`.
+
 ## Native safety and failure limits
 
 Reserve the selected `pam_sm_*` names and `pamlume_module_registration`
@@ -117,8 +140,11 @@ all storage stable until return. Zero permits a null vector.
 
 Keep the conversation function and its data valid through `pam_end`. Never
 retain or change borrowed messages, re-enter the handle or unwind through
-C. Return a `free`-compatible response array and reply string on success.
-On error or pending input, release any partial response and return none.
+C. On success return a `free`-compatible array with one response per message
+and zero response codes. Display-only entries may have null reply strings.
+Other strings must be writable, NUL-terminated and `free`-compatible. Libpam
+cleans up the responses; Pamlume retains none. On error or pending input,
+release any partial response and return none.
 
 Before decoding flags, dispatch rejects a null handle, negative count,
 invalid extent, missing or misaligned positive-count vector or null element

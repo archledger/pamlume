@@ -100,7 +100,7 @@ def environment(args):
         if "pam 1.7.3-1" not in packages or version("pkg-config", "--modversion", "pam") != "1.7.3":
             raise ValueError("native tests require the pinned Linux-PAM 1.7.3 image")
         headers = [Path("/usr/include/security") / name
-                   for name in ("pam_appl.h", "pam_modules.h", "_pam_types.h")]
+                   for name in ("pam_appl.h", "pam_modules.h", "pam_ext.h", "_pam_types.h")]
         headers.append(Path("/usr/include/sha2.h"))
         info.update(packages=packages, cc=version("cc", "--version").splitlines()[0],
                     cflags=DRIVER_FLAGS, libraries=["pam", "dl", "md"],
