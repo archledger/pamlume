@@ -123,3 +123,52 @@ synthetic [`panic_any`](https://doc.rust-lang.org/1.88.0/std/panic/fn.panic_any.
 payloads. They type-check the six bridges without calling them. Validation
 order at native entry, host survival across C calls and stack behavior still
 require isolated tests.
+
+## 2026-12-20: Selected exports and downstream builds
+
+Which symbols does a registration define, and which shared object belongs to
+the current build?
+
+- Linux-PAM 1.7.3 [`pam_modules.h`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/include/security/pam_modules.h#L32-L53)
+  gives all six functions the same C signature. The macro forwards the
+  opaque handle, two `c_int` values and `*mut *const c_char` unchanged to
+  the corresponding unsafe bridge. Only the selected rows contribute PAM
+  symbols:
+
+  | Group | Defined C functions |
+  | --- | --- |
+  | Authentication | `pam_sm_authenticate`, `pam_sm_setcred` |
+  | Account | `pam_sm_acct_mgmt` |
+  | Session | `pam_sm_open_session`, `pam_sm_close_session` |
+  | Password | `pam_sm_chauthtok` |
+
+- The Rust 1.88.0 [ABI reference](https://doc.rust-lang.org/1.88.0/reference/abi.html#the-no_mangle-attribute)
+  specifies public export for `no_mangle`. The [Edition Guide](https://doc.rust-lang.org/1.88.0/edition-guide/rust-2024/unsafe-attributes.html)
+  requires `unsafe(...)` on `no_mangle` and `export_name` in edition 2024
+  and permits it in 2021. Each registration also defines one read-only
+  `c_int` object, `pamlume_module_registration`. Its fixed export name
+  makes a second registration fail even across modules with disjoint
+  groups. Module authors must still exclude collisions in the final binary.
+- Rust 1.88.0 [macro hygiene](https://doc.rust-lang.org/1.88.0/reference/macros-by-example.html#hygiene)
+  resolves `$crate` at the definition site. The macro uses it for the
+  bridges, C types and diagnostics so a Cargo rename or disabled prelude
+  cannot redirect them. [Parameter patterns cannot shadow constants](https://doc.rust-lang.org/1.88.0/reference/names/scopes.html#pattern-binding-shadowing).
+  A separate module isolates those patterns while an associated type
+  preserves the caller's handler path.
+- Cargo 1.88.0 [metadata](https://doc.rust-lang.org/1.88.0/cargo/commands/cargo-metadata.html)
+  supplies the expected package ID. The runner assigns each disposable
+  package its own [target directory](https://doc.rust-lang.org/1.88.0/cargo/commands/cargo-build.html#output-options).
+  It requires a successful exit, a terminal `build-finished` success and
+  one matching `compiler-artifact` with the expected target, crate type
+  and canonical `.so` path. In [Cargo's JSON events](https://doc.rust-lang.org/1.88.0/cargo/reference/external-tools.html#json-messages),
+  `fresh: true` means Cargo reused a prior output. This suite requires
+  `false`. A failed build counts as an expected rejection only with the
+  corresponding consumer [compiler diagnostics](https://doc.rust-lang.org/1.88.0/rustc/json.html#diagnostics).
+
+Unpublished consumers built with Rust and Cargo 1.88.0 and 1.100.1 in
+debug and release profiles, including a renamed session-only dependency
+in both editions. A separate GNU `readelf` 2.47 check of 64 Rust 1.88.0
+builds covered every ordering of distinct, nonempty groups. Each dynamic
+symbol table defined exactly the selected functions and the marker.
+These are compile and static inspection results. They do not establish
+which object a loader uses, callback behavior or stack outcomes.

@@ -13,6 +13,11 @@
 //! callback only. Return an explicit [`Status`] for success or failure. Dispatch
 //! passes it through unchanged and never retries.
 //!
+//! Use [`export_module!`] once in the consumer `cdylib` to select the groups
+//! Linux-PAM can call. The generated C entry points forward all four arguments
+//! unchanged to this version's unsafe dispatch helpers. Additional trait
+//! implementations do not add exports.
+//!
 //! # Native caller requirements
 //!
 //! A non-null handle must identify a live Linux-PAM transaction with no
@@ -61,4 +66,6 @@ pub mod __private {
     pub use crate::dispatch::{
         authenticate, change_token, check_account, close_session, open_session, set_credentials,
     };
+    pub use core::ffi::{c_char, c_int, c_void};
+    pub use core::{compile_error, concat, stringify};
 }

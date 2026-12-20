@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Build-only controls appended to module.rs. Each rejection changes one site.
+
+pub struct Unimplemented;
+
+pub fn traits() {
+    fn require_clone<T: Clone>() {}
+    fn require_send<T: Send>() {}
+    fn require_sync<T: Sync>() {}
+    require_clone::<Status>();
+    require_send::<Status>();
+    require_sync::<Status>();
+}
+
+pub fn retain<T: 'static>(_: T) {}
+
+pub struct BorrowCheck;
+
+impl Account for BorrowCheck {
+    fn check_account(ctx: &mut Context<'_>, _: AccountFlags, args: Arguments<'_>) -> Status {
+        fn scoped<T>(_: T) {}
+        scoped(ctx);
+        scoped(args.as_slice().first().copied());
+        scoped(args);
+        Status::PERM_DENIED
+    }
+}
+
+pub fn raw() {
+    use pamlume::__private;
+    use std::ptr::null_mut;
+
+    // SAFETY: Null handles and empty argument vectors require no live storage.
+    unsafe {
+        __private::authenticate::<Probe>(null_mut(), 0, 0, null_mut());
+        __private::set_credentials::<Probe>(null_mut(), 0, 0, null_mut());
+        __private::check_account::<Probe>(null_mut(), 0, 0, null_mut());
+        __private::open_session::<Probe>(null_mut(), 0, 0, null_mut());
+        __private::close_session::<Probe>(null_mut(), 0, 0, null_mut());
+        __private::change_token::<Probe>(null_mut(), 0, 0, null_mut());
+    }
+}

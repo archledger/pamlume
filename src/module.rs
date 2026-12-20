@@ -38,3 +38,103 @@ pub trait Password {
     /// Handle only the [`PasswordFlags::phase`] requested by `pam_sm_chauthtok`.
     fn change_token(ctx: &mut Context<'_>, flags: PasswordFlags, args: Arguments<'_>) -> Status;
 }
+
+/// Export selected Linux-PAM service groups from a consumer `cdylib`.
+///
+/// Invoke once at module scope. List one or more of `Authentication`, `Account`,
+/// `Session` and `Password` in any order, each at most once. The type must
+/// implement every selected trait. A trailing comma is optional.
+///
+/// # Examples
+///
+/// ```no_run
+/// use pamlume::{export_module, Account, AccountFlags, Arguments, Context, Status};
+///
+/// struct Deny;
+/// impl Account for Deny {
+///     fn check_account(_: &mut Context<'_>, _: AccountFlags, _: Arguments<'_>) -> Status {
+///         Status::PERM_DENIED
+///     }
+/// }
+/// export_module!(Deny: Account);
+/// ```
+///
+/// # Safety
+///
+/// Reserve the selected `pam_sm_*` names and `pamlume_module_registration`
+/// for this invocation. Check for collisions across the final linked library,
+/// including native dependencies. The marker detects a second registration
+/// even in another Rust module with disjoint groups. If the caller has a
+/// Rust module named `pamlume_module_registration`, qualify its path with
+/// `self::` or `crate::` in the type argument.
+///
+/// The generated `unsafe extern "C"` functions require the [native caller
+/// guarantees](crate#native-caller-requirements). Only dispatch validates
+/// inputs, calls handlers and contains ordinary Rust unwinds.
+#[macro_export]
+macro_rules! export_module {
+    ($module:ty: $($group:ident),+ $(,)?) => {
+        const _: () = {
+            // Resolve the type at the call site, but keep caller constants out
+            // of parameter patterns in the generated functions.
+            impl pamlume_module_registration::Registration for () {
+                type Handler = $module;
+            }
+
+            mod pamlume_module_registration {
+                // SAFETY: Each consumer reserves this symbol for its sole registration.
+                #[unsafe(export_name = "pamlume_module_registration")]
+                static REGISTRATION: $crate::__private::c_int = 0;
+
+                pub(super) trait Registration {
+                    type Handler;
+                }
+
+                type Handler = <() as Registration>::Handler;
+
+                macro_rules! group {
+                    (@entry $symbol:ident, $method:ident) => {
+                        /// # Safety
+                        /// The caller provides exclusive use of a live PAM handle
+                        /// and stable, readable arguments for the duration of the call.
+                        // SAFETY: The consumer reserves each selected Linux-PAM symbol.
+                        #[unsafe(no_mangle)]
+                        unsafe extern "C" fn $symbol(
+                            handle: *mut $crate::__private::c_void,
+                            flags: $crate::__private::c_int,
+                            argc: $crate::__private::c_int,
+                            argv: *mut *const $crate::__private::c_char,
+                        ) -> $crate::__private::c_int {
+                            // SAFETY: The entry and bridge have identical input requirements.
+                            unsafe { $crate::__private::$method::<Handler>(handle, flags, argc, argv) }
+                        }
+                    };
+                    (Authentication) => {
+                        group!(@entry pam_sm_authenticate, authenticate);
+                        group!(@entry pam_sm_setcred, set_credentials);
+                    };
+                    (Account) => {
+                        group!(@entry pam_sm_acct_mgmt, check_account);
+                    };
+                    (Session) => {
+                        group!(@entry pam_sm_open_session, open_session);
+                        group!(@entry pam_sm_close_session, close_session);
+                    };
+                    (Password) => {
+                        group!(@entry pam_sm_chauthtok, change_token);
+                    };
+                    ($unknown:ident) => {
+                        $crate::__private::compile_error!($crate::__private::concat!(
+                            "unknown PAM service group: ", $crate::__private::stringify!($unknown)
+                        ));
+                    };
+                }
+
+                $(group!($group);)+
+            }
+        };
+    };
+    ($($module:ty:)?) => {
+        $crate::__private::compile_error!("select at least one PAM service group");
+    };
+}
