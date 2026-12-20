@@ -90,7 +90,11 @@ tests. See the [evidence and limitations](docs/evidence.md).
 The crate uses Rust 2021, requires Rust 1.88.0 or later and has no Rust
 dependencies. Use an unprivileged x86-64 Arch Linux glibc test environment
 with Git, rustup, Rust 1.88.0 and stable (tested with 1.100.1), Cargo,
-rustfmt and Clippy. Use the standard profiles and no extra build flags.
+rustfmt and Clippy. The runner uses `$HOME/.cargo/bin/rustup` to locate
+installed tools and disables automatic installation. The Python regression
+builds use 1.88.0 in the default Rustup home or stable when `RUSTUP_HOME`
+is set. The runner CLI always uses the explicit `--toolchain` selection.
+Use the standard profiles and no extra build flags.
 The [pinned native packages](docs/evidence.md#native-test-prerequisites)
 include **test-only libmd**. The native runner needs working unprivileged
 user namespaces and Bubblewrap. If any prerequisite fails, stop that lane.
@@ -117,6 +121,10 @@ options separately. Keep successful output outside Git with the tested
 revision. A partial log or dirty checkout cannot certify a clean revision.
 The runner builds temporary consumers in editions 2021 and 2024, including
 a renamed dependency, and removes the temporary projects when it exits.
+It gives each project a fresh Cargo home, ignores inherited compiler,
+profile, target and header overrides, and rejects Cargo config files in
+the generated project's directory or any parent. Choose a scratch directory
+without such configuration. System build tools are resolved in `/usr/bin`.
 
 ## License
 

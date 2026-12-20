@@ -344,3 +344,43 @@ an empty example that still compiles as a Rust library. These checks trust the l
 toolchain, launcher, test code and package database. They do not qualify
 other platforms or Linux-PAM releases. A separate 1.5.3 comparison,
 independent acceptance, rollback and consumer testing remain outstanding.
+
+## 2026-12-20: Build inputs and rejection evidence
+
+Can inherited settings change a fixture while the report still names
+the original compiler or headers?
+
+- The Cargo books for [1.88.0](https://doc.rust-lang.org/1.88.0/cargo/reference/config.html#hierarchical-structure)
+  and [1.100.1](https://doc.rust-lang.org/1.100.1/cargo/reference/config.html#hierarchical-structure)
+  describe configuration in the invocation directory, its ancestors and
+  Cargo home. A private target directory alone leaves those inputs active.
+  The runner rejects both `.cargo/config` and `.cargo/config.toml` along
+  the generated consumer's directory hierarchy and gives it a new Cargo
+  home. It passes an explicit environment to every Cargo command, excluding
+  inherited [compiler and wrapper settings](https://doc.rust-lang.org/1.88.0/cargo/reference/environment-variables.html)
+  and [profile, target and flag overrides](https://doc.rust-lang.org/1.100.1/cargo/reference/environment-variables.html).
+- The trusted user Rustup installation resolves `cargo` and `rustc` for
+  the explicit toolchain with `rustup which`. The runner uses these paths
+  for version checks and builds, setting `RUSTC` explicitly. Only Rustup
+  receives the home selection, with [automatic installation disabled](https://github.com/rust-lang/rustup/blob/1.29.3/doc/user-guide/src/environment-variables.md).
+  System queries and the C build share `PATH=/usr/bin` and `LC_ALL=C`.
+  [GCC 16.2](https://gcc.gnu.org/onlinedocs/gcc-16.2.0/gcc/Environment-Variables.html)
+  accepts header paths through `CPATH` and `C_INCLUDE_PATH`; neither is
+  passed. A sentinel compiler, an invalid replacement header, altered
+  profiles, wrapper and target settings and both Cargo config names test
+  these boundaries. The system installation and Rustup homes must still
+  be trusted and stable for the run.
+- The [1.88.0](https://doc.rust-lang.org/1.88.0/rustc/json.html#diagnostics)
+  and [1.100.1](https://doc.rust-lang.org/1.100.1/rustc/json.html#diagnostics)
+  JSON formats distinguish primary spans from related labels. Both
+  compilers put the missing `Unimplemented: Account` bound in the primary
+  message. For `Send` and `Sync`, the primary names the inner pointer;
+  the primary source line must show the specific `Context` bound and
+  the associated note must identify that bound. Escaping-borrow evidence
+  must come from primary spans. Help mentioning the right name cannot
+  repair a different error.
+- A process can close both pipes and continue running. The additional
+  [Python 3.14.10 wait test](https://github.com/python/cpython/blob/v3.14.10/Doc/library/subprocess.rst)
+  requires timeout before the child's natural exit, then checks that
+  [waitpid](https://github.com/python/cpython/blob/v3.14.10/Doc/library/os.rst)
+  has no remaining child to reap. This uses only a Python sleeper.

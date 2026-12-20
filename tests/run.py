@@ -29,6 +29,7 @@ BRIDGES = (
 )
 SELECTION = "Probe: Authentication, Session"
 DIRECT_POLICY = "session required /fixture.so\n"
+BUILD_ENV = {"PATH": "/usr/bin", "LC_ALL": "C"}
 DRIVER_FLAGS = (
     "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wshadow", "-UNDEBUG", "-pthread",
     "-Wl,--export-dynamic-symbol=pamlume_test_event", "-Wl,--export-dynamic-symbol=pamlume_test_return",
@@ -40,26 +41,55 @@ def require_cases(expected, observed):
         raise ValueError(f"expected {expected}, observed {observed}")
 
 
-def version(*command):
-    output = subprocess.run(command, cwd=ROOT, capture_output=True, text=True,
+def version(*command, env=BUILD_ENV):
+    output = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True,
                             check=True, timeout=30).stdout.strip()
     if not output:
         raise ValueError(f"no version evidence for {command[0]}")
     return output
 
 
+def rust_tools(toolchain):
+    home = Path.home()
+    env = dict(BUILD_ENV, HOME=str(home), RUSTUP_AUTO_INSTALL="0")
+    if "RUSTUP_HOME" in os.environ:
+        env["RUSTUP_HOME"] = os.environ["RUSTUP_HOME"]
+    rustup = home / ".cargo/bin/rustup"
+    return tuple(version(rustup, "which", "--toolchain", toolchain, tool, env=env)
+                 for tool in ("cargo", "rustc"))
+
+
+def cargo_environment(project, rustc):
+    # Cargo searches from its working directory to / even with an empty CARGO_HOME.
+    project = project.resolve(strict=True)
+    for directory in (project, *project.parents):
+        for name in ("config", "config.toml"):
+            try:
+                (directory / ".cargo" / name).lstat()
+            except FileNotFoundError:
+                continue
+            raise ValueError("unexpected Cargo config in consumer build hierarchy")
+    home = project / "cargo-home"
+    home.mkdir()
+    return dict(BUILD_ENV, RUSTC=rustc, CARGO_HOME=str(home),
+                CARGO_TARGET_DIR=str(project / "target"), CARGO_TERM_COLOR="never")
+
+
 def revision():
     head = version("git", "rev-parse", "--verify", "HEAD")
     status = subprocess.run(["git", "status", "--porcelain=v1", "--untracked-files=all"],
-                            cwd=ROOT, capture_output=True, check=True, timeout=30)
+                            cwd=ROOT, env=BUILD_ENV, capture_output=True, check=True, timeout=30)
     return {"revision": head, "state": "dirty" if status.stdout else "clean"}
 
 
 def environment(args):
-    rust = version("rustc", f"+{args.toolchain}", "-vV").splitlines()
+    cargo, rustc = rust_tools(args.toolchain)
+    rust = version(rustc, "-vV").splitlines()
     if "host: x86_64-unknown-linux-gnu" not in rust:
         raise ValueError("unsupported Rust target")
-    info = {**revision(), "rustc": rust, "cargo": version("cargo", f"+{args.toolchain}", "-V"),
+    info = {**revision(), "rustc": rust, "cargo": version(cargo, "-V"),
+            "build_environment": BUILD_ENV, "target": "x86_64-unknown-linux-gnu",
+            "rustflags": [], "cargo_config": "private home, no ancestor config",
             "profile": args.profile, "features": [], "command": args.command,
             "toolchain": args.toolchain, "build": "--locked --offline --message-format=json --quiet"}
     if args.profile == "release":
@@ -131,33 +161,65 @@ def require_rejection(messages, returncode, stderr, package_id, expected):
 
     if code in ("E0133", "E0428"):
         # Each affected function must have its own diagnostic.
-        pattern = (r"unsafe function `pamlume::__private::(\w+)`" if code == "E0133"
+        pattern = (r"call to unsafe function `pamlume::__private::(\w+)` is unsafe"
+                   r"(?: and requires unsafe block)?" if code == "E0133"
                    else r"the name `(\w+)` is defined multiple times")
         actual = []
         for error in errors:
-            name = re.search(pattern, error["message"])
+            name = re.fullmatch(pattern, error["message"])
             if not name:
                 raise ValueError(f"unexpected {code}: {error['message']}")
             actual.append(name[1])
         if sorted(actual) != sorted(items):
             raise ValueError(f"expected {code} for {items}, got {actual}")
-    elif code == "E0046" or items == (MARKER, "already defined"):
-        primary = [error["message"] for error in errors]
-        missing = f"missing: `{items[0]}`"
-        valid = (missing, f"not all trait items implemented, {missing}") if code else (
-            f"symbol `{MARKER}` is already defined",
-        )
-        if len(primary) != 1 or primary[0] not in valid:
-            raise ValueError(f"expected {expected}, got {primary}")
-    elif not errors:
-        raise ValueError(f"missing diagnostic: {expected}")
-    else:
+        return
+
+    if code == "E0521":
+        if not errors:
+            raise ValueError(f"missing diagnostic: {expected}")
         for error in errors:
-            details = [error["message"], *(c["message"] for c in error["children"])]
-            details.extend(s["label"] or "" for s in error["spans"])
-            text = "\n".join(details)
-            if not all(re.search(rf"(?<!\w){re.escape(item)}(?!\w)", text) for item in items):
-                raise ValueError(f"expected {expected}, got {details}")
+            labels = [s["label"] or "" for s in error["spans"] if s.get("is_primary")]
+            if (error["message"] != "borrowed data escapes outside of associated function"
+                    or f"{items[1]} the associated function body here" not in labels
+                    or not any(label.endswith("must outlive `'static`") for label in labels)):
+                raise ValueError(f"expected {expected} in primary escape diagnostic")
+        return
+
+    if len(errors) != 1:
+        raise ValueError(f"expected one diagnostic for {expected}")
+    error, = errors
+    primary = error["message"]
+    if code == "E0046":
+        missing = f"missing: `{items[0]}`"
+        valid = primary in (missing, f"not all trait items implemented, {missing}")
+    elif code is None:
+        message = {
+            (MARKER, "already defined"): f"symbol `{MARKER}` is already defined",
+            ("at least one PAM service group",): "select at least one PAM service group",
+            ("unknown PAM service group: Unknown",): "unknown PAM service group: Unknown",
+        }[items]
+        valid = primary == message
+    elif code == "E0277" and items == ("Unimplemented", "Account"):
+        valid = primary == "the trait bound `Unimplemented: Account` is not satisfied"
+    elif code == "E0277":
+        # Send/Sync name the inner pointer. The primary source identifies the tested bound.
+        trait, _, bound = items
+        message = {
+            "Clone": "the trait bound `pamlume::Context<'_>: Clone` is not satisfied",
+            "Send": "`NonNull<c_void>` cannot be sent between threads safely",
+            "Sync": "`NonNull<c_void>` cannot be shared between threads safely",
+        }[trait]
+        site = f"{bound.strip('`')}::<Context<'_>>();"
+        valid = (primary == message
+                 and any(line["text"].strip() == site for span in error["spans"]
+                         if span.get("is_primary") and span.get("file_name") == "lib.rs"
+                         for line in span["text"])
+                 and any(c["level"] == "note" and c["message"] == f"required by a bound in {bound}"
+                         for c in error["children"]))
+    else:
+        raise ValueError(f"unknown rejection: {expected}")
+    if not valid:
+        raise ValueError(f"expected {expected}, got {primary}")
 
 
 def build_cdylib(project, source, toolchain, profile, *, edition="2021",
@@ -183,11 +245,12 @@ crate-type = ["cdylib"]
     (project / "lib.rs").write_text("#![deny(warnings, unsafe_op_in_unsafe_fn)]\n" + source)
     (project / "fixture.rs").write_bytes((CONSUMERS / "fixture.rs").read_bytes())
     target_dir = project.resolve() / "target"
+    cargo_bin, rustc = rust_tools(toolchain)
+    env = cargo_environment(project, rustc)
 
     def cargo(*args, check=True):
         return subprocess.run(
-            ["cargo", f"+{toolchain}", *args], cwd=project,
-            env=dict(os.environ, CARGO_TARGET_DIR=str(target_dir), CARGO_TERM_COLOR="never"),
+            [cargo_bin, *args], cwd=project, env=env,
             capture_output=True, text=True, timeout=60, check=check,
         )
 
@@ -331,7 +394,7 @@ def build_driver(root):
     source = ROOT / "tests" / "native" / "driver.c"
     subprocess.run(["cc", *DRIVER_FLAGS, source.name,
                     "-o", driver.resolve(), "-lpam", "-ldl", "-lmd"],
-                   cwd=source.parent, check=True, timeout=30)
+                   cwd=source.parent, env=BUILD_ENV, check=True, timeout=30)
     return driver
 
 

@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import io
+import os
 import subprocess
 import sys
+import time
 import unittest
 from contextlib import redirect_stderr
 from dataclasses import replace
@@ -13,6 +15,10 @@ from unittest.mock import patch
 import run
 from native import isolate, policies
 from run import parse_args, require_rejection, select_cdylib
+
+
+# The matrix uses the default Rustup home for the minimum and a separate one for stable.
+TEST_TOOLCHAIN = "stable" if os.environ.get("RUSTUP_HOME") else "1.88.0"
 
 
 class RunnerTests(unittest.TestCase):
@@ -41,6 +47,64 @@ class RunnerTests(unittest.TestCase):
             with self.subTest(want=want, actual=actual), self.assertRaises(ValueError):
                 run.require_cases(want, actual)
         run.require_cases(expected, expected.copy())
+
+    def test_build_ignores_compiler_and_flag_overrides(self):
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            marker = root / "invoked"
+            fake = root / "fake-compiler"
+            fake.write_text(f"#!/bin/sh\necho called > '{marker}'\nexit 73\n")
+            fake.chmod(0o700)
+            home = root / "cargo-home"
+            home.mkdir()
+            (home / "config.toml").write_text('[profile.dev]\ndebug-assertions = false\n')
+            source = '#[cfg(not(debug_assertions))] compile_error!("expected debug profile");\n'
+            for name, overrides in [
+                ("compiler", {"RUSTC": str(fake)}),
+                ("wrappers", {"RUSTC_WRAPPER": str(fake), "RUSTC_WORKSPACE_WRAPPER": str(fake),
+                              "CARGO_BUILD_RUSTC": str(fake), "CARGO_BUILD_RUSTC_WRAPPER": str(fake)}),
+                ("flags", {"RUSTFLAGS": "--bad-flag", "CARGO_ENCODED_RUSTFLAGS": "--bad-flag"}),
+                ("profile", {"CARGO_PROFILE_DEV_DEBUG_ASSERTIONS": "false"}),
+                ("home", {"CARGO_HOME": str(home)}),
+                ("target", {"CARGO_BUILD_TARGET": "invalid-target",
+                            "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER": str(fake)}),
+            ]:
+                with self.subTest(name=name), patch.dict(os.environ, overrides):
+                    path = run.build_cdylib(root / name, source, TEST_TOOLCHAIN, "debug")
+                    self.assertTrue(path.is_file())
+                    self.assertFalse(marker.exists())
+
+    def test_cargo_parent_config_rejected(self):
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            parent = root / ".cargo"
+            parent.mkdir()
+            nested = root / "nested"
+            nested.mkdir()
+            for name in ("config", "config.toml"):
+                config = parent / name
+                config.write_text("[profile.dev]\ndebug-assertions = false\n")
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Cargo config"):
+                    run.build_cdylib(nested / name, "", TEST_TOOLCHAIN, "debug")
+                config.unlink()
+
+    def test_driver_and_queries_ignore_overrides(self):
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            (root / "sha2.h").write_text('#error "unexpected header override"\n')
+            with patch.dict(os.environ, {"CPATH": scratch, "C_INCLUDE_PATH": scratch}):
+                self.assertTrue(run.build_driver(root).is_file())
+            for name in ("cc", "git", "pkg-config"):
+                fake = root / name
+                fake.write_text("#!/bin/sh\necho wrong-tool\n")
+                fake.chmod(0o700)
+            with patch.dict(os.environ, {"PATH": scratch, "PKG_CONFIG_LIBDIR": scratch}):
+                self.assertNotEqual(run.version("cc", "--version"), "wrong-tool")
+                self.assertEqual(run.version("pkg-config", "--modversion", "pam"), "1.7.3")
+                self.assertRegex(run.revision()["revision"], r"^[a-f0-9]{40}$")
+                fresh = root / "fresh"
+                fresh.mkdir()
+                self.assertTrue(run.build_driver(fresh).is_file())
 
     def test_artifact_identity(self):
         with TemporaryDirectory() as scratch:
@@ -176,6 +240,40 @@ class RunnerTests(unittest.TestCase):
             with self.subTest(errors=invalid), self.assertRaises(ValueError):
                 require_rejection([*invalid, failed], 101, "", "fixture", expected)
 
+    def test_mixed_diagnostic_cannot_supply_primary_relationship(self):
+        failed = {"reason": "build-finished", "success": False}
+
+        def check(expected, message, help_text="", spans=()):
+            code, _ = expected
+            diag = {
+                "level": "error", "code": {"code": code} if code else None, "message": message,
+                "children": [{"level": "help", "message": help_text}], "spans": spans,
+            }
+            error = {"reason": "compiler-message", "package_id": "fixture",
+                     "target": {"name": "fixture"}, "message": diag}
+            require_rejection([error, failed], 101, "", "fixture", expected)
+
+        trait = ("E0277", ("Unimplemented", "Account"))
+        check(trait, "the trait bound `Unimplemented: Account` is not satisfied")
+        for expected, message, help_text in [
+            (trait, "the trait bound `Other: Account` is not satisfied", "consider `Unimplemented`"),
+            (trait, "the trait bound `Unimplemented: Other` is not satisfied", "consider `Account`"),
+            (trait, "the trait bound `Account: Unimplemented` is not satisfied", ""),
+            (("E0277", ("Clone", "Context", "`require_clone`")),
+             "the trait bound `Other: Clone` is not satisfied", "Context `require_clone`"),
+            (("E0277", ("Send", "Context", "`require_send`")),
+             "`Other` cannot be sent between threads safely", "Context Send `require_send`"),
+            ((None, ("at least one PAM service group",)), "unrelated", "at least one PAM service group"),
+            ((None, ("unknown PAM service group: Unknown",)), "unknown PAM service group: Other",
+             "unknown PAM service group: Unknown"),
+        ]:
+            with self.subTest(message=message), self.assertRaises(ValueError):
+                check(expected, message, help_text)
+        escape = ("E0521", ("borrowed data escapes", "`ctx` escapes", "'static"))
+        with self.assertRaises(ValueError):
+            check(escape, "borrowed data escapes outside of associated function",
+                  "`ctx` escapes: 'static", [{"is_primary": True, "label": "`other` escapes"}])
+
     def test_rejection_requires_whole_identifiers(self):
         for code, name, message in [
             ("E0046", "close_session", "missing: `{}`"),
@@ -220,6 +318,24 @@ class RunnerTests(unittest.TestCase):
         with self.assertRaises(subprocess.TimeoutExpired):
             isolate.bounded_run([sys.executable, "-I", "-c", "import time; time.sleep(5)"],
                                 (), timeout=0.1)
+
+    def test_timeout_after_pipe_eof_kills_and_reaps(self):
+        with TemporaryDirectory() as scratch:
+            pid_file = Path(scratch) / "pid"
+            code = """\
+import os, sys, time
+os.close(1)
+os.close(2)
+with open(sys.argv[1], 'w') as output:
+    output.write(str(os.getpid()))
+time.sleep(6)
+"""
+            start = time.monotonic()
+            with self.assertRaises(subprocess.TimeoutExpired):
+                isolate.bounded_run([sys.executable, "-I", "-c", code, pid_file], (), timeout=1)
+            self.assertLess(time.monotonic() - start, 4)
+            with self.assertRaises(ChildProcessError):
+                os.waitpid(int(pid_file.read_text()), os.WNOHANG)
 
     def test_no_host_fallback(self):
         with TemporaryDirectory() as scratch:
