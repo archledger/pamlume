@@ -83,3 +83,43 @@ The local 1.7.3 development headers agree on these signatures and item numbers.
 The Rust tests use allocated strings and synthetic output slots. They exercise
 conversion only. Native callback and conversation behavior still require
 isolated verification.
+
+## 2026-12-20: Service groups and panic containment
+
+Which callbacks belong together, and what can dispatch recover from?
+
+- The Linux-PAM 1.7.3 [Module Writers' Guide](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/mwg/Linux-PAM_MWG.xml#L110-L138)
+  requires all functions in at least one group and allows the groups to run
+  in any order. [`pam_modules.h`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/include/security/pam_modules.h#L32-L53)
+  pairs authentication with credential management and session open with
+  close. Account and password each have one entry. The four Rust traits
+  require every method in their group. Dispatch makes no prior-call check.
+- Rust 1.88.0 [macro hygiene](https://doc.rust-lang.org/1.88.0/reference/macros-by-example.html#hygiene)
+  preserves visibility checks even with `$crate`. The six bridge functions
+  are public under a hidden module so downstream expansions can reach them.
+  They remain unsafe: only the caller can guarantee exclusive use of a live
+  handle and valid storage. Dispatch chooses the input lifetime inside one
+  call. The [elided method lifetimes](https://doc.rust-lang.org/1.88.0/reference/lifetime-elision.html#lifetime-elision-in-functions)
+  let it pass short borrows to the handler. Only a `Status` comes back.
+- Rust 1.88.0 [`catch_unwind`](https://doc.rust-lang.org/1.88.0/std/panic/fn.catch_unwind.html#notes)
+  can catch ordinary Rust unwinds. The panic hook runs first and dropping
+  the returned payload can panic. Pamlume leaves the hook alone and guards
+  conversion, invocation and normal cleanup together. It uses
+  [`AssertUnwindSafe`](https://doc.rust-lang.org/1.88.0/std/panic/struct.AssertUnwindSafe.html)
+  because it consumes the call once and never resumes it. There is no
+  rollback of handler effects.
+- Once the first unwind ends, dispatch drops the payload under a fresh
+  guard. If that starts another unwind, [`forget`](https://doc.rust-lang.org/1.88.0/std/mem/fn.forget.html)
+  suppresses the second payload's destructor and leaks its resources.
+  A panic **during** active [unwinding in a destructor](https://doc.rust-lang.org/1.88.0/std/ops/trait.Drop.html#panics)
+  can abort. Aborts, including [allocation aborts](https://doc.rust-lang.org/1.88.0/std/alloc/fn.handle_alloc_error.html),
+  cannot be caught. A Rust panic reaching the [non-unwinding C ABI](https://doc.rust-lang.org/1.88.0/reference/items/functions.html#unwinding)
+  aborts; foreign exceptions must never cross it.
+
+Returning [`PAM_SYSTEM_ERR` (4)](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/include/security/_pam_types.h#L33-L34)
+for a caught panic is isolated-test policy. The Rust tests check all codes
+0 through 31, successful calls after panics and destructor counts using
+synthetic [`panic_any`](https://doc.rust-lang.org/1.88.0/std/panic/fn.panic_any.html)
+payloads. They type-check the six bridges without calling them. Validation
+order at native entry, host survival across C calls and stack behavior still
+require isolated tests.

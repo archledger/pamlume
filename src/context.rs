@@ -87,7 +87,6 @@ impl<'call> Arguments<'call> {
 /// A non-null `pamh` must be a live PAM handle exclusively available for `'call`,
 /// with no concurrent or recursive use. The caller must limit `'call` to this
 /// callback and uphold the storage requirements of [`arguments`].
-#[expect(dead_code, reason = "Callback dispatch will construct its inputs here")]
 pub(crate) unsafe fn inputs<'call>(
     pamh: *mut c_void,
     argc: c_int,

@@ -2,13 +2,48 @@
 // You may redistribute and modify Pamlume under the GNU GPL version 3
 // or, at your option, any later version. See COPYING for terms and warranty.
 
-//! Callback inputs, flags and status codes for Linux-PAM service modules.
+//! Service groups and callback inputs for Linux-PAM modules.
 //!
 //! This provisional API targets isolated tests on x86-64 Linux with glibc
 //! and Linux-PAM 1.7.3. It has no production qualification.
+//!
+//! Implement every method of each chosen group: [`Authentication`], [`Account`],
+//! [`Session`] or [`Password`]. Calls can repeat and groups can run in any order.
+//! Each call borrows the application's transaction and argument bytes for that
+//! callback only. Return an explicit [`Status`] for success or failure. Dispatch
+//! passes it through unchanged and never retries.
+//!
+//! # Native caller requirements
+//!
+//! A non-null handle must identify a live Linux-PAM transaction with no
+//! concurrent or recursive use. For a positive count, a non-null vector must
+//! hold that many initialized, aligned pointers in one readable allocation.
+//! Each non-null element must point to a readable, NUL-terminated string.
+//! Keep this storage unchanged until return. A zero count permits a null vector.
+//!
+//! # Dispatch failures
+//!
+//! Dispatch checks the handle and arguments before decoding flags. A null
+//! handle, negative count, invalid vector extent, missing or misaligned vector
+//! for a positive count, or null element yields [`Status::SERVICE_ERR`].
+//! A missing or conflicting credential operation yields [`Status::CRED_ERR`],
+//! and an invalid password phase yields [`Status::SERVICE_ERR`]. In each case
+//! dispatch skips the handler. These checks cannot validate arbitrary pointers.
+//!
+//! Dispatch returns [`Status::SYSTEM_ERR`] for an ordinary Rust unwind during
+//! conversion, the handler or normal cleanup. The host's panic hook can run
+//! before each catch. Pamlume never replaces it or logs the payload. After the
+//! first unwind ends, dispatch drops its payload under a separate guard. If
+//! that drop panics, the second payload and its resources leak deliberately.
+//! This policy cannot undo side effects or determine the PAM stack result.
+//!
+//! Recovery excludes invalid pointers, foreign exceptions, aborts (including
+//! allocation aborts and `panic = "abort"`) and panics during active unwinding.
 
 mod context;
+mod dispatch;
 mod flags;
+mod module;
 mod native;
 mod status;
 
@@ -17,4 +52,13 @@ pub use flags::{
     AccountFlags, AuthFlags, CredentialFlags, CredentialOperation, PasswordFlags, PasswordPhase,
     SessionFlags,
 };
+pub use module::{Account, Authentication, Password, Session};
 pub use status::{Error, Status};
+
+/// Dispatch helpers for generated entry points in this version of Pamlume.
+#[doc(hidden)]
+pub mod __private {
+    pub use crate::dispatch::{
+        authenticate, change_token, check_account, close_session, open_session, set_credentials,
+    };
+}

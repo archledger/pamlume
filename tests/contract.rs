@@ -1,9 +1,58 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use pamlume::{
-    AccountFlags, AuthFlags, CredentialFlags, CredentialOperation, Error, PasswordFlags,
-    PasswordPhase, SessionFlags, Status,
+    Account, AccountFlags, Arguments, AuthFlags, Authentication, Context, CredentialFlags,
+    CredentialOperation, Error, Password, PasswordFlags, PasswordPhase, Session, SessionFlags,
+    Status,
 };
+use std::ffi::{c_char, c_int, c_void};
+
+#[test]
+fn complete_service_groups() {
+    struct Module;
+
+    impl Authentication for Module {
+        fn authenticate(_: &mut Context<'_>, _: AuthFlags, _: Arguments<'_>) -> Status {
+            Status::IGNORE
+        }
+
+        fn set_credentials(_: &mut Context<'_>, _: CredentialFlags, _: Arguments<'_>) -> Status {
+            Status::CRED_ERR
+        }
+    }
+
+    impl Account for Module {
+        fn check_account(_: &mut Context<'_>, _: AccountFlags, _: Arguments<'_>) -> Status {
+            Status::NEW_AUTHTOK_REQD
+        }
+    }
+
+    impl Session for Module {
+        fn open_session(_: &mut Context<'_>, _: SessionFlags, _: Arguments<'_>) -> Status {
+            Status::SESSION_ERR
+        }
+
+        fn close_session(_: &mut Context<'_>, _: SessionFlags, _: Arguments<'_>) -> Status {
+            Status::ABORT
+        }
+    }
+
+    impl Password for Module {
+        fn change_token(_: &mut Context<'_>, _: PasswordFlags, _: Arguments<'_>) -> Status {
+            Status::INCOMPLETE
+        }
+    }
+
+    type Bridge = unsafe fn(*mut c_void, c_int, c_int, *mut *const c_char) -> c_int;
+    let _: [Bridge; 6] = [
+        pamlume::__private::authenticate::<Module>,
+        pamlume::__private::set_credentials::<Module>,
+        pamlume::__private::check_account::<Module>,
+        pamlume::__private::open_session::<Module>,
+        pamlume::__private::close_session::<Module>,
+        pamlume::__private::change_token::<Module>,
+    ];
+}
 
 #[test]
 fn status_round_trip() {
