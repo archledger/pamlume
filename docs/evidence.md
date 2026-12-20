@@ -410,3 +410,33 @@ the original compiler or headers?
   the parent `PATH` to its scratch directory. Both objects must build
   with the runner's `PATH=/usr/bin` and `LC_ALL=C`. This checks compiler
   selection on the trusted test image. Neither object is executed.
+
+## 2026-12-20: Remote host, terminal and X display
+
+What can a module infer from a missing host or a display name in the terminal field?
+
+- Linux-PAM 1.7.3 [`_pam_types.h`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/include/security/_pam_types.h)
+  assigns `PAM_TTY` (3), `PAM_RHOST` (4) and `PAM_XDISPLAY` (11).
+  The [standard item descriptions](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_item_types_std.inc.xml)
+  leave the request's origin unknown when `PAM_RHOST` is null. Pamlume
+  performs no name resolution or locality check.
+- Linux-PAM [issue #546](https://github.com/linux-pam/linux-pam/issues/546)
+  and [merged clarification #547](https://github.com/linux-pam/linux-pam/pull/547)
+  explain why older applications may set `PAM_TTY` to a display name.
+  The [Linux-PAM extension](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_item_types_ext.inc.xml)
+  defines `PAM_XDISPLAY` independently. Neither accessor falls back to
+  the other item or reads the environment.
+- The tagged [item implementation](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_item.c)
+  stores these strings separately. [`pam_get_item`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_get_item.3.xml)
+  returns PAM-owned storage. After checking success Pamlume maps null to
+  `None` and [copies each present C string](https://doc.rust-lang.org/1.88.0/std/ffi/struct.CStr.html#impl-ToOwned-for-CStr)
+  into a `CString`, preserving empty strings and non-UTF-8 bytes.
+
+The private stack driver uses the C header constants and checks each
+[`pam_set_item`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_set_item.3.xml)
+result. The consumer checks missing and empty items, distinct non-UTF-8
+values, replacement and clearing after a denial, and two rounds on separate
+simultaneous handles. A lookup error or mismatch invalidates the cached-user
+classification, so the driver rejects the event without logging item bytes.
+The existing per-handle transcript still requires zero prompts. These checks
+require a disposable VM; compiling the fixture alone cannot verify them.

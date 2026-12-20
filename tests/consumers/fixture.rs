@@ -45,11 +45,25 @@ pub(super) fn event(
         ([tag, name], Ok(s)) if *name == s && *tag == c"B" => i32::from(b'B'),
         _ => -1,
     };
-    let items = match ctx.cached_user() {
+    let user = match ctx.cached_user() {
         Ok(None) => 0,
         Ok(Some(user)) if user.as_c_str() == c"probe-user-42" => 1,
         Ok(Some(user)) if user.as_c_str() == c"" => 2,
         Ok(Some(user)) if user.as_c_str() == c"probe-user-84" => 3,
+        _ => -1,
+    };
+    let expected = match (service.as_deref().map(|s| s.to_bytes()), user, silent) {
+        (Ok(b"stack-empty"), _, _) => [Some(c""); 3],
+        (Ok(b"stack-repeat"), _, false) => [Some(c"host\xff"), Some(c"tty\xfe"), Some(c"x\xfd")],
+        (Ok(b"stack-repeat"), _, true) => [None, Some(c":7"), None],
+        (Ok(b"stack-parallel"), 1, false) => [Some(c"one"), Some(c"/dev/tty1"), Some(c":1")],
+        (Ok(b"stack-parallel"), 3, false) => [Some(c"two"), Some(c"/dev/tty2"), Some(c":2")],
+        (Ok(b"stack-parallel"), 1, true) => [Some(c"three"), None, Some(c":3")],
+        (Ok(b"stack-parallel"), 3, true) => [Some(c"four"), Some(c":4"), Some(c":5")],
+        _ => [None; 3],
+    };
+    let items = match [ctx.remote_host(), ctx.tty(), ctx.x_display()] {
+        [Ok(h), Ok(t), Ok(x)] if [h.as_deref(), t.as_deref(), x.as_deref()] == expected => user,
         _ => -1,
     };
     let action = pamlume_test_event(

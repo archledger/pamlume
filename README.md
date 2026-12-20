@@ -50,16 +50,24 @@ including duplicates, empty strings and non-UTF-8 bytes. Borrowed inputs last
 one callback. The application owns the transaction. The context cannot be
 cloned, sent or shared. Allow calls to repeat or arrive in any order.
 
-`Context::service()` and `cached_user()` copy PAM-owned items into owned
-`CString` snapshots without prompting. Read again on each call. Empty strings
-remain present. A successful null user yields `Ok(None)` and a null service
-yields `Error::InvalidOutput`. Native lookup failures yield `Error::Pam` or
-`Error::UnknownStatus` without reading the output. The author decides what
-to return. `Status::try_from` accepts codes 0 through 31 and preserves other
-integers in `Error::UnknownStatus`. `Status::code()` returns the recognized
-integer. Every explicit status passes through unchanged, including `IGNORE`
-and `INCOMPLETE`. Pamlume never retries. Stack controls determine the
-application result.
+`Context` reads each item afresh without prompting. Each present value is
+an owned `CString` snapshot that preserves empty strings and non-UTF-8 bytes.
+`service()` returns `Error::InvalidOutput` for a null service. `cached_user()`,
+`remote_host()`, `tty()` and `x_display()` return `Ok(None)` for a successful
+null lookup and `Ok(Some(value))` for a present item. Native lookup failures
+yield `Error::Pam` or `Error::UnknownStatus` without reading the output.
+
+Treat these values as unverified input. `remote_host()` reads `PAM_RHOST`
+without resolving names or deciding locality. A missing host leaves the
+request's origin unknown. Some applications put display names in `PAM_TTY`.
+`tty()` preserves that text, and `x_display()` reads only `PAM_XDISPLAY`.
+Neither substitutes the other field when its own item is missing.
+
+The author decides what to return. `Status::try_from` accepts codes 0
+through 31 and preserves other integers in `Error::UnknownStatus`.
+`Status::code()` returns the recognized integer. Every explicit status
+passes through unchanged, including `IGNORE` and `INCOMPLETE`. Pamlume
+never retries. Stack controls determine the application result.
 
 ## Native safety and failure limits
 
@@ -96,6 +104,7 @@ installed tools and disables automatic installation. The Python regression
 builds use 1.88.0 in the default Rustup home or stable when `RUSTUP_HOME`
 is set. The runner CLI always uses the explicit `--toolchain` selection.
 Use the standard profiles and no extra build flags.
+Run native checks (`direct`, `stack` or `all`) only in a disposable VM.
 The [pinned native packages](docs/evidence.md#native-test-prerequisites)
 include **test-only libmd**. The native runner needs working unprivileged
 user namespaces and Bubblewrap. If any prerequisite fails, stop that lane.

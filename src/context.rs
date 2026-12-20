@@ -9,6 +9,9 @@ use std::ptr::{self, NonNull};
 use std::slice;
 
 /// Exclusive access to the application's PAM transaction for one callback.
+///
+/// Each lookup copies the current item without prompting. Snapshots preserve
+/// empty strings and non-UTF-8 bytes. Optional items yield `None` only for null.
 pub struct Context<'call> {
     handle: NonNull<c_void>,
     _call: PhantomData<&'call mut c_void>,
@@ -17,6 +20,9 @@ pub struct Context<'call> {
 enum StringItem {
     Service = 1,
     User = 2,
+    Tty = 3,
+    RemoteHost = 4,
+    XDisplay = 11,
 }
 
 impl Context<'_> {
@@ -39,12 +45,39 @@ impl Context<'_> {
         self.item(StringItem::User)
     }
 
+    /// Copies `PAM_RHOST` without resolving the name or deciding locality.
+    ///
+    /// A missing host leaves the request's origin unknown.
+    ///
+    /// # Errors
+    /// Returns [`Error::Pam`] or [`Error::UnknownStatus`] if the lookup fails.
+    pub fn remote_host(&mut self) -> Result<Option<CString>, Error> {
+        self.item(StringItem::RemoteHost)
+    }
+
+    /// Copies `PAM_TTY` verbatim, even when it looks like an X display.
+    ///
+    /// # Errors
+    /// Returns [`Error::Pam`] or [`Error::UnknownStatus`] if the lookup fails.
+    pub fn tty(&mut self) -> Result<Option<CString>, Error> {
+        self.item(StringItem::Tty)
+    }
+
+    /// Copies Linux-PAM's `PAM_XDISPLAY` independently of [`Self::tty`].
+    ///
+    /// # Errors
+    /// Returns [`Error::Pam`] or [`Error::UnknownStatus`] if the lookup fails.
+    pub fn x_display(&mut self) -> Result<Option<CString>, Error> {
+        self.item(StringItem::XDisplay)
+    }
+
     fn item(&mut self, item: StringItem) -> Result<Option<CString>, Error> {
         let mut slot = MaybeUninit::new(ptr::null());
         // SAFETY: The callback holds exclusive access to the live handle; the slot is writable.
         let code =
             unsafe { native::pam_get_item(self.handle.as_ptr(), item as c_int, slot.as_mut_ptr()) };
-        // SAFETY: Both selected items are nullable C strings, stable until the next PAM call.
+        // SAFETY: StringItem admits only nullable C strings. Exclusive access
+        // keeps PAM's storage stable until the copy finishes.
         unsafe { snapshot(code, &slot) }
     }
 }

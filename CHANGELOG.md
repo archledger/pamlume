@@ -12,3 +12,5 @@
 - Added compile checks, isolated direct calls and private Linux-PAM 1.7.3
   stack tests, including concurrent transactions, two password phases,
   stack controls, object identity and per-handle callback order.
+- Added `Context::remote_host()`, `tty()` and `x_display()` for passive,
+  byte-preserving snapshots. Missing and empty values remain distinct.
