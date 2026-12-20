@@ -211,7 +211,8 @@ int pamlume_test_event(const void *origin, int op, int bits, int unknown, int si
     event = (struct observation){op, bits, unknown, silent, detail, args, items, owned(origin)};
     if (handle_id) {
         assert(event.owner && calls == returns + 1 && script >= 0);
-        assert(op >= AUTH && op < COUNT && (args == 'A' || args == 'B') && items >= 0);
+        assert(op >= AUTH && op < COUNT && (args == 'A' || args == 'B'));
+        assert(items >= 0);
         if (parallel) {
             // Both independent transactions must be inside callbacks together.
             int rc = pthread_barrier_wait(&rendezvous);
