@@ -5,3 +5,10 @@
 - Added checked conversions for Linux-PAM status codes and callback flags.
   Missing or conflicting credential operations and password phases return
   distinct errors. Unknown flag bits remain available to callers.
+- Added four complete service traits and `export_module!` for selecting
+  Linux-PAM callbacks. Handlers can read counted arguments, service names
+  and cached users without prompting. Dispatch contains ordinary Rust
+  unwinds under the isolated test policy.
+- Added compile checks, isolated direct calls and private Linux-PAM 1.7.3
+  stack tests, including concurrent transactions, two password phases,
+  stack controls, object identity and per-handle callback order.

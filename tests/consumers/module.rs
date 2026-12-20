@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Isolated test input only. The runner appends the selected registration.
+// The runner registers groups after these implementations. Each operation
+// reports its own flag interpretation before returning the driver's result.
 
 use pamlume::{
     Account, AccountFlags, Arguments, AuthFlags, Authentication, Context, Password, PasswordFlags,

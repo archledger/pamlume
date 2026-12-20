@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from native import isolate
+from native import isolate, policies
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,6 +29,54 @@ BRIDGES = (
 )
 SELECTION = "Probe: Authentication, Session"
 DIRECT_POLICY = "session required /fixture.so\n"
+DRIVER_FLAGS = (
+    "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wshadow", "-UNDEBUG", "-pthread",
+    "-Wl,--export-dynamic-symbol=pamlume_test_event", "-Wl,--export-dynamic-symbol=pamlume_test_return",
+)
+
+
+def require_cases(expected, observed):
+    if not expected or len(set(expected)) != len(expected) or sorted(expected) != sorted(observed):
+        raise ValueError(f"expected {expected}, observed {observed}")
+
+
+def version(*command):
+    output = subprocess.run(command, cwd=ROOT, capture_output=True, text=True,
+                            check=True, timeout=30).stdout.strip()
+    if not output:
+        raise ValueError(f"no version evidence for {command[0]}")
+    return output
+
+
+def revision():
+    head = version("git", "rev-parse", "--verify", "HEAD")
+    status = subprocess.run(["git", "status", "--porcelain=v1", "--untracked-files=all"],
+                            cwd=ROOT, capture_output=True, check=True, timeout=30)
+    return {"revision": head, "state": "dirty" if status.stdout else "clean"}
+
+
+def environment(args):
+    rust = version("rustc", f"+{args.toolchain}", "-vV").splitlines()
+    if "host: x86_64-unknown-linux-gnu" not in rust:
+        raise ValueError("unsupported Rust target")
+    info = {**revision(), "rustc": rust, "cargo": version("cargo", f"+{args.toolchain}", "-V"),
+            "profile": args.profile, "features": [], "command": args.command,
+            "toolchain": args.toolchain, "build": "--locked --offline --message-format=json --quiet"}
+    if args.profile == "release":
+        info["build"] += " --release"
+    if args.command != "compile":
+        packages = version("pacman", "-Q", "pam", "libmd", "glibc", "gcc", "gcc-libs",
+                           "bubblewrap", "binutils", "python", "audit", "libcap-ng").splitlines()
+        if "pam 1.7.3-1" not in packages or version("pkg-config", "--modversion", "pam") != "1.7.3":
+            raise ValueError("native tests require the pinned Linux-PAM 1.7.3 image")
+        headers = [Path("/usr/include/security") / name
+                   for name in ("pam_appl.h", "pam_modules.h", "_pam_types.h")]
+        headers.append(Path("/usr/include/sha2.h"))
+        info.update(packages=packages, cc=version("cc", "--version").splitlines()[0],
+                    cflags=DRIVER_FLAGS, libraries=["pam", "dl", "md"],
+                    headers={p.name: isolate.digest(p) for p in headers},
+                    runtime={p: isolate.digest(Path(p)) for p in isolate.RUNTIME})
+    return info
 
 
 def require_finished(messages, success):
@@ -93,6 +141,14 @@ def require_rejection(messages, returncode, stderr, package_id, expected):
             actual.append(name[1])
         if sorted(actual) != sorted(items):
             raise ValueError(f"expected {code} for {items}, got {actual}")
+    elif code == "E0046" or items == (MARKER, "already defined"):
+        primary = [error["message"] for error in errors]
+        missing = f"missing: `{items[0]}`"
+        valid = (missing, f"not all trait items implemented, {missing}") if code else (
+            f"symbol `{MARKER}` is already defined",
+        )
+        if len(primary) != 1 or primary[0] not in valid:
+            raise ValueError(f"expected {expected}, got {primary}")
     elif not errors:
         raise ValueError(f"missing diagnostic: {expected}")
     else:
@@ -191,26 +247,46 @@ def negative_cases():
 
 
 def compile_suite(toolchain, profile):
-    def check(name, source, **options):
-        with TemporaryDirectory(prefix="pamlume-") as scratch:
-            build_cdylib(Path(scratch) / TARGET, source, toolchain, profile, **options)
-        print(f"ok: {name}", flush=True)
+    cases = []
 
-    check("all groups", module_source(ENTRIES))
-    for group in ENTRIES:
-        check(f"only {group} with extra traits", module_source([group]))
-    check("reordered subset", module_source(["Password", "Authentication"]), edition="2024")
+    def add(name, source, symbols, **options):
+        cases.append((name, source, symbols, options))
+
+    add("all groups", module_source(ENTRIES), ALL_ENTRIES)
+    add("all groups 2024", module_source(ENTRIES), ALL_ENTRIES, edition="2024")
+    for group, symbols in ENTRIES.items():
+        add(f"only {group} with extra traits", module_source([group]), symbols)
+    add("reordered subset", module_source(["Password", "Authentication"]),
+        ENTRIES["Password"] + ENTRIES["Authentication"], edition="2024")
     for edition in ("2021", "2024"):
-        check(f"renamed Session {edition}", (CONSUMERS / "session.rs").read_text(),
-              dependency="renamed", edition=edition)
+        add(f"renamed Session {edition}", (CONSUMERS / "session.rs").read_text(), ENTRIES["Session"],
+            dependency="renamed", edition=edition)
 
+    example, = re.findall(r"^```rust\n(.*?)^```$", (ROOT / "README.md").read_text(), re.M | re.S)
+    add("README Session", example, ENTRIES["Session"])
     control = (CONSUMERS / "module.rs").read_text() + (CONSUMERS / "negative.rs").read_text()
     control += f"\nmod first {{ pamlume::export_module!(super::{SELECTION}); }}\n"
-    check("negative control", control)
+    add("negative control", control, ENTRIES["Authentication"] + ENTRIES["Session"])
     for name, before, after, code, items in negative_cases():
         if control.count(before) != 1:
             raise ValueError(f"{name}: expected one edit site for {before!r}")
-        check(f"rejected {name}", control.replace(before, after), rejection=(code, items))
+        add(f"rejected {name}", control.replace(before, after), None, rejection=(code, items))
+
+    expected = [name for name, *_ in cases]
+    if len(expected) != 31:
+        raise ValueError("incomplete consumer selection")
+    print(f"compile expected {len(expected)}: {json.dumps(expected)}", flush=True)
+    observed = []
+    for name, source, symbols, options in cases:
+        with TemporaryDirectory(prefix="pamlume-") as scratch:
+            path = build_cdylib(Path(scratch) / TARGET, source, toolchain, profile, **options)
+            if symbols:
+                module = isolate.inspect_module(path, symbols)
+                print(f"artifact: {name} sha256={module.digest}")
+        observed.append(name)
+        print(f"ok: {name}", flush=True)
+    require_cases(expected, observed)
+    print(f"compile observed {len(observed)}: {json.dumps(observed)}")
 
 
 def direct_cases(session):
@@ -234,7 +310,9 @@ def check_direct(case, output, stderr):
         if case == "panic-drop":
             diagnostics += location + "fixture disposal\n"
     else:
-        expected = [(25, 1)] * 2 + [(3, 0)] * 4 + [(25, 1)] * 3
+        status = {"pam_sm_authenticate": 25, "pam_sm_setcred": 17, "pam_sm_acct_mgmt": 6,
+                  "pam_sm_open_session": 14, "pam_sm_close_session": 14, "pam_sm_chauthtok": 20}
+        expected = [(25, 1)] * 2 + [(3, 0)] * 4 + [(status[entry], 1)] + [(25, 1)] * 2
         if entry == "pam_sm_authenticate":
             expected += [(3, 1)]  # No active driver script.
             expected += [(code, 1) for code in range(32)]
@@ -251,8 +329,7 @@ def check_direct(case, output, stderr):
 def build_driver(root):
     driver = root / "driver"
     source = ROOT / "tests" / "native" / "driver.c"
-    subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-UNDEBUG",
-                    "-Wl,--export-dynamic-symbol=pamlume_test_event", source.name,
+    subprocess.run(["cc", *DRIVER_FLAGS, source.name,
                     "-o", driver.resolve(), "-lpam", "-ldl", "-lmd"],
                    cwd=source.parent, check=True, timeout=30)
     return driver
@@ -267,25 +344,52 @@ def native_module(root, toolchain, profile, session):
     return isolate.inspect_module(path, ALL_ENTRIES)
 
 
-def direct_suite(toolchain, profile):
+def native_suite(toolchain, profile, command):
+    direct = command in ("all", "direct")
+    stack = command in ("all", "stack")
+    expected = []
+    if direct:
+        expected.extend((*ALL_ENTRIES, "panic", "panic-drop", "session-pam_sm_open_session",
+                         "session-pam_sm_close_session"))
+    if stack:
+        require_cases(policies.EXPECTED, policies.CASES)
+        expected.extend(policies.CASES)
+    print(f"native expected {len(expected)}: {json.dumps(expected)}", flush=True)
+    observed = []
     with TemporaryDirectory(prefix="pamlume-") as scratch:
         root = Path(scratch)
         driver = build_driver(root)
+        print(f"artifact: driver sha256={isolate.digest(driver)}")
         for session in (False, True):
             module = native_module(root, toolchain, profile, session)
-            cases = direct_cases(session)
+            label = "renamed Session 2024" if session else "all groups 2021"
+            print(f"artifact: native {label} sha256={module.digest}", flush=True)
+            cases = direct_cases(session) if direct else ()
+            if stack:
+                cases += tuple(c for c in policies.CASES if (c == "stack-session") == session)
             if not cases:
-                raise ValueError("empty direct selection")
+                raise ValueError("empty native selection")
             for case in cases:
-                result = isolate.run_case(driver, module, DIRECT_POLICY, case)
+                is_stack = case in policies.CASES
+                policy = policies.policy(case) if is_stack else DIRECT_POLICY
+                result = isolate.run_case(driver, module, policy, case)
                 identity, _, output = result.stdout.partition("\n")
-                check_direct(case, output, result.stderr)
-                print(f"ok: {identity} ({len(output.splitlines())} calls)", flush=True)
+                if is_stack:
+                    policies.check_stack(case, module.digest, result.stdout, result.stderr)
+                    print(f"ok: {identity} ({output.count(' event ')} events, "
+                          f"{output.count(' result ')} operations)")
+                else:
+                    check_direct(case, output, result.stderr)
+                    print(f"ok: {identity} ({len(output.splitlines())} calls)")
+                print(output, end="", flush=True)
+                observed.append(identity.split()[1])
+    require_cases(expected, observed)
+    print(f"native observed {len(observed)}: {json.dumps(observed)}")
 
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(allow_abbrev=False)
-    parser.add_argument("command", choices=["compile", "direct"])
+    parser.add_argument("command", choices=["compile", "direct", "stack", "all"])
     parser.add_argument("--toolchain", required=True)
     parser.add_argument("--profile", required=True, choices=["debug", "release"])
     args = parser.parse_args(argv)
@@ -296,5 +400,11 @@ def parse_args(argv=None):
 
 if __name__ == "__main__":
     args = parse_args()
-    suite = {"compile": compile_suite, "direct": direct_suite}[args.command]
-    suite(args.toolchain, args.profile)
+    info = environment(args)
+    print("environment: " + json.dumps(info, sort_keys=True), flush=True)
+    if args.command in ("compile", "all"):
+        compile_suite(args.toolchain, args.profile)
+    if args.command != "compile":
+        native_suite(args.toolchain, args.profile, args.command)
+    if environment(args) != info:
+        raise ValueError("environment or revision changed during the run")

@@ -1,18 +1,122 @@
 # Pamlume
 
-Pamlume is a provisional Rust library for Linux-PAM service modules. It
-recognizes the 32 standard status codes and interprets flags separately for
-authentication, account checks, session handling, credentials and password
-changes. Callers can inspect the original bits, including unknown flags.
+Pamlume lets a Rust `cdylib` implement selected Linux-PAM service groups.
+This unpublished 0.1.0 development version is for isolated tests only.
+**Do not install it or its fixtures in a login stack.**
 
-The baseline is Rust 1.88.0 (edition 2021), x86-64 Linux with glibc and
-Linux-PAM 1.7.3. The crate has no Rust dependencies. The
-[contract tests](tests/contract.rs) use synthetic integers and make no PAM
-calls. See the [interface evidence](docs/evidence.md) for the sources and
-validation rules.
+## Writing a module
 
-This work is for isolated testing only. It has no production qualification.
-Do not install it in a login stack.
+Implement every method of each group you select. Call `export_module!` once
+at module scope. Only the selected groups contribute PAM exports. For example,
+both callbacks in this compile-checked session module report failure:
+
+```rust
+use pamlume::{export_module, Arguments, Context, Session, SessionFlags, Status};
+
+struct Refuse;
+
+impl Session for Refuse {
+    fn open_session(_: &mut Context<'_>, _: SessionFlags, _: Arguments<'_>) -> Status {
+        Status::SESSION_ERR
+    }
+
+    fn close_session(_: &mut Context<'_>, _: SessionFlags, _: Arguments<'_>) -> Status {
+        Status::SESSION_ERR
+    }
+}
+
+export_module!(Refuse: Session);
+```
+
+| Trait and method | Export | Input |
+| --- | --- | --- |
+| `Authentication::authenticate` | `pam_sm_authenticate` | `AuthFlags::disallow_null_token()` reports the caller's restriction. |
+| `Authentication::set_credentials` | `pam_sm_setcred` | `CredentialFlags::operation()` selects establish, delete, reinitialize or refresh. |
+| `Account::check_account` | `pam_sm_acct_mgmt` | `AccountFlags::disallow_null_token()` exposes the flag. The author chooses the status. |
+| `Session::open_session` | `pam_sm_open_session` | `SessionFlags` describes the opening call. |
+| `Session::close_session` | `pam_sm_close_session` | `SessionFlags` describes the closing call. |
+| `Password::change_token` | `pam_sm_chauthtok` | `PasswordFlags::phase()` selects preliminary or update. `expired_only()` is independent. |
+
+Every flag type exposes `bits()`, `unknown_bits()` and `silent()`. Convert a
+C integer with `From` for authentication, account and session, or `TryFrom`
+for credentials and password. Dispatch requires exactly one operation or
+phase. Missing or conflicting selectors yield `CRED_ERR` for credentials or
+`SERVICE_ERR` for password, without a handler call.
+
+Each method borrows a mutable `Context` and receives `Arguments` by value.
+`Arguments::as_slice()` exposes only the counted `CStr` references, in order,
+including duplicates, empty strings and non-UTF-8 bytes. Borrowed inputs last
+one callback. The application owns the transaction. The context cannot be
+cloned, sent or shared. Allow calls to repeat or arrive in any order.
+
+`Context::service()` and `cached_user()` copy PAM-owned items into owned
+`CString` snapshots without prompting. Read again on each call. Empty strings
+remain present. A successful null user yields `Ok(None)` and a null service
+yields `Error::InvalidOutput`. Native lookup failures yield `Error::Pam` or
+`Error::UnknownStatus` without reading the output. The author decides what
+to return. `Status::try_from` accepts codes 0 through 31 and preserves other
+integers in `Error::UnknownStatus`. `Status::code()` returns the recognized
+integer. Every explicit status passes through unchanged, including `IGNORE`
+and `INCOMPLETE`. Pamlume never retries. Stack controls determine the
+application result.
+
+## Native safety and failure limits
+
+Reserve the selected `pam_sm_*` names and `pamlume_module_registration`
+across the final binary and its dependencies. The macro rejects duplicate
+registrations. The generated entry points and hidden dispatch helpers require
+a live, exclusively used handle, with no recursion or concurrent use of that
+handle. Independent handles may run on separate threads. For a positive
+count, supply an aligned, readable array of that many initialized pointers
+in one allocation. Each string must be readable and NUL-terminated. Keep
+all storage stable until return. Zero permits a null vector.
+
+Before decoding flags, dispatch rejects a null handle, negative count,
+invalid extent, missing or misaligned positive-count vector or null element
+with `SERVICE_ERR` and zero handler calls. These checks cannot validate
+arbitrary memory. An ordinary Rust unwind during conversion, handling or
+cleanup maps to `SYSTEM_ERR`. The host's panic hook may run. If destroying
+the caught payload panics, dispatch catches that unwind and leaks its
+payload. Side effects survive. Recovery excludes invalid pointers, foreign
+exceptions, allocation aborts, aborting builds and panics during unwinding.
+
+This API omits prompting, tokens, transaction storage, logging, environment
+management and application bindings. No production failure policy, hardware
+test, consumer migration or cross-version compatibility follows from these
+tests. See the [evidence and limitations](docs/evidence.md).
+
+## Reproducing the checks
+
+The crate uses Rust 2021, requires Rust 1.88.0 or later and has no Rust
+dependencies. Use an unprivileged x86-64 Arch Linux glibc test environment
+with Git, rustup, Rust 1.88.0 and stable (tested with 1.100.1), Cargo,
+rustfmt and Clippy. Use the standard profiles and no extra build flags.
+The [pinned native packages](docs/evidence.md#native-test-prerequisites)
+include **test-only libmd**. The native runner needs working unprivileged
+user namespaces and Bubblewrap. If any prerequisite fails, stop that lane.
+Never run the driver or load a fixture directly.
+
+Run the following from this checkout for each `T` (`1.88.0` and `stable`):
+
+```sh
+rustc +"$T" -vV
+cargo +"$T" fmt --all -- --check
+rustfmt +"$T" --edition 2021 --check tests/consumers/*.rs
+rustfmt +"$T" --edition 2024 --check tests/consumers/*.rs
+cargo +"$T" clippy --all-targets --locked --offline -- -D warnings -D missing_docs
+RUSTDOCFLAGS="-D warnings -D missing_docs" cargo +"$T" doc --no-deps --locked --offline
+cargo +"$T" test --locked --offline
+cargo +"$T" test --release --locked --offline
+python3 -B -m unittest discover -s tests -p 'test_runner.py'
+python3 -B tests/run.py all --toolchain "$T" --profile debug
+python3 -B tests/run.py all --toolchain "$T" --profile release
+```
+
+`all` runs `compile`, `direct` and `stack`. Each also accepts the same
+options separately. Keep successful output outside Git with the tested
+revision. A partial log or dirty checkout cannot certify a clean revision.
+The runner builds temporary consumers in editions 2021 and 2024, including
+a renamed dependency, and removes the temporary projects when it exits.
 
 ## License
 

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+//! Public service groups, callback types, status codes and flag conversions.
 
 use pamlume::{
     Account, AccountFlags, Arguments, AuthFlags, Authentication, Context, CredentialFlags,

@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Independent expectations for private Linux-PAM 1.7.3 services."""
+
+import re
+
+
+CASES = (
+    "stack-full", "stack-repeat", "stack-missing", "stack-empty", "stack-parallel",
+    "stack-required", "stack-sufficient", "stack-optional", "stack-prelim-stop",
+    "stack-session",
+)
+
+
+def policy(case):
+    if case not in CASES:
+        raise ValueError(f"unknown private service: {case}")
+    if case in ("stack-required", "stack-sufficient", "stack-optional"):
+        control = case.removeprefix("stack-")
+        return (f"account {control} /fixture.so A {case}\n"
+                f"account required /fixture.so B {case}\n")
+    groups = {
+        "stack-full": ("auth", "account", "session", "password"),
+        "stack-session": ("session",),
+        "stack-prelim-stop": ("password",),
+    }.get(case, ("account",))
+    return "".join(f"{group} required /fixture.so A {case}\n" for group in groups)
+
+
+def operation(name, flags=0, result=0, *, user=1, native=None, detail=0):
+    bits = flags if native is None else native
+    return [f"event pam_sm_{name} A {bits} {detail} {user} {result}",
+            f"result pam_{name} {flags} {result}"]
+
+
+SESSION = operation("open_session") + operation("close_session", 0x8000)
+ACCOUNT = operation("acct_mgmt")
+EXPECTED = {
+    "stack-required": ["event pam_sm_acct_mgmt A 0 0 1 6", "event pam_sm_acct_mgmt B 0 0 1 0",
+                       "result pam_acct_mgmt 0 6"],
+    "stack-sufficient": ACCOUNT,
+    "stack-optional": ["event pam_sm_acct_mgmt A 0 0 1 25", "event pam_sm_acct_mgmt B 0 0 1 0",
+                       "result pam_acct_mgmt 0 0"],
+    "stack-full": [
+        *operation("authenticate", 0x8000),
+        *operation("setcred", 0, native=2, detail=1),
+        *ACCOUNT, *SESSION, *operation("setcred", 4, detail=2),
+        "event pam_sm_chauthtok A 16416 5 1 0",
+        "event pam_sm_chauthtok A 8224 6 1 0",
+        "result pam_chauthtok 32 0",
+    ],
+    "stack-session": SESSION,
+    "stack-repeat": operation("acct_mgmt", result=6) + operation("acct_mgmt", 0x8000),
+    "stack-missing": operation("acct_mgmt", user=0),
+    "stack-empty": operation("acct_mgmt", user=2),
+    "stack-parallel": ACCOUNT + operation("acct_mgmt", 0x8000),
+    "stack-prelim-stop": operation("chauthtok", result=24, native=0x4000, detail=1),
+}
+
+
+def check_stack(case, selected_digest, stdout, stderr):
+    header, _, rows = stdout.partition("\n")
+    match = re.fullmatch(r"identity (\S+) ([a-f0-9]{64}) \d+:[1-9]\d* \d+", header)
+    if case not in EXPECTED or not match or match[1] != case or match[2] != selected_digest:
+        raise ValueError(f"{case}: missing or incorrect stack identity")
+    if stderr or not rows.endswith("\n"):
+        raise ValueError(f"{case}: unexpected diagnostics or truncated report")
+    handles = {}
+    for line in rows[:-1].split("\n"):
+        handle, _, row = line.partition(" ")
+        handles.setdefault(handle, []).append(row)
+    expected = {"1": EXPECTED[case] + ["prompts 0"]}
+    if case == "stack-parallel":
+        expected["2"] = [*operation("acct_mgmt", user=3), *operation("acct_mgmt", 0x8000, 6, user=3),
+                         "prompts 0"]
+    if handles != expected:
+        raise ValueError(f"{case}: expected {expected}, observed {handles}")
+    return match[2], handles

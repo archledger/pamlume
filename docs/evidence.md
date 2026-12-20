@@ -197,8 +197,9 @@ repeated callback, including after a panic?
   The C driver uses the installed [libmd 1.3.0 `SHA256File`](https://github.com/guillemj/libmd/blob/1.3.0/include/sha2.h)
   to rehash the mounted module and policy before loading. This adds one
   test-only runtime file and leaves the Rust dependency list unchanged.
-  [Python 3.14 `subprocess.run`](https://docs.python.org/3.14/library/subprocess.html#subprocess.run)
-  bounds each launch to 30 seconds. Each response must identify the current
+  The original [Python 3.14 `subprocess.run`](https://docs.python.org/3.14/library/subprocess.html#subprocess.run)
+  launch had a 30-second timeout. The bounded reader below retains it.
+  Each response must identify the current
   invocation, case and selected digest. There is no host execution fallback.
 - [GNU `readelf` 2.47](https://www.sourceware.org/binutils/docs-2.47/binutils/readelf.html)
   checks the defined visible `pam_sm_*` functions. Linux man-pages 6.20
@@ -227,3 +228,119 @@ digest or invocation, and near-match compiler identifiers all failed their
 respective checks. These observations cover direct dispatch and ordinary
 unwinds on this image. Stack controls, other platforms, abort recovery and
 production use remain outside this evidence.
+
+## 2026-12-20: Private Linux-PAM 1.7.3 stacks
+
+Which callbacks actually run, in which object, and how do their return
+values affect the application?
+
+- [`pam_start_confdir`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_start.3.xml#L42-L105)
+  permits parallel transactions on separate handles. The driver creates
+  one per synthetic identity, supplies `/policy` explicitly and passes the
+  last application status to [`pam_end`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_end.3.xml#L32-L65).
+  Each handle stays on its creating thread until then. Two threads meet at
+  a [POSIX barrier](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_barrier_wait.html)
+  inside each parallel callback. Each observer checks its own user, flags,
+  ordered events, results and final prompt count. Cross-thread line order
+  is unrestricted. The [start implementation](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_start.c#L65-L112)
+  distinguishes a null user from a copied empty string. Both cases reach
+  the handler without invoking the rejecting conversation. Tests for null
+  service and failed lookups use synthetic output slots, never invalid handles.
+- The [configuration reader](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_handlers.c#L305-L335)
+  uses the supplied directory and can also look for
+  [the default service](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_handlers.c#L515-L540).
+  Each sandbox has exactly one service file, with a distinct lowercase name,
+  no includes and only `/fixture.so`. Before starting PAM the driver checks
+  the directory entries, exact policy bytes and both mounted file digests.
+  The [pam_wrapper manual](https://manpages.debian.org/trixie/libpam-wrapper/pam_wrapper.1.en.html)
+  also recommends private service files and absolute paths for custom modules.
+  These tests use the native directory API with no wrapper or preload.
+  Only libpam loads the stack fixture. Every callback must supply an address
+  whose `dladdr` owner matches the verified device and inode. The direct
+  caller additionally resolves each export itself.
+- [`pam_setcred`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_setcred.3.xml#L33-L45)
+  places establishment after authentication and deletion after session close.
+  The complete case observes application flags `0` becoming
+  `PAM_ESTABLISH_CRED` (`2`) [inside this libpam](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_auth.c#L63-L68).
+  `PAM_DELETE_CRED` (`4`) reaches the handler unchanged. A direct zero
+  selector still fails before dispatch. The [password module manual](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_sm_chauthtok.3.xml#L98-L109)
+  describes preliminary and update callbacks. The
+  [application implementation](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_password.c#L26-L53)
+  adds the phase bits. One expired-only call (`32`) produced `16416` then
+  `8224`. A separate preliminary `PAM_TRY_AGAIN` (`24`) produced neither
+  update nor retry. No token is requested or changed.
+- The [control definitions](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam.conf-syntax.xml#L343-L380)
+  and [dispatcher](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_dispatch.c)
+  explain the following observed account calls. B is always required and
+  scripted to succeed. Its absence is significant even on success.
+
+  | A control and scripted return | Observed tags | Application result |
+  | --- | --- | --- |
+  | required, `PAM_PERM_DENIED` | A, B | `PAM_PERM_DENIED` |
+  | sufficient, `PAM_SUCCESS` | A | `PAM_SUCCESS` |
+  | optional, `PAM_IGNORE` | A, B | `PAM_SUCCESS` |
+
+  No test resolves the conflicting null-token prescriptions:
+  the [application manual](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_acct_mgmt.3.xml#L52-L56)
+  names `PAM_NEW_AUTHTOK_REQD`, while the [module manual](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_sm_acct_mgmt.3.xml#L62-L67)
+  names `PAM_AUTH_ERR`. Pamlume exposes the flag and leaves policy to the author.
+
+The runner checks a complete transcript for each handle. Event rows contain
+handle number, `event`, symbol, tag, native flags, decoded detail, cached-user
+classification and handler status. User classes are missing (0), first
+synthetic identity (1), empty (2) and second synthetic identity (3). Credential
+detail 1–4 means establish, delete, reinitialize or refresh. Password detail
+1 or 2 means preliminary or update, plus 4 for expired-only. `result` rows
+give the application function, flags and status. `prompts` closes each
+handle. The ten services require 24 events, 21 application calls and 11
+zero-prompt handles, including a repeated account check after a denial and
+the renamed session-only consumer. Driver scripts use synthetic outcomes
+only. The required test imports are absent from normal PAM clients.
+
+### Checks against false positives
+
+- [Rust diagnostic JSON](https://doc.rust-lang.org/1.88.0/rustc/json.html#diagnostics)
+  separates the primary message from child help and span labels.
+  [trybuild issue 137](https://github.com/dtolnay/trybuild/issues/137)
+  illustrates how secondary notes can change with the compiler. For `E0046`
+  and duplicate registration, both tested compilers identify the method or
+  symbol in the primary message. The checker requires the exact identifier
+  there. Unrelated help cannot rescue a near match. The other negative
+  builds retain their own diagnostic checks.
+- Each non-authentication entry now also returns a scripted operation error
+  in a valid direct call. A fixed `PAM_IGNORE` result fails that comparison.
+  The [catch-unwind 0.3.0 documentation](https://docs.rs/catch-unwind/0.3.0/catch_unwind/)
+  distinguishes aborting on a payload-drop panic from forgetting its second
+  payload. The existing direct recovery checks exercise the latter policy
+  and a fresh call in the same process. No new Rust dependency is needed.
+- Python 3.14.10 [`communicate`](https://github.com/python/cpython/blob/v3.14.10/Doc/library/subprocess.rst)
+  buffers output in memory. The runner uses a
+  [selector](https://github.com/python/cpython/blob/v3.14.10/Doc/library/selectors.rst)
+  and [bounded reads](https://docs.python.org/3.14/library/os.html#os.read)
+  on both pipes, with one 30-second deadline through process exit. Each
+  stream permits 16,384 bytes. One extra byte fails the run. Failure kills
+  a running launcher and the context manager reaps it. Harmless writer
+  processes test both boundaries independently of PAM.
+
+### Native test prerequisites
+
+The reference image uses Arch Linux x86-64, `pam` 1.7.3-1 (headers and
+runtime), glibc 2.44+r95+ga19add984c22-1, `libmd` 1.3.0-1 (`sha2.h`,
+`SHA256File` and `libmd.so.0`, test only), GCC and `gcc-libs`
+16.2.1+r23+gd564253eb6c8-1, binutils 2.47-4, `audit` 4.2.2-1,
+`libcap-ng` 1.0-1, Bubblewrap 0.13.1-1, Python 3.14.10-1 and `pkgconf`
+3.0.11-1. Use `pacman`, `pkg-config`, `cc`, `readelf`, Git and the Rust
+tools in the README. The C11 driver needs pthreads, libpam, libdl and
+libmd. The runtime file list in `tests/native/isolate.py` is specific to
+this image. Require unprivileged user, PID, mount, IPC and network
+namespaces, private procfs, tmpfs and read-only mounts. There is no
+privileged or host fallback.
+
+Logs record revision and worktree state, compiler and host target, build
+options, package versions, header and runtime digests, selected artifacts,
+invocation identities and observed cases. Every successful consumer build
+must also define exactly the selected dynamic PAM functions. This catches
+an empty example that still compiles as a Rust library. These checks trust the local
+toolchain, launcher, test code and package database. They do not qualify
+other platforms or Linux-PAM releases. A separate 1.5.3 comparison,
+independent acceptance, rollback and consumer testing remain outstanding.

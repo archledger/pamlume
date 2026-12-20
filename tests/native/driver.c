@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #define _GNU_SOURCE
 #include <assert.h>
+#include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <inttypes.h>
 #include <limits.h>
 #include <linux/magic.h>
+#include <pthread.h>
 #include <security/pam_appl.h>
 #include <security/pam_modules.h>
 #include <sha2.h>
@@ -26,7 +28,6 @@
 
 #define MODULE "/fixture.so"
 #define SERVICE "pamlume-test"
-#define POLICY "/policy/" SERVICE
 #define LENGTH(a) (sizeof(a) / sizeof((a)[0]))
 
 static struct stat mounted;
@@ -37,7 +38,62 @@ static void verify_file(const char *path, const char *expected)
     assert(SHA256File(path, actual) && strcmp(actual, expected) == 0);
 }
 
-static void verify_sandbox(const char *case_name)
+static void expect_bytes(FILE *file, const char *expected)
+{
+    for (; *expected; ++expected)
+        assert(fgetc(file) == *expected);
+}
+
+static void expect_rule(FILE *file, const char *control, const char *service)
+{
+    expect_bytes(file, control);
+    expect_bytes(file, service);
+    expect_bytes(file, "\n");
+}
+
+static void verify_policy(const char *path, const char *service)
+{
+    DIR *dir = opendir("/policy");
+    assert(dir);
+    int files = 0;
+    struct dirent *entry;
+    errno = 0;
+    while ((entry = readdir(dir))) {
+        if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..")) {
+            assert(!strcmp(entry->d_name, service));
+            ++files;
+        }
+    }
+    assert(!errno && files == 1 && closedir(dir) == 0);
+
+    FILE *file = fopen(path, "r");
+    assert(file);
+    if (!strcmp(service, SERVICE)) {
+        expect_bytes(file, "session required " MODULE "\n");
+    } else if (!strcmp(service, "stack-full")) {
+        expect_rule(file, "auth required " MODULE " A ", service);
+        expect_rule(file, "account required " MODULE " A ", service);
+        expect_rule(file, "session required " MODULE " A ", service);
+        expect_rule(file, "password required " MODULE " A ", service);
+    } else if (!strcmp(service, "stack-session")) {
+        expect_rule(file, "session required " MODULE " A ", service);
+    } else if (!strcmp(service, "stack-prelim-stop")) {
+        expect_rule(file, "password required " MODULE " A ", service);
+    } else if (!strcmp(service, "stack-required") || !strcmp(service, "stack-sufficient") ||
+               !strcmp(service, "stack-optional")) {
+        expect_bytes(file, "account ");
+        expect_bytes(file, service + strlen("stack-"));
+        expect_rule(file, " " MODULE " A ", service);
+        expect_rule(file, "account required " MODULE " B ", service);
+    } else {
+        assert(!strcmp(service, "stack-repeat") || !strcmp(service, "stack-missing") ||
+               !strcmp(service, "stack-empty") || !strcmp(service, "stack-parallel"));
+        expect_rule(file, "account required " MODULE " A ", service);
+    }
+    assert(fgetc(file) == EOF && !ferror(file) && fclose(file) == 0);
+}
+
+static void verify_sandbox(const char *case_name, const char *service)
 {
     assert(getuid() && getuid() == geteuid() && getgid() && getgid() == getegid());
     assert(getpid() == 2 && getppid() == 1 && getsid(0) == 1);
@@ -69,7 +125,10 @@ static void verify_sandbox(const char *case_name)
     struct statfs fs;
     assert(statfs("/dev", &fs) == 0 && fs.f_type == TMPFS_MAGIC);
     assert(statfs("/tmp", &fs) == 0 && fs.f_type == TMPFS_MAGIC);
-    const char *readonly[] = {"/", "/proof", "/driver", MODULE, POLICY};
+    char policy_path[64];
+    int length = snprintf(policy_path, sizeof(policy_path), "/policy/%s", service);
+    assert(length > 0 && (size_t)length < sizeof(policy_path));
+    const char *readonly[] = {"/", "/proof", "/driver", MODULE, policy_path};
     for (size_t i = 0; i < LENGTH(readonly); ++i) {
         struct statvfs mount;
         assert(statvfs(readonly[i], &mount) == 0 && (mount.f_flag & ST_RDONLY));
@@ -90,11 +149,8 @@ static void verify_sandbox(const char *case_name)
     uintmax_t invocation;
     assert(fscanf(proof, "%64s %64s %ju", digest, policy, &invocation) == 3 && fclose(proof) == 0);
     verify_file(MODULE, digest);
-    verify_file(POLICY, policy);
-    FILE *service = fopen(POLICY, "r");
-    assert(service && fgets(line, sizeof(line), service));
-    assert(!strcmp(line, "session required " MODULE "\n"));
-    assert(fgetc(service) == EOF && !ferror(service) && fclose(service) == 0);
+    verify_file(policy_path, policy);
+    verify_policy(policy_path, service);
     assert(stat(MODULE, &mounted) == 0);
     printf("identity %s %s %ju:%ju %ju\n", case_name, digest, (uintmax_t)mounted.st_dev,
            (uintmax_t)mounted.st_ino, invocation);
@@ -138,6 +194,9 @@ static void resolve(void *handle, bool session)
 enum { PANIC = -1, PANIC_DROP = -2, DISCONNECTED = -3 };
 static _Thread_local int script = DISCONNECTED;
 static _Thread_local int calls, prompts;
+static _Thread_local int handle_id, returns;
+static _Thread_local bool parallel;
+static pthread_barrier_t rendezvous;
 struct observation {
     int op, bits, unknown, silent, detail, args, items;
     bool owner;
@@ -150,6 +209,16 @@ int pamlume_test_event(const void *origin, int op, int bits, int unknown, int si
 {
     ++calls;
     event = (struct observation){op, bits, unknown, silent, detail, args, items, owned(origin)};
+    if (handle_id) {
+        assert(event.owner && calls == returns + 1 && script >= 0);
+        assert(op >= AUTH && op < COUNT && (args == 'A' || args == 'B') && items >= 0);
+        if (parallel) {
+            // Both independent transactions must be inside callbacks together.
+            int rc = pthread_barrier_wait(&rendezvous);
+            assert(rc == 0 || rc == PTHREAD_BARRIER_SERIAL_THREAD);
+        }
+        return args == 'B' ? PAM_SUCCESS : script;
+    }
     return event.owner && args >= 0 && items == 1 ? script : DISCONNECTED;
 }
 
@@ -186,6 +255,17 @@ static void check_flags(int op, int bits)
     }
     assert(event.bits == bits && event.unknown == (bits & ~mask));
     assert(event.silent == !!(bits & PAM_SILENT) && event.detail == detail);
+}
+
+void pamlume_test_return(int status)
+{
+    if (!handle_id)
+        return;
+    assert(calls == returns + 1 && status == (event.args == 'B' ? PAM_SUCCESS : script));
+    check_flags(event.op, event.bits);
+    ++returns;
+    printf("%d event %s %c %d %d %d %d\n", handle_id, names[event.op], event.args, event.bits,
+           event.detail, event.items, status);
 }
 
 struct result {
@@ -268,7 +348,9 @@ static void direct(int op)
     malformed(op, bits, 1, NULL, false);
     struct result null_element = invoke(op, bits, 3, broken, PAM_IGNORE, false);
     assert(null_element.status == PAM_SERVICE_ERR && null_element.calls == 0);
-    valid(op, bits | PAM_SILENT, PAM_IGNORE);
+    const int results[COUNT] = {PAM_IGNORE,      PAM_CRED_ERR,    PAM_PERM_DENIED,
+                                PAM_SESSION_ERR, PAM_SESSION_ERR, PAM_AUTHTOK_ERR};
+    valid(op, bits | PAM_SILENT, results[op]);
     valid(op, bits | INT_MIN | PAM_DISALLOW_NULL_AUTHTOK, PAM_IGNORE);
     valid(op, bits | extra | PAM_DISALLOW_NULL_AUTHTOK, PAM_IGNORE);
     if (op == CRED || op == TOKEN)
@@ -324,12 +406,94 @@ static void survival(int action)
     assert(next_call.status == PAM_IGNORE && next_call.calls == 1);
 }
 
+static int step(pam_handle_t *handle, int op, int flags, int action)
+{
+    static int (*const functions[COUNT])(pam_handle_t *, int) = {
+        pam_authenticate, pam_setcred,       pam_acct_mgmt,
+        pam_open_session, pam_close_session, pam_chauthtok};
+    static const char *const operations[COUNT] = {"pam_authenticate",  "pam_setcred",
+                                                  "pam_acct_mgmt",     "pam_open_session",
+                                                  "pam_close_session", "pam_chauthtok"};
+    script = action;
+    int result = functions[op](handle, flags);
+    script = DISCONNECTED;
+    assert(returns == calls);
+    printf("%d result %s %d %d\n", handle_id, operations[op], flags, result);
+    return result;
+}
+
+struct transaction {
+    const char *service;
+    int id;
+};
+
+static void *stack(void *arg)
+{
+    const struct transaction *tx = arg;
+    const char *name = tx->service;
+    handle_id = tx->id;
+    parallel = !strcmp(name, "stack-parallel");
+    const char *user = handle_id == 1 ? "probe-user-42" : "probe-user-84";
+    if (!strcmp(name, "stack-missing"))
+        user = NULL;
+    if (!strcmp(name, "stack-empty"))
+        user = "";
+    const struct pam_conv conversation = {reject_prompt, NULL};
+    pam_handle_t *handle = NULL;
+    assert(pam_start_confdir(name, user, &conversation, "/policy", &handle) == PAM_SUCCESS);
+    assert(handle && !calls && !prompts);
+    int result;
+    if (!strcmp(name, "stack-full")) {
+        assert(step(handle, AUTH, PAM_SILENT, PAM_SUCCESS) == PAM_SUCCESS);
+        assert(step(handle, CRED, 0, PAM_SUCCESS) == PAM_SUCCESS);
+        assert(step(handle, ACCOUNT, 0, PAM_SUCCESS) == PAM_SUCCESS);
+        assert(step(handle, OPEN, 0, PAM_SUCCESS) == PAM_SUCCESS);
+        assert(step(handle, CLOSE, PAM_SILENT, PAM_SUCCESS) == PAM_SUCCESS);
+        assert(step(handle, CRED, PAM_DELETE_CRED, PAM_SUCCESS) == PAM_SUCCESS);
+        result = step(handle, TOKEN, PAM_CHANGE_EXPIRED_AUTHTOK, PAM_SUCCESS);
+    } else if (!strcmp(name, "stack-session")) {
+        assert(step(handle, OPEN, 0, PAM_SUCCESS) == PAM_SUCCESS);
+        result = step(handle, CLOSE, PAM_SILENT, PAM_SUCCESS);
+    } else if (!strcmp(name, "stack-prelim-stop")) {
+        result = step(handle, TOKEN, 0, PAM_TRY_AGAIN);
+    } else if (parallel || !strcmp(name, "stack-repeat")) {
+        step(handle, ACCOUNT, 0, parallel ? PAM_SUCCESS : PAM_PERM_DENIED);
+        result = step(handle, ACCOUNT, PAM_SILENT, handle_id == 1 ? PAM_SUCCESS : PAM_PERM_DENIED);
+    } else {
+        int action = PAM_SUCCESS;
+        if (!strcmp(name, "stack-required"))
+            action = PAM_PERM_DENIED;
+        if (!strcmp(name, "stack-optional"))
+            action = PAM_IGNORE;
+        result = step(handle, ACCOUNT, 0, action);
+    }
+    assert(pam_end(handle, result) == PAM_SUCCESS);
+    printf("%d prompts %d\n", handle_id, prompts);
+    assert(!prompts && calls && returns == calls);
+    return NULL;
+}
+
 int main(int argc, char **argv)
 {
     assert(setrlimit(RLIMIT_CORE, &(struct rlimit){0, 0}) == 0);
     assert(argc == 2);
     const char *name = argv[1];
-    verify_sandbox(name);
+    bool private_stack = !strncmp(name, "stack-", 6);
+    verify_sandbox(name, private_stack ? name : SERVICE);
+    if (private_stack) {
+        struct transaction first = {name, 1}, second = {name, 2};
+        if (!strcmp(name, "stack-parallel")) {
+            pthread_t thread;
+            assert(pthread_barrier_init(&rendezvous, NULL, 2) == 0);
+            assert(pthread_create(&thread, NULL, stack, &second) == 0);
+            stack(&first);
+            assert(pthread_join(thread, NULL) == 0);
+            assert(pthread_barrier_destroy(&rendezvous) == 0);
+        } else {
+            stack(&first);
+        }
+        return 0;
+    }
     bool session = !strncmp(name, "session-", 8);
     void *handle = dlopen(MODULE, RTLD_NOW | RTLD_LOCAL);
     assert(handle);

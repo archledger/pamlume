@@ -3,8 +3,8 @@
 use super::{Arguments, Context, Status};
 use std::ffi::c_void;
 
-// SAFETY: Only the C test driver supplies this required import. It checks
-// address ownership without dereferencing origin and retains no pointers.
+// SAFETY: Only the C test driver supplies these imports. It checks address
+// ownership without dereferencing origin and retains no pointers.
 unsafe extern "C" {
     safe fn pamlume_test_event(
         origin: *const c_void,
@@ -16,6 +16,7 @@ unsafe extern "C" {
         args: i32,
         items: i32,
     ) -> i32;
+    safe fn pamlume_test_return(status: i32);
 }
 
 struct Payload;
@@ -35,13 +36,22 @@ pub(super) fn event(
     silent: bool,
     detail: i32,
 ) -> Status {
-    let args = match args.as_slice() {
-        [] => 0,
-        a if a == [c"probe-first", c"", c"\xffprobe", c"probe-first"] => 1,
+    let service = ctx.service();
+    let direct = [c"probe-first", c"", c"\xffprobe", c"probe-first"];
+    let args = match (args.as_slice(), service.as_deref()) {
+        ([], Ok(s)) if s == c"pamlume-test" => 0,
+        (a, Ok(s)) if s == c"pamlume-test" && a == direct => 1,
+        ([tag, name], Ok(s)) if *name == s && *tag == c"A" => i32::from(b'A'),
+        ([tag, name], Ok(s)) if *name == s && *tag == c"B" => i32::from(b'B'),
         _ => -1,
     };
-    let items = ctx.service().as_deref() == Ok(c"pamlume-test")
-        && matches!(ctx.cached_user(), Ok(Some(user)) if user.as_c_str() == c"probe-user-42");
+    let items = match ctx.cached_user() {
+        Ok(None) => 0,
+        Ok(Some(user)) if user.as_c_str() == c"probe-user-42" => 1,
+        Ok(Some(user)) if user.as_c_str() == c"" => 2,
+        Ok(Some(user)) if user.as_c_str() == c"probe-user-84" => 3,
+        _ => -1,
+    };
     let action = pamlume_test_event(
         event as *const c_void,
         op,
@@ -50,14 +60,16 @@ pub(super) fn event(
         silent.into(),
         detail,
         args,
-        items.into(),
+        items,
     );
-    match action {
+    let status = match action {
         -1 => panic!("fixture unwind"),
         -2 => std::panic::panic_any(Payload),
         0..=31 => STATUSES[action as usize],
         _ => Status::SERVICE_ERR,
-    }
+    };
+    pamlume_test_return(status.code());
+    status
 }
 
 // The driver selects by index and checks each named result against the C headers.

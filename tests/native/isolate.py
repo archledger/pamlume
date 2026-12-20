@@ -4,6 +4,7 @@
 import hashlib
 import os
 import re
+import selectors
 import subprocess
 import time
 from contextlib import ExitStack
@@ -11,8 +12,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from . import policies
+
 
 BWRAP = Path("/usr/bin/bwrap")
+STREAM_LIMIT = 16384
 # Interpreter and DT_NEEDED closure on the qualification image.
 RUNTIME = (
     "/lib64/ld-linux-x86-64.so.2", "/usr/lib/libc.so.6", "/usr/lib/libgcc_s.so.1",
@@ -53,11 +57,51 @@ def inspect_module(path, expected):
     return selected
 
 
+def bounded_run(command, fds, timeout):
+    """Drain both pipes under one deadline, including the wait after EOF."""
+    deadline = time.monotonic() + timeout
+    buffers = {"stdout": bytearray(), "stderr": bytearray()}
+    with selectors.DefaultSelector() as selector, subprocess.Popen(
+        command, env={}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        pass_fds=fds,
+    ) as child:
+        try:
+            child.stdin.close()
+            for name in buffers:
+                selector.register(getattr(child, name), selectors.EVENT_READ, name)
+            while selector.get_map():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not (ready := selector.select(remaining)):
+                    raise subprocess.TimeoutExpired(command, timeout)
+                for key, _ in ready:
+                    data = buffers[key.data]
+                    chunk = os.read(key.fd, STREAM_LIMIT - len(data) + 1)
+                    if not chunk:
+                        selector.unregister(key.fd)
+                    elif len(data) + len(chunk) > STREAM_LIMIT:
+                        raise ValueError(f"native {key.data} limit exceeded")
+                    else:
+                        data.extend(chunk)
+            child.wait(timeout=deadline - time.monotonic())
+        finally:
+            if child.returncode is None:
+                child.kill()
+    result = subprocess.CompletedProcess(command, child.returncode,
+                                         buffers["stdout"].decode(), buffers["stderr"].decode())
+    result.check_returncode()
+    return result
+
+
 def run_case(driver, module, policy, case) -> subprocess.CompletedProcess:
     if not os.getuid() or not os.geteuid():
         raise PermissionError("native tests require an unprivileged user")
     if not re.fullmatch(r"[a-z0-9_-]+", case) or not policy:
         raise ValueError("missing or invalid synthetic case")
+    service_name = "pamlume-test"
+    if case.startswith("stack-"):
+        if policy != policies.policy(case):
+            raise ValueError("unexpected stack policy")
+        service_name = case
     with TemporaryDirectory(prefix="pamlume-case-") as scratch, ExitStack() as files:
         root = Path(scratch)
         staged = root / "fixture.so"
@@ -84,14 +128,13 @@ def run_case(driver, module, policy, case) -> subprocess.CompletedProcess:
         # Bubblewrap copies these into private read-only mounts before exec.
         fds = []
         for path, dest in [(driver, "/driver"), (staged, "/fixture.so"),
-                           (service, "/policy/pamlume-test"), (proof, "/proof")]:
+                           (service, f"/policy/{service_name}"), (proof, "/proof")]:
             fd = files.enter_context(path.open("rb")).fileno()
             fds.append(fd)
             mode = "0500" if dest == "/driver" else "0400"
             command.extend(["--perms", mode, "--ro-bind-data", str(fd), dest])
         command.extend(["--remount-ro", "/", "--", "/driver", case])
-        result = subprocess.run(command, env={}, input="", pass_fds=fds, timeout=30,
-                                capture_output=True, text=True, check=True)
+        result = bounded_run(command, fds, timeout=30)
         identity, _, _ = result.stdout.partition("\n")
         if not re.fullmatch(rf"identity {case} {module.digest} \d+:[1-9]\d* {invocation}", identity):
             raise ValueError(f"{case}: missing or incorrect loaded object identity")

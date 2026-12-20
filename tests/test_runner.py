@@ -2,6 +2,7 @@
 
 import io
 import subprocess
+import sys
 import unittest
 from contextlib import redirect_stderr
 from dataclasses import replace
@@ -10,7 +11,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import run
-from native import isolate
+from native import isolate, policies
 from run import parse_args, require_rejection, select_cdylib
 
 
@@ -18,6 +19,8 @@ class RunnerTests(unittest.TestCase):
     def test_explicit_build_options(self):
         valid = ["compile", "--toolchain", "1.88.0", "--profile", "debug"]
         self.assertEqual(parse_args(valid).profile, "debug")
+        for lane in ("all", "stack"):
+            self.assertEqual(parse_args([lane, *valid[1:]]).command, lane)
         self.assertEqual(parse_args([*valid[:-1], "release"]).profile, "release")
         for invalid in [
             valid[:3],
@@ -28,6 +31,16 @@ class RunnerTests(unittest.TestCase):
         ]:
             with self.subTest(argv=invalid), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 parse_args(invalid)
+
+    def test_case_coverage(self):
+        expected = ["stack-repeat", "stack-session"]
+        for want, actual in [
+            ([], []), (expected, []), (expected, expected[1:]), (expected, expected + ["stale"]),
+            (expected, [expected[0]] * 2), (["stale"] * 2, ["stale"] * 2),
+        ]:
+            with self.subTest(want=want, actual=actual), self.assertRaises(ValueError):
+                run.require_cases(want, actual)
+        run.require_cases(expected, expected.copy())
 
     def test_artifact_identity(self):
         with TemporaryDirectory() as scratch:
@@ -170,13 +183,13 @@ class RunnerTests(unittest.TestCase):
         ]:
             expected = (code, (name,) if code else (name, "already defined"))
 
-            def check(actual):
+            def check(actual, children=(), spans=()):
                 diagnostic = {
                     "reason": "compiler-message", "package_id": "fixture",
                     "target": {"name": "fixture"},
                     "message": {
                         "level": "error", "code": {"code": code} if code else None,
-                        "message": message.format(actual), "children": [], "spans": [],
+                        "message": message.format(actual), "children": children, "spans": spans,
                     },
                 }
                 failed = {"reason": "build-finished", "success": False}
@@ -186,6 +199,27 @@ class RunnerTests(unittest.TestCase):
             for near in (name + "_extra", name + "_v2", "other_" + name):
                 with self.subTest(near=near), self.assertRaises(ValueError):
                     check(near)
+                with self.subTest(help=near), self.assertRaises(ValueError):
+                    check(near, children=[{"message": f"help: consider `{name}`"}])
+                with self.subTest(label=near), self.assertRaises(ValueError):
+                    check(near, spans=[{"label": f"unrelated `{name}`"}])
+
+    def test_native_output_limits(self):
+        # Exercise the launcher with a harmless writer, without loading a fixture.
+        def writer(size, timeout=5):
+            code = f"import sys; sys.stdout.write('a'*{size}); sys.stderr.write('b'*{size})"
+            return isolate.bounded_run([sys.executable, "-I", "-c", code], (), timeout=timeout)
+
+        limit = 16384
+        result = writer(limit)
+        self.assertEqual((result.stdout, result.stderr), ("a" * limit, "b" * limit))
+        for stream in ("stdout", "stderr"):
+            code = f"import sys; sys.{stream}.write('x'*{limit + 1})"
+            with self.subTest(stream=stream), self.assertRaisesRegex(ValueError, stream):
+                isolate.bounded_run([sys.executable, "-I", "-c", code], (), timeout=5)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            isolate.bounded_run([sys.executable, "-I", "-c", "import time; time.sleep(5)"],
+                                (), timeout=0.1)
 
     def test_no_host_fallback(self):
         with TemporaryDirectory() as scratch:
@@ -206,14 +240,15 @@ class RunnerTests(unittest.TestCase):
                 isolate.run_case(*args)
             with patch("os.geteuid", return_value=0), self.assertRaises(PermissionError):
                 isolate.run_case(*args)
-            with patch("subprocess.run") as launch:
+            with patch.object(isolate, "bounded_run") as launch:
                 for policy, case in [("", "panic"), (run.DIRECT_POLICY, ""), (run.DIRECT_POLICY, "../other")]:
                     with self.assertRaises(ValueError):
                         isolate.run_case(driver, module, policy, case)
                 with self.assertRaises(FileNotFoundError):
                     isolate.run_case(root / "missing-driver", *args[1:])
                 launch.assert_not_called()
-            with patch("subprocess.run", side_effect=subprocess.TimeoutExpired("bwrap", 30)) as launch:
+            timeout = subprocess.TimeoutExpired("bwrap", 30)
+            with patch.object(isolate, "bounded_run", side_effect=timeout) as launch:
                 with self.assertRaises(subprocess.TimeoutExpired):
                     isolate.run_case(*args)
                 self.assertEqual(launch.call_count, 1)
@@ -237,7 +272,8 @@ class RunnerTests(unittest.TestCase):
                 with self.subTest(expected=expected), self.assertRaises(ValueError):
                     isolate.inspect_module(path, expected)
             for bad in [replace(module, path=decoy), replace(module, digest="0" * 64)]:
-                with patch("subprocess.run") as launch, self.assertRaisesRegex(ValueError, "digest"):
+                with (patch.object(isolate, "bounded_run") as launch,
+                      self.assertRaisesRegex(ValueError, "digest")):
                     isolate.run_case(selected, bad, run.DIRECT_POLICY, "pam_sm_open_session")
                 launch.assert_not_called()
             case = "pam_sm_open_session"
@@ -248,7 +284,8 @@ class RunnerTests(unittest.TestCase):
                     f"pam_sm_close_session {module.digest} 12:1 99",
                 ]:
                     fake = subprocess.CompletedProcess([], 0, f"identity {identity}\n", "")
-                    with (self.subTest(identity=identity), patch("subprocess.run", return_value=fake),
+                    with (self.subTest(identity=identity),
+                          patch.object(isolate, "bounded_run", return_value=fake),
                           self.assertRaisesRegex(ValueError, "identity")):
                         isolate.run_case(selected, module, run.DIRECT_POLICY, case)
 
@@ -260,7 +297,7 @@ class RunnerTests(unittest.TestCase):
                               ("session-pam_sm_open_session", "session-pam_sm_close_session"))
         case = "session-pam_sm_open_session"
         good = ("pam_sm_open_session 25 1\n" * 2 + "pam_sm_open_session 3 0\n" * 4
-                + "pam_sm_open_session 25 1\n" * 3)
+                + "pam_sm_open_session 14 1\n" + "pam_sm_open_session 25 1\n" * 2)
         run.check_direct(case, good, "")
         for bad in ["", good + good, good.replace("25 1", "25 0"), good.replace("3 0", "3 1"),
                     good.replace("open", "close"), good.replace("25 1", "0 1"), good + "extra\n"]:
@@ -270,6 +307,140 @@ class RunnerTests(unittest.TestCase):
             run.check_direct(case, good, "unexpected output")
         with self.assertRaises(ValueError):
             run.check_direct("session-pam_sm_acct_mgmt", good.replace("open_session", "acct_mgmt"), "")
+
+    def test_non_auth_return_substitution(self):
+        for entry, status, tail in [
+            ("pam_sm_setcred", 17, [(17, 0)] * 4 + [(3, 0)] + [(25, 1)] * 8),
+            ("pam_sm_acct_mgmt", 6, []),
+            ("pam_sm_open_session", 14, []),
+            ("pam_sm_close_session", 14, []),
+            ("pam_sm_chauthtok", 20, [(3, 0)] * 5 + [(25, 1)] * 4),
+        ]:
+            rows = [(25, 1)] * 2 + [(3, 0)] * 4 + [(status, 1)] + [(25, 1)] * 2 + tail
+            output = "".join(f"{entry} {s} {n}\n" for s, n in rows)
+            with self.subTest(entry=entry):
+                with self.assertRaises(ValueError):
+                    run.check_direct(entry, output.replace(f" {status} 1", " 25 1"), "")
+                run.check_direct(entry, output, "")
+
+    def test_stack_matrix(self):
+        self.assertEqual(set(policies.CASES), {
+            "stack-full", "stack-session", "stack-repeat", "stack-missing", "stack-empty",
+            "stack-parallel", "stack-required", "stack-sufficient", "stack-optional",
+            "stack-prelim-stop",
+        })
+        selected_digest = "a" * 64
+        for control, expected_entries, expected_result in [
+            ("required", ["A", "B"], 6), ("sufficient", ["A"], 0), ("optional", ["A", "B"], 0),
+        ]:
+            case = f"stack-{control}"
+            head = f"identity {case} {selected_digest} 12:1 99\n"
+            first = {"required": 6, "sufficient": 0, "optional": 25}[control]
+            rows = f"1 event pam_sm_acct_mgmt A 0 0 1 {first}\n"
+            if control != "sufficient":
+                rows += "1 event pam_sm_acct_mgmt B 0 0 1 0\n"
+            rows += f"1 result pam_acct_mgmt 0 {expected_result}\n1 prompts 0\n"
+            loaded_digest, handles = policies.check_stack(case, selected_digest, head + rows, "")
+            actual_entries = [row.split()[2] for row in handles["1"] if row.startswith("event ")]
+            prompt_count = int(handles["1"][-1].split()[-1])
+            actual_result = int(handles["1"][-2].split()[-1])
+            assert actual_entries == expected_entries
+            assert prompt_count == 0
+            assert actual_result == expected_result
+            assert loaded_digest == selected_digest
+            for bad in [
+                rows.replace("prompts 0", "prompts 1"), rows.replace(" A ", " B "),
+                rows.replace(" 0 0 1 ", " 0 0 2 "), rows.replace(" 0 0 1 ", " 1 0 1 "),
+                rows.replace(f"mgmt 0 {expected_result}", "mgmt 0 3"), rows.replace("1 event", "2 event"),
+                rows + rows, rows[:-1], "", rows + "\n",
+            ]:
+                with self.subTest(case=case, bad=bad), self.assertRaises(ValueError):
+                    policies.check_stack(case, selected_digest, head + bad, "")
+            with self.assertRaises(ValueError):
+                policies.check_stack(case, "b" * 64, head + rows, "")
+            with self.assertRaises(ValueError):
+                policies.check_stack(case, selected_digest, head + rows, "unexpected")
+
+    def test_skipped_callback_is_not_coverage(self):
+        case = "stack-optional"
+        digest = "f" * 64
+        head = f"identity {case} {digest} 12:1 88\n"
+        first = "1 event pam_sm_acct_mgmt A 0 0 1 25\n"
+        second = "1 event pam_sm_acct_mgmt B 0 0 1 0\n"
+        success = "1 result pam_acct_mgmt 0 0\n1 prompts 0\n"
+        for events in [first, second, "", second + first, first + second + second]:
+            with self.subTest(events=events), self.assertRaises(ValueError):
+                policies.check_stack(case, digest, head + events + success, "")
+
+    def test_stack_policy_is_exact_before_launch(self):
+        with TemporaryDirectory() as scratch:
+            path = Path(scratch) / "sentinel"
+            path.touch()
+            module = isolate.Module(path, isolate.digest(path))
+            case = "stack-required"
+            good = ("account required /fixture.so A stack-required\n"
+                    "account required /fixture.so B stack-required\n")
+            with patch.object(isolate, "bounded_run") as launch:
+                for name, content in [
+                    ("stack-unknown", good), ("stack-optional", good),
+                    (case, good + "account include other\n"),
+                    (case, good.replace("/fixture.so", "fixture.so")), (case, good.replace(" B ", " A ")),
+                    (case, good + "\0"), (case, run.DIRECT_POLICY),
+                ]:
+                    with self.subTest(case=name, content=content), self.assertRaises(ValueError):
+                        isolate.run_case(path, module, content, name)
+                launch.assert_not_called()
+            self.assertEqual(policies.policy(case), good)
+
+    def test_stack_phases_and_application_flags(self):
+        case = "stack-full"
+        digest = "d" * 64
+        header = f"identity {case} {digest} 12:1 42\n"
+        rows = [
+            "1 event pam_sm_authenticate A 32768 0 1 0", "1 result pam_authenticate 32768 0",
+            "1 event pam_sm_setcred A 2 1 1 0", "1 result pam_setcred 0 0",
+            "1 event pam_sm_acct_mgmt A 0 0 1 0", "1 result pam_acct_mgmt 0 0",
+            "1 event pam_sm_open_session A 0 0 1 0", "1 result pam_open_session 0 0",
+            "1 event pam_sm_close_session A 32768 0 1 0", "1 result pam_close_session 32768 0",
+            "1 event pam_sm_setcred A 4 2 1 0", "1 result pam_setcred 4 0",
+            "1 event pam_sm_chauthtok A 16416 5 1 0", "1 event pam_sm_chauthtok A 8224 6 1 0",
+            "1 result pam_chauthtok 32 0", "1 prompts 0",
+        ]
+        report = header + "\n".join(rows) + "\n"
+        policies.check_stack(case, digest, report, "")
+        for row in rows:
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                policies.check_stack(case, digest, report.replace(row + "\n", ""), "")
+        for bad in [
+            report.replace("setcred 0", "setcred 2"), report.replace("A 2 1", "A 0 1"),
+            report.replace("A 2 1", "A 2 2"), report.replace(rows[12], rows[13]),
+            report.replace(rows[13], rows[13] + "\n" + rows[13]),
+            report.replace("stack-full", "stack-repeat"),
+            header + "\n".join(rows[:12] + [rows[13], rows[12]] + rows[14:]) + "\n",
+        ]:
+            with self.subTest(report=bad), self.assertRaises(ValueError):
+                policies.check_stack(case, digest, bad, "")
+
+    def test_concurrent_handle_coverage(self):
+        case = "stack-parallel"
+        digest = "c" * 64
+        head = f"identity {case} {digest} 12:1 2\n"
+        one = ["1 event pam_sm_acct_mgmt A 0 0 1 0\n", "1 result pam_acct_mgmt 0 0\n",
+               "1 event pam_sm_acct_mgmt A 32768 0 1 0\n", "1 result pam_acct_mgmt 32768 0\n",
+               "1 prompts 0\n"]
+        two = ["2 event pam_sm_acct_mgmt A 0 0 3 0\n", "2 result pam_acct_mgmt 0 0\n",
+               "2 event pam_sm_acct_mgmt A 32768 0 3 6\n", "2 result pam_acct_mgmt 32768 6\n",
+               "2 prompts 0\n"]
+        interleaved = "".join(b + a for a, b in zip(one, two))
+        policies.check_stack(case, digest, head + interleaved, "")
+        for bad in ["".join(one), "".join(two), interleaved.replace(" 0 3 ", " 0 1 "),
+                    interleaved.replace("2 result", "1 result"),
+                    interleaved.replace("2 prompts", "1 prompts")]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                policies.check_stack(case, digest, head + bad, "")
+        for row in one + two:
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                policies.check_stack(case, digest, head + interleaved.replace(row, ""), "")
 
     def test_panic_hook_and_independent_next_call(self):
         results = "pam_sm_authenticate 4 1\npam_sm_authenticate 25 1\n"
