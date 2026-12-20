@@ -11,7 +11,8 @@ at module scope. Only the selected groups contribute PAM exports. For example,
 both callbacks in this compile-checked session module report failure:
 
 ```rust
-use pamlume::{export_module, Arguments, Context, Session, SessionFlags, Status};
+use pamlume::export_module;
+use pamlume::{Arguments, Context, Session, SessionFlags, Status};
 
 struct Refuse;
 

@@ -377,10 +377,11 @@ time.sleep(6)
             selected = root / "libfixture.so"
             decoy = root / "libstale.so"
             session = ("pam_sm_open_session", "pam_sm_close_session")
-            for path, names in [(selected, session), (decoy, (*session, "pam_sm_other"))]:
-                source = "".join(f"void {name}(void) {{}}\n" for name in names)
-                subprocess.run(["cc", "-shared", "-x", "c", "-", "-o", path],
-                               input=source, text=True, check=True, timeout=30)
+            with patch.dict(os.environ, {"PATH": scratch}):
+                for path, names in [(selected, session), (decoy, (*session, "pam_sm_other"))]:
+                    source = "".join(f"void {name}(void) {{}}\n" for name in names)
+                    subprocess.run(["cc", "-shared", "-x", "c", "-", "-o", path],
+                                   env=run.BUILD_ENV, input=source, text=True, check=True, timeout=30)
             module = isolate.inspect_module(selected, session)
             self.assertEqual(module.path, selected)
             for path, expected in [(selected, (*session, "pam_sm_acct_mgmt")),

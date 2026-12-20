@@ -384,3 +384,29 @@ the original compiler or headers?
   requires timeout before the child's natural exit, then checks that
   [waitpid](https://github.com/python/cpython/blob/v3.14.10/Doc/library/os.rst)
   has no remaining child to reap. This uses only a Python sleeper.
+
+## 2026-12-20: README formatting and test compiler selection
+
+- Can a successful stdin check hide a formatting change? Rustfmt issues
+  [#5376](https://github.com/rust-lang/rustfmt/issues/5376) and
+  [#6789](https://github.com/rust-lang/rustfmt/issues/6789) report this
+  difference. In [Rust 1.88.0](https://github.com/rust-lang/rust/blob/1.88.0/src/tools/rustfmt/src/bin/main.rs#L315-L388),
+  [1.100.1](https://github.com/rust-lang/rust/blob/1.100.1/src/tools/rustfmt/src/bin/main.rs#L315-L388)
+  and [upstream rustfmt](https://github.com/rust-lang/rustfmt/blob/79acf688f6ac68105a16cfe65d50a9db9274e460/src/bin/main.rs#L353-L426),
+  the stdin exit code checks operational and parsing errors. File mode
+  also checks for diffs with `--check`. Both tested versions printed a
+  diff and exited zero for the original example under edition 2024.
+  The import comparators in [1.88.0](https://github.com/rust-lang/rust/blob/1.88.0/src/tools/rustfmt/src/imports.rs#L942-L959)
+  and [1.100.1](https://github.com/rust-lang/rust/blob/1.100.1/src/tools/rustfmt/src/imports.rs#L950-L963)
+  switch to [version sorting](https://doc.rust-lang.org/edition-guide/rust-2024/rustfmt-version-sorting.html)
+  in the 2024 style edition. Importing the macro separately keeps the
+  example stable. Compare `rustfmt --edition <edition> --emit stdout`
+  output byte for byte with the Rust fence contents, including the final
+  newline, for 2021 and 2024. Compilation and export checks are separate.
+- Can the synthetic export test find a different `cc`? On POSIX,
+  [Python 3.14.10](https://github.com/python/cpython/blob/v3.14.10/Doc/library/subprocess.rst#L388-L397)
+  uses the supplied environment's `PATH` for executable lookup. The test
+  [temporarily restricts](https://github.com/python/cpython/blob/v3.14.10/Doc/library/unittest.mock.rst#L1714-L1728)
+  the parent `PATH` to its scratch directory. Both objects must build
+  with the runner's `PATH=/usr/bin` and `LC_ALL=C`. This checks compiler
+  selection on the trusted test image. Neither object is executed.
