@@ -143,8 +143,9 @@ retain or change borrowed messages, re-enter the handle or unwind through
 C. On success return a `free`-compatible array with one response per message
 and zero response codes. Display-only entries may have null reply strings.
 Other strings must be writable, NUL-terminated and `free`-compatible. Libpam
-cleans up the responses; Pamlume retains none. On error or pending input,
-release any partial response and return none.
+cleans up the responses; Pamlume retains none. If the conversation fails or
+remains pending, including when a display-only message yields `PAM_CONV_AGAIN`,
+clean up any partial response and return no response array.
 
 Before decoding flags, dispatch rejects a null handle, negative count,
 invalid extent, missing or misaligned positive-count vector or null element

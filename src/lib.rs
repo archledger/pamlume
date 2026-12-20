@@ -33,9 +33,10 @@
 //! `free`-compatible response array with one entry per message and zero
 //! response codes. Each reply must be a writable, `free`-compatible,
 //! NUL-terminated string, except that a display-only entry may have a null
-//! reply. On failure or pending input, clean up any partial response and
-//! return none. Libpam handles cleanup of transferred responses. Pamlume
-//! retains none.
+//! reply. If the conversation fails or remains pending, including when a
+//! display-only message yields `PAM_CONV_AGAIN`, clean up any partial response
+//! and return no response array. Libpam handles cleanup of transferred
+//! responses. Pamlume retains none.
 //!
 //! # Dispatch failures
 //!
