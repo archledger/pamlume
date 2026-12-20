@@ -58,9 +58,13 @@ impl Context<'_> {
 
     /// Obtains the username, asking the application if necessary and permitted.
     ///
-    /// With `PAM_SILENT` this only reads [`Self::cached_user`]. Otherwise it
-    /// calls `pam_get_user` once. Linux-PAM uses the cached name or prompts
-    /// and caches the reply. `Some` supplies literal bytes, even when empty.
+    /// With `PAM_SILENT` this only reads [`Self::cached_user`]. Each non-silent
+    /// request calls `pam_get_user` once. Linux-PAM uses the cached name if
+    /// present. Otherwise it may prompt the application. It caches
+    /// the reply on success. On a later request, Linux-PAM 1.7.3 can return
+    /// an earlier conversation error without prompting again.
+    ///
+    /// `Some` supplies literal bytes, even when empty.
     /// `None` selects `PAM_USER_PROMPT` or Linux-PAM's default.
     ///
     /// On [`UserAcquisition::Pending`], a resumable handler can return

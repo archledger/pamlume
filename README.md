@@ -86,7 +86,10 @@ Use `ctx.cached_user()` to inspect the cache. When a module needs a name,
   cannot repeat. See the compile-checked example on `Context::acquire_user`.
 
 Without `PAM_SILENT`, each request calls `pam_get_user` once. Linux-PAM uses
-the current cached name or asks the application and caches the reply.
+the cached name if present. Otherwise it may prompt the application. It
+caches the reply on success. On a later request, Linux-PAM 1.7.3 can return
+an earlier conversation error without prompting again.
+
 `Some(&CStr)` supplies a literal prompt, including percent signs or an empty
 string. `None` lets Linux-PAM choose `PAM_USER_PROMPT` or its default.
 Cancellation reported as `PAM_CONV_ERR`, `PAM_ABORT`, `PAM_BUF_ERR` and
