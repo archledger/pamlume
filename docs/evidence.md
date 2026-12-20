@@ -40,3 +40,46 @@ or production failure policy.
 `COPYING` matches the [SPDX license list v3.27.0 GPL-3.0-or-later text](https://github.com/spdx/license-list-data/blob/v3.27.0/text/GPL-3.0-or-later.txt)
 verbatim (SHA-256 `fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0`).
 The source notices grant the option to use later versions.
+
+## 2026-12-20: Callback arguments and passive item reads
+
+What can a callback borrow, and when may it read or retain a PAM item?
+
+- Linux-PAM 1.7.3 [`pam_modules.h`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/include/security/pam_modules.h)
+  gives each callback a `pam_handle_t *`, `int` flags, `int argc` and
+  `const char **argv`. Pamlume reads exactly the counted entries. It accepts
+  a null vector at zero and returns `PAM_SERVICE_ERR` (3) for malformed
+  structure. These are Pamlume policies.
+- Rust 1.88.0 [`NonNull`](https://doc.rust-lang.org/1.88.0/std/ptr/struct.NonNull.html)
+  excludes null handles and implements neither `Send` nor `Sync`.
+  [`PhantomData`](https://doc.rust-lang.org/1.88.0/std/marker/struct.PhantomData.html#unused-lifetime-parameters)
+  ties the handle to an exclusive borrow. Dispatch must limit that borrow
+  to one callback and the caller must exclude concurrent or recursive use.
+- Rust 1.88.0 [`slice::from_raw_parts`](https://doc.rust-lang.org/1.88.0/std/slice/fn.from_raw_parts.html#safety)
+  requires a non-null, aligned pointer even for an empty slice. Zero bypasses
+  the vector entirely. For positive counts,
+  [`Layout::array`](https://doc.rust-lang.org/1.88.0/std/alloc/struct.Layout.html#method.array)
+  checks multiplication and the `isize::MAX` bound. The address range must
+  also fit without wrapping. The caller still guarantees one initialized,
+  readable vector and stable, terminated strings meeting
+  [`CStr::from_ptr`](https://doc.rust-lang.org/1.88.0/std/ffi/struct.CStr.html#method.from_ptr).
+- Linux-PAM 1.7.3 [`_pam_types.h`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/include/security/_pam_types.h)
+  declares `int pam_get_item(const pam_handle_t *, int, const void **)` and
+  assigns `PAM_SERVICE` (1) and `PAM_USER` (2). The
+  [manual](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_get_item.3.xml)
+  grants access to PAM-owned storage on success. Pamlume checks the status
+  before [reading the output slot](https://doc.rust-lang.org/1.88.0/std/mem/union.MaybeUninit.html#method.assume_init)
+  and copies each present string before another call can change it.
+- [`pam_start`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_start.3.xml)
+  sets the service and permits an absent user. In the tagged
+  [`pam_get_item` implementation](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_item.c),
+  a null output argument yields `PAM_PERM_DENIED` (6), while a valid slot
+  can receive a null user on success. Pamlume maps successful nulls to
+  `None` for the user and `InvalidOutput` for the service, preserving empty
+  strings for both. It avoids [`pam_get_user`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_get_user.3.xml)
+  because acquiring a missing name can prompt.
+
+The local 1.7.3 development headers agree on these signatures and item numbers.
+The Rust tests use allocated strings and synthetic output slots. They exercise
+conversion only. Native callback and conversation behavior still require
+isolated verification.
