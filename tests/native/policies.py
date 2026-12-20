@@ -7,7 +7,7 @@ import re
 CASES = (
     "stack-full", "stack-repeat", "stack-missing", "stack-empty", "stack-parallel",
     "stack-required", "stack-sufficient", "stack-optional", "stack-prelim-stop",
-    "stack-session",
+    "stack-session", "stack-user",
 )
 
 
@@ -21,6 +21,7 @@ def policy(case):
     groups = {
         "stack-full": ("auth", "account", "session", "password"),
         "stack-session": ("session",),
+        "stack-user": ("auth", "password"),
         "stack-prelim-stop": ("password",),
     }.get(case, ("account",))
     return "".join(f"{group} required /fixture.so A {case}\n" for group in groups)
@@ -54,6 +55,24 @@ EXPECTED = {
     "stack-empty": operation("acct_mgmt", user=2),
     "stack-parallel": ACCOUNT + operation("acct_mgmt", 0x8000),
     "stack-prelim-stop": operation("chauthtok", result=24, native=0x4000, detail=1),
+    "stack-user": {
+        "1": [*operation("authenticate", 0, 6), *operation("authenticate", 32768, 6, user=2),
+              *operation("authenticate", 0, 6, user=2), "visible 0", "prompts 0"],
+        "2": [*operation("authenticate", 32768, 9, user=0), *operation("authenticate", 0, 6, user=0),
+              *operation("authenticate", 32768, 6, user=4), "visible 1", "prompts 1"],
+        "3": [*operation("authenticate", 0, 6, user=0), "visible 1", "prompts 1"],
+        "4": [*operation("authenticate", 0, 6, user=0), "visible 1", "prompts 1"],
+        "5": [*operation("authenticate", 0, 19, user=0), "visible 1", "prompts 1"],
+        "6": [*operation("authenticate", 0, 31, user=0), *operation("authenticate", 0, 6, user=0),
+              "visible 1", "prompts 2"],
+        "7": [*operation("authenticate", 0, 31, user=0), "visible 1", "prompts 1"],
+        "8": [*operation("authenticate", 0, 31, user=0), *operation("authenticate", 0, 26, user=0),
+              "visible 1", "prompts 1"],
+        "9": ["event pam_sm_chauthtok A 16384 1 0 0",
+              "event pam_sm_chauthtok A 8192 2 0 31", "result pam_chauthtok 0 31",
+              "event pam_sm_chauthtok A 8192 2 0 6", "result pam_chauthtok 0 6",
+              "visible 1", "prompts 2"],
+    },
 }
 
 
@@ -68,6 +87,10 @@ def check_stack(case, selected_digest, stdout, stderr):
     for line in rows[:-1].split("\n"):
         handle, _, row = line.partition(" ")
         handles.setdefault(handle, []).append(row)
+    if case == "stack-user":
+        if handles != EXPECTED[case]:
+            raise ValueError(f"{case}: unexpected username acquisition transcript")
+        return match[2], handles
     expected = {"1": EXPECTED[case] + ["prompts 0"]}
     if case == "stack-parallel":
         expected["2"] = [*operation("acct_mgmt", user=3), *operation("acct_mgmt", 0x8000, 6, user=3),

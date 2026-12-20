@@ -50,8 +50,9 @@ including duplicates, empty strings and non-UTF-8 bytes. Borrowed inputs last
 one callback. The application owns the transaction. The context cannot be
 cloned, sent or shared. Allow calls to repeat or arrive in any order.
 
-`Context` reads each item afresh without prompting. Each present value is
-an owned `CString` snapshot that preserves empty strings and non-UTF-8 bytes.
+The passive `Context` methods read each item afresh without prompting.
+Each present value is an owned `CString` snapshot that preserves empty
+strings and non-UTF-8 bytes.
 `service()` returns `Error::InvalidOutput` for a null service. `cached_user()`,
 `remote_host()`, `tty()` and `x_display()` return `Ok(None)` for a successful
 null lookup and `Ok(Some(value))` for a present item. Native lookup failures
@@ -69,6 +70,37 @@ through 31 and preserves other integers in `Error::UnknownStatus`.
 passes through unchanged, including `IGNORE` and `INCOMPLETE`. Pamlume
 never retries. Stack controls determine the application result.
 
+## Acquiring a username
+
+Use `ctx.cached_user()` to inspect the cache. When a module needs a name,
+`ctx.acquire_user(prompt)` returns `Result<UserAcquisition, Error>`:
+
+- `Name(CString)` is an owned snapshot, even for empty or non-UTF-8 names.
+  Other modules can change the name later. Re-read it when needed and
+  verify identity separately.
+- `Silent` means the callback had `PAM_SILENT` and no name was cached.
+  Pamlume checks the original callback flags and uses only `cached_user()`
+  under silence. A lookup failure remains an error.
+- `Pending` means `pam_get_user` returned `PAM_CONV_AGAIN`. A module that
+  can resume may return `Status::INCOMPLETE` before doing anything it
+  cannot repeat. See the compile-checked example on `Context::acquire_user`.
+
+Without `PAM_SILENT`, each request calls `pam_get_user` once. Linux-PAM uses
+the current cached name or asks the application and caches the reply.
+`Some(&CStr)` supplies a literal prompt, including percent signs or an empty
+string. `None` lets Linux-PAM choose `PAM_USER_PROMPT` or its default.
+Cancellation reported as `PAM_CONV_ERR`, `PAM_ABORT`, `PAM_BUF_ERR` and
+even a raw `PAM_INCOMPLETE` remain `Error::Pam` values. Unknown codes yield
+`Error::UnknownStatus`. Success with a null username yields `Error::InvalidOutput`.
+
+If a resumable operation returns `PAM_INCOMPLETE`, the application waits
+for input and calls the same operation with the same handle and flags.
+The module must use the same prompt on re-entry. A changed prompt can
+cause `PAM_ABORT`. The conversation can run twice for one visible prompt:
+the application keeps the input request per transaction and supplies its
+reply on the second call. To abandon the request, end the transaction.
+Check resumption support for the particular operation and application.
+
 ## Native safety and failure limits
 
 Reserve the selected `pam_sm_*` names and `pamlume_module_registration`
@@ -80,6 +112,11 @@ count, supply an aligned, readable array of that many initialized pointers
 in one allocation. Each string must be readable and NUL-terminated. Keep
 all storage stable until return. Zero permits a null vector.
 
+Keep the conversation function and its data valid through `pam_end`. Never
+retain or change borrowed messages, re-enter the handle or unwind through
+C. Return a `free`-compatible response array and reply string on success.
+On error or pending input, release any partial response and return none.
+
 Before decoding flags, dispatch rejects a null handle, negative count,
 invalid extent, missing or misaligned positive-count vector or null element
 with `SERVICE_ERR` and zero handler calls. These checks cannot validate
@@ -89,10 +126,10 @@ the caught payload panics, dispatch catches that unwind and leaks its
 payload. Side effects survive. Recovery excludes invalid pointers, foreign
 exceptions, allocation aborts, aborting builds and panics during unwinding.
 
-This API omits prompting, tokens, transaction storage, logging, environment
-management and application bindings. No production failure policy, hardware
-test, consumer migration or cross-version compatibility follows from these
-tests. See the [evidence and limitations](docs/evidence.md).
+This API omits general conversations, tokens, transaction storage, logging,
+environment management and application bindings. No production failure policy,
+hardware test, consumer migration or cross-version compatibility follows from
+these tests. See the [evidence and limitations](docs/evidence.md).
 
 ## Reproducing the checks
 

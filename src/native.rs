@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::ffi::{c_int, c_void};
+use std::ffi::{c_char, c_int, c_void};
 
 #[link(name = "pam")]
 unsafe extern "C" {
@@ -11,5 +11,15 @@ unsafe extern "C" {
         pamh: *const c_void,
         item_type: c_int,
         item: *mut *const c_void,
+    ) -> c_int;
+
+    /// # Safety
+    /// `pamh` must be live and exclusive with a valid application conversation.
+    /// `user` must be writable for one PAM-owned pointer. A non-null `prompt`
+    /// must be a readable, immutable C string throughout the call.
+    pub(crate) fn pam_get_user(
+        pamh: *mut c_void,
+        user: *mut *const c_char,
+        prompt: *const c_char,
     ) -> c_int;
 }

@@ -33,6 +33,7 @@ macro_rules! bridge {
         /// one readable allocation. Each non-null element must satisfy
         /// [`std::ffi::CStr::from_ptr`]. The caller retains ownership and must
         /// keep the vector and strings unchanged throughout the call.
+        /// The application must uphold the [conversation contract](crate#native-caller-requirements).
         pub unsafe fn $method<M: $group>(
             handle: *mut c_void,
             bits: c_int,
@@ -42,10 +43,11 @@ macro_rules! bridge {
             guarded(|| {
                 // SAFETY: The caller guarantees exclusive access and stable storage.
                 // Both borrows stay inside this closure; only a Status leaves it.
-                let (mut ctx, args) = match unsafe { crate::context::inputs(handle, argc, argv) } {
-                    Ok(inputs) => inputs,
-                    Err(status) => return status,
-                };
+                let (mut ctx, args) =
+                    match unsafe { crate::context::inputs(handle, bits, argc, argv) } {
+                        Ok(inputs) => inputs,
+                        Err(status) => return status,
+                    };
                 match $decode(bits) {
                     Ok(flags) => M::$method(&mut ctx, flags, args),
                     Err(status) => status,

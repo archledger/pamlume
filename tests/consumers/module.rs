@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The runner registers groups after these implementations. Each operation
-// reports its own flag interpretation before returning the driver's result.
+// reports its own flag interpretation before returning its result.
 
 use pamlume::{
-    Account, AccountFlags, Arguments, AuthFlags, Authentication, Context, Password, PasswordFlags,
-    Session, SessionFlags, Status,
+    Account, AccountFlags, Arguments, AuthFlags, Authentication, Context, Error, Password,
+    PasswordFlags, Session, SessionFlags, Status, UserAcquisition,
 };
 
 mod fixture;

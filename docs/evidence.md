@@ -76,7 +76,7 @@ What can a callback borrow, and when may it read or retain a PAM item?
   a null output argument yields `PAM_PERM_DENIED` (6), while a valid slot
   can receive a null user on success. Pamlume maps successful nulls to
   `None` for the user and `InvalidOutput` for the service, preserving empty
-  strings for both. It avoids [`pam_get_user`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_get_user.3.xml)
+  strings for both. `cached_user()` avoids [`pam_get_user`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_get_user.3.xml)
   because acquiring a missing name can prompt.
 
 The local 1.7.3 development headers agree on these signatures and item numbers.
@@ -440,3 +440,68 @@ simultaneous handles. A lookup error or mismatch invalidates the cached-user
 classification, so the driver rejects the event without logging item bytes.
 The existing per-handle transcript still requires zero prompts. These checks
 require a disposable VM; compiling the fixture alone cannot verify them.
+
+## 2026-12-20: Explicit username acquisition and pending input
+
+Who owns the reply, and what must happen before a module can resume?
+
+- Linux-PAM 1.7.3 [`pam_get_user`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_get_user.3.xml)
+  documents prompt precedence, cache updates and PAM ownership. The manual
+  synopsis uses a const handle. Both the installed header and tagged
+  [`pam_modules.h`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/include/security/pam_modules.h)
+  declare `int pam_get_user(pam_handle_t *, const char **, const char *)`.
+  Pamlume follows that mutable-handle declaration and keeps a distinct
+  `const char *` output slot. Only success permits reading the slot. A null
+  success is `InvalidOutput`; otherwise the module gets an owned copy.
+- The [helper implementation](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_item.c#L279-L397)
+  accepts even an empty cached name. On a miss it uses `PAM_PROMPT_ECHO_ON`
+  with the first non-null prompt: the explicit literal, `PAM_USER_PROMPT`,
+  then `login:` in the C locale (the manual shows a trailing space).
+  Linux-PAM copies the prompt it needs while waiting. Pamlume borrows the
+  prompt only for the call. The helper takes no flags, so dispatch records
+  the actual `PAM_SILENT` bit in `Context`. Under silence Pamlume performs
+  only passive inspection and maps a missing name to `Silent`.
+- The [conversation contract](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_conv.3.xml)
+  requires one response per message on success, with zero `resp_retcode`.
+  The application transfers the allocated array and strings to the caller
+  for `free`. On failure it cleans up its partial response. Only libpam
+  handles that exchange for Pamlume. The application must keep its callback
+  and data live, copy any message it needs beyond the call and keep state
+  separate for each handle. [Issue #109](https://github.com/linux-pam/linux-pam/issues/109)
+  discusses transaction ownership and conversation lifetime. It establishes
+  no confirmed fix.
+- Only `PAM_CONV_AGAIN` (30) from the helper becomes `Pending`. A raw
+  `PAM_INCOMPLETE` (31) remains an error. The module can explicitly return
+  31 to suspend a supported operation. See the [historical record](https://github.com/linux-pam/linux-pam/blob/v1.7.3/ChangeLog.old/CHANGELOG#L698-L709)
+  and the tagged [dispatcher](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_dispatch.c).
+  The application waits, then repeats the same operation with the same
+  flags on that handle. The module runs again and must repeat the prompt
+  bytes. A changed prompt can abort resumption. The
+  [password dispatcher](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_password.c)
+  tracks whether the update phase was pending so it can skip preliminary
+  on resume. Pamlume saves no execution state and cannot undo side effects.
+
+The private `stack-user` service specifies nine synthetic transactions:
+
+| Handle | Required behavior |
+| --- | --- |
+| 1 | Read a cached name, replace it with an empty name, read silently and actively. |
+| 2 | Observe silent absence, prompt with literal `%s`, then read the non-UTF-8 reply silently. |
+| 3 | Let `None` select the application's `PAM_USER_PROMPT`. |
+| 4 | Use an explicit empty prompt and cache an empty reply. |
+| 5 | Cancel the default prompt with `PAM_CONV_ERR`. |
+| 6 | Resume authentication with the original prompt and supply the reply. |
+| 7 | End the handle while input is pending. |
+| 8 | Change the prompt on resume and require `PAM_ABORT` without another conversation. |
+| 9 | Suspend password update and resume only that phase. No token is involved. |
+
+The consumer compares each acquired name with the expected bytes and a
+fresh `cached_user()` snapshot. The driver also checks `PAM_USER` after
+each operation. Event class 4 denotes the synthetic non-UTF-8 name at
+callback entry. Acquisition of a name yields `PAM_PERM_DENIED` in this
+fixture; only the password preliminary check returns success. `visible`
+counts simulated prompts shown to the user. The final `prompts` row counts
+conversation callback invocations, including delivery of a pending reply.
+The expected transcript has 17 events, 16 operations, 10 invocations and
+8 visible prompts. These are test expectations. Native confirmation requires
+the disposable VM and applies only to the tested operations and image.

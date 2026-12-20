@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use super::{Arguments, Context, Status};
+use super::{Arguments, Context, Error, Status, UserAcquisition};
 use std::ffi::c_void;
 
 // SAFETY: Only the C test driver supplies these imports. It checks address
@@ -27,6 +27,28 @@ impl Drop for Payload {
     }
 }
 
+fn acquire(ctx: &mut Context<'_>, selector: i32) -> Status {
+    // The driver selects a prompt, never the result of this callback.
+    let (prompt, expected) = match selector {
+        100 => (Some(c"Probe %s: "), c"\xffprobe"),
+        101 => (None, c"probe-user-42"),
+        102 => (Some(c""), c""),
+        _ => return Status::SERVICE_ERR,
+    };
+    match ctx.acquire_user(prompt) {
+        Ok(UserAcquisition::Name(name))
+            if name.as_c_str() == expected
+                && matches!(ctx.cached_user(), Ok(Some(cached)) if cached == name) =>
+        {
+            Status::PERM_DENIED
+        }
+        Ok(UserAcquisition::Silent) => Status::AUTHINFO_UNAVAIL,
+        Ok(UserAcquisition::Pending) => Status::INCOMPLETE,
+        Err(Error::Pam(status @ (Status::CONV_ERR | Status::ABORT))) => status,
+        _ => Status::SERVICE_ERR,
+    }
+}
+
 pub(super) fn event(
     ctx: &mut Context<'_>,
     args: Arguments<'_>,
@@ -37,6 +59,7 @@ pub(super) fn event(
     detail: i32,
 ) -> Status {
     let service = ctx.service();
+    let acquiring = service.as_deref() == Ok(c"stack-user");
     let direct = [c"probe-first", c"", c"\xffprobe", c"probe-first"];
     let args = match (args.as_slice(), service.as_deref()) {
         ([], Ok(s)) if s == c"pamlume-test" => 0,
@@ -50,6 +73,7 @@ pub(super) fn event(
         Ok(Some(user)) if user.as_c_str() == c"probe-user-42" => 1,
         Ok(Some(user)) if user.as_c_str() == c"" => 2,
         Ok(Some(user)) if user.as_c_str() == c"probe-user-84" => 3,
+        Ok(Some(user)) if acquiring && user.as_c_str() == c"\xffprobe" => 4,
         _ => -1,
     };
     let expected = match (service.as_deref().map(|s| s.to_bytes()), user, silent) {
@@ -76,11 +100,19 @@ pub(super) fn event(
         args,
         items,
     );
-    let status = match action {
-        -1 => panic!("fixture unwind"),
-        -2 => std::panic::panic_any(Payload),
-        0..=31 => STATUSES[action as usize],
-        _ => Status::SERVICE_ERR,
+    let status = if acquiring {
+        match (op, detail) {
+            (5, 1) => Status::SUCCESS,
+            (0, _) | (5, 2) => acquire(ctx, action),
+            _ => Status::SERVICE_ERR,
+        }
+    } else {
+        match action {
+            -1 => panic!("fixture unwind"),
+            -2 => std::panic::panic_any(Payload),
+            0..=31 => STATUSES[action as usize],
+            _ => Status::SERVICE_ERR,
+        }
     };
     pamlume_test_return(status.code());
     status

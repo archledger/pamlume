@@ -2,7 +2,7 @@
 // Isolated test input only. This consumer has no other service traits.
 
 extern crate renamed;
-use renamed::{Arguments, Context, Session, SessionFlags, Status};
+use renamed::{Arguments, Context, Error, Session, SessionFlags, Status, UserAcquisition};
 
 mod fixture;
 use fixture::event;

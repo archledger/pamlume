@@ -14,3 +14,7 @@
   stack controls, object identity and per-handle callback order.
 - Added `Context::remote_host()`, `tty()` and `x_display()` for passive,
   byte-preserving snapshots. Missing and empty values remain distinct.
+- Added `Context::acquire_user()` for explicit username requests. It honors
+  `PAM_SILENT` and distinguishes an owned name, silent absence and pending
+  input. `cached_user()` remains passive. Modules decide when to return
+  `Status::INCOMPLETE`; Pamlume never retries a conversation.

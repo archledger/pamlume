@@ -10,11 +10,22 @@ use std::slice;
 
 /// Exclusive access to the application's PAM transaction for one callback.
 ///
-/// Each lookup copies the current item without prompting. Snapshots preserve
-/// empty strings and non-UTF-8 bytes. Optional items yield `None` only for null.
+/// Only [`Self::acquire_user`] can prompt. Snapshots preserve empty strings
+/// and non-UTF-8 bytes. Optional items yield `None` only for null.
 pub struct Context<'call> {
     handle: NonNull<c_void>,
+    silent: bool,
     _call: PhantomData<&'call mut c_void>,
+}
+
+/// The outcome of one explicit [`Context::acquire_user`] request.
+pub enum UserAcquisition {
+    /// An owned snapshot of the unverified username, which may be empty.
+    Name(CString),
+    /// The callback was silent and the transaction had no cached username.
+    Silent,
+    /// The conversation returned `PAM_CONV_AGAIN` and is waiting for input.
+    Pending,
 }
 
 enum StringItem {
@@ -43,6 +54,53 @@ impl Context<'_> {
     /// Returns [`Error::Pam`] or [`Error::UnknownStatus`] if the lookup fails.
     pub fn cached_user(&mut self) -> Result<Option<CString>, Error> {
         self.item(StringItem::User)
+    }
+
+    /// Obtains the username, asking the application if necessary and permitted.
+    ///
+    /// With `PAM_SILENT` this only reads [`Self::cached_user`]. Otherwise it
+    /// calls `pam_get_user` once. Linux-PAM uses the cached name or prompts
+    /// and caches the reply. `Some` supplies literal bytes, even when empty.
+    /// `None` selects `PAM_USER_PROMPT` or Linux-PAM's default.
+    ///
+    /// On [`UserAcquisition::Pending`], a resumable handler can return
+    /// [`Status::INCOMPLETE`] before performing any nonrepeatable work. The
+    /// application must wait for input and repeat the same operation on the
+    /// same handle with the same flags. Use the same prompt on re-entry.
+    ///
+    /// # Errors
+    /// [`Error::Pam`] preserves other failures, including cancellation reported
+    /// as `PAM_CONV_ERR`, `PAM_ABORT` and a raw `PAM_INCOMPLETE`. Unknown codes
+    /// yield [`Error::UnknownStatus`]. A successful `pam_get_user` without a
+    /// name yields [`Error::InvalidOutput`].
+    ///
+    /// # Examples
+    /// This handler can resume but never grants access based on a name.
+    ///
+    /// ```no_run
+    /// use pamlume::{Context, Status, UserAcquisition};
+    ///
+    /// fn check_name(ctx: &mut Context<'_>) -> Status {
+    ///     match ctx.acquire_user(Some(c"Username: ")) {
+    ///         Ok(UserAcquisition::Pending) => Status::INCOMPLETE,
+    ///         Ok(UserAcquisition::Name(_)) => Status::PERM_DENIED,
+    ///         Ok(UserAcquisition::Silent) | Err(_) => Status::AUTH_ERR,
+    ///     }
+    /// }
+    /// ```
+    pub fn acquire_user(&mut self, prompt: Option<&CStr>) -> Result<UserAcquisition, Error> {
+        if self.silent {
+            return Ok(self
+                .cached_user()?
+                .map_or(UserAcquisition::Silent, UserAcquisition::Name));
+        }
+        let mut slot = MaybeUninit::new(ptr::null());
+        let prompt = prompt.map_or(ptr::null(), CStr::as_ptr);
+        // SAFETY: The handle is exclusive and the slot writable. The prompt borrow
+        // covers this call; Linux-PAM copies any prompt it needs for resumption.
+        let code = unsafe { native::pam_get_user(self.handle.as_ptr(), slot.as_mut_ptr(), prompt) };
+        // SAFETY: On success PAM's string remains stable until the copy finishes.
+        unsafe { acquired_user(code, &slot) }
     }
 
     /// Copies `PAM_RHOST` without resolving the name or deciding locality.
@@ -85,10 +143,7 @@ impl Context<'_> {
 /// # Safety
 /// On success, `slot` must contain null or a pointer satisfying [`CStr::from_ptr`]
 /// for the duration of the copy. On failure the slot may be uninitialized.
-unsafe fn snapshot(
-    code: c_int,
-    slot: &MaybeUninit<*const c_void>,
-) -> Result<Option<CString>, Error> {
+unsafe fn snapshot<T>(code: c_int, slot: &MaybeUninit<*const T>) -> Result<Option<CString>, Error> {
     let status = Status::try_from(code)?;
     if status != Status::SUCCESS {
         return Err(Error::Pam(status));
@@ -100,6 +155,21 @@ unsafe fn snapshot(
     }
     // SAFETY: The non-null item remains readable and unchanged through its terminator.
     Ok(Some(unsafe { CStr::from_ptr(value.cast()) }.to_owned()))
+}
+
+/// # Safety
+/// The output of `pam_get_user` must meet [`snapshot`]'s requirements.
+unsafe fn acquired_user(
+    code: c_int,
+    slot: &MaybeUninit<*const c_char>,
+) -> Result<UserAcquisition, Error> {
+    if code == Status::CONV_AGAIN.code() {
+        return Ok(UserAcquisition::Pending);
+    }
+    // SAFETY: The caller guarantees a valid string or null on success only.
+    unsafe { snapshot(code, slot) }?
+        .map(UserAcquisition::Name)
+        .ok_or(Error::InvalidOutput)
 }
 
 fn service_value(value: Option<CString>) -> Result<CString, Error> {
@@ -119,9 +189,11 @@ impl<'call> Arguments<'call> {
 /// # Safety
 /// A non-null `pamh` must be a live PAM handle exclusively available for `'call`,
 /// with no concurrent or recursive use. The caller must limit `'call` to this
-/// callback and uphold the storage requirements of [`arguments`].
+/// callback and uphold the storage requirements of [`arguments`] and the
+/// [native conversation contract](crate#native-caller-requirements).
 pub(crate) unsafe fn inputs<'call>(
     pamh: *mut c_void,
+    bits: c_int,
     argc: c_int,
     argv: *mut *const c_char,
 ) -> Result<(Context<'call>, Arguments<'call>), Status> {
@@ -130,6 +202,7 @@ pub(crate) unsafe fn inputs<'call>(
     let args = unsafe { arguments(argc, argv) }?;
     let context = Context {
         handle,
+        silent: crate::flags::is_silent(bits),
         _call: PhantomData,
     };
     Ok((context, args))
@@ -243,8 +316,49 @@ mod tests {
         // SAFETY: Permission denial makes no initialization promise for the output.
         let failed_lookup = unsafe { snapshot(6, &unspecified) };
         assert_eq!(failed_lookup, Err(Error::Pam(Status::PERM_DENIED)));
+        // SAFETY: A passive lookup returning CONV_AGAIN also has no usable output.
+        let again = unsafe { snapshot(30, &unspecified) };
+        assert_eq!(again.err(), Some(Error::Pam(Status::CONV_AGAIN)));
         // SAFETY: An unknown status also leaves the output unspecified.
         let unknown_lookup = unsafe { snapshot(99, &unspecified) };
         assert_eq!(unknown_lookup, Err(Error::UnknownStatus(99)));
+    }
+
+    #[test]
+    fn acquired_name_is_required_and_owned() {
+        let mut slot = MaybeUninit::new(ptr::null::<c_char>());
+        // SAFETY: The success slot contains an initialized null pointer.
+        let missing = unsafe { acquired_user(0, &slot) };
+        assert_eq!(missing.err(), Some(Error::InvalidOutput));
+
+        for bytes in [b"\xffprobe".as_slice(), b""] {
+            let source = CString::new(bytes).unwrap();
+            slot.write(source.as_ptr());
+            // SAFETY: The source remains live and unchanged until the copy returns.
+            let result = unsafe { acquired_user(0, &slot) };
+            drop(source);
+            assert!(matches!(result, Ok(UserAcquisition::Name(name)) if name.as_bytes() == bytes));
+        }
+    }
+
+    #[test]
+    fn only_conversation_again_means_pending() {
+        let slot = MaybeUninit::<*const c_char>::uninit();
+        // SAFETY: No output is required for a pending conversation.
+        let pending = unsafe { acquired_user(30, &slot) };
+        assert!(matches!(pending, Ok(UserAcquisition::Pending)));
+
+        for (code, error) in [
+            (5, Error::Pam(Status::BUF_ERR)),
+            (6, Error::Pam(Status::PERM_DENIED)),
+            (19, Error::Pam(Status::CONV_ERR)),
+            (26, Error::Pam(Status::ABORT)),
+            (31, Error::Pam(Status::INCOMPLETE)),
+            (99, Error::UnknownStatus(99)),
+        ] {
+            // SAFETY: None of these statuses promises an initialized output.
+            let failure = unsafe { acquired_user(code, &slot) };
+            assert_eq!(failure.err(), Some(error));
+        }
     }
 }

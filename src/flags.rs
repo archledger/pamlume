@@ -9,6 +9,10 @@ const CREDENTIAL_MASK: c_int = 0x0002 | 0x0004 | 0x0008 | 0x0010;
 const PHASE_MASK: c_int = 0x4000 | 0x2000;
 const EXPIRED_ONLY: c_int = 0x0020;
 
+pub(crate) const fn is_silent(bits: c_int) -> bool {
+    bits & SILENT != 0
+}
+
 macro_rules! flag_accessors {
     ($known:expr) => {
         /// Returns the original flags, including any unknown bits.
@@ -23,7 +27,7 @@ macro_rules! flag_accessors {
 
         /// Whether the caller requested that the module suppress messages.
         pub const fn silent(self) -> bool {
-            self.bits & SILENT != 0
+            is_silent(self.bits)
         }
     };
 }

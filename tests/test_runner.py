@@ -444,7 +444,7 @@ time.sleep(6)
         self.assertEqual(set(policies.CASES), {
             "stack-full", "stack-session", "stack-repeat", "stack-missing", "stack-empty",
             "stack-parallel", "stack-required", "stack-sufficient", "stack-optional",
-            "stack-prelim-stop",
+            "stack-prelim-stop", "stack-user",
         })
         selected_digest = "a" * 64
         for control, expected_entries, expected_result in [
@@ -478,6 +478,90 @@ time.sleep(6)
             with self.assertRaises(ValueError):
                 policies.check_stack(case, selected_digest, head + rows, "unexpected")
 
+    def test_user_acquisition_transcript(self):
+        case = "stack-user"
+        digest = "e" * 64
+        head = f"identity {case} {digest} 12:1 55\n"
+        rows = """\
+1 event pam_sm_authenticate A 0 0 1 6
+1 result pam_authenticate 0 6
+1 event pam_sm_authenticate A 32768 0 2 6
+1 result pam_authenticate 32768 6
+1 event pam_sm_authenticate A 0 0 2 6
+1 result pam_authenticate 0 6
+1 visible 0
+1 prompts 0
+2 event pam_sm_authenticate A 32768 0 0 9
+2 result pam_authenticate 32768 9
+2 event pam_sm_authenticate A 0 0 0 6
+2 result pam_authenticate 0 6
+2 event pam_sm_authenticate A 32768 0 4 6
+2 result pam_authenticate 32768 6
+2 visible 1
+2 prompts 1
+3 event pam_sm_authenticate A 0 0 0 6
+3 result pam_authenticate 0 6
+3 visible 1
+3 prompts 1
+4 event pam_sm_authenticate A 0 0 0 6
+4 result pam_authenticate 0 6
+4 visible 1
+4 prompts 1
+5 event pam_sm_authenticate A 0 0 0 19
+5 result pam_authenticate 0 19
+5 visible 1
+5 prompts 1
+6 event pam_sm_authenticate A 0 0 0 31
+6 result pam_authenticate 0 31
+6 event pam_sm_authenticate A 0 0 0 6
+6 result pam_authenticate 0 6
+6 visible 1
+6 prompts 2
+7 event pam_sm_authenticate A 0 0 0 31
+7 result pam_authenticate 0 31
+7 visible 1
+7 prompts 1
+8 event pam_sm_authenticate A 0 0 0 31
+8 result pam_authenticate 0 31
+8 event pam_sm_authenticate A 0 0 0 26
+8 result pam_authenticate 0 26
+8 visible 1
+8 prompts 1
+9 event pam_sm_chauthtok A 16384 1 0 0
+9 event pam_sm_chauthtok A 8192 2 0 31
+9 result pam_chauthtok 0 31
+9 event pam_sm_chauthtok A 8192 2 0 6
+9 result pam_chauthtok 0 6
+9 visible 1
+9 prompts 2
+"""
+        loaded, handles = policies.check_stack(case, digest, head + rows, "")
+        self.assertEqual(loaded, digest)
+        self.assertEqual(len(handles), 9)
+        self.assertEqual(handles["6"][-2:], ["visible 1", "prompts 2"])
+        with self.assertRaises(ValueError) as error:
+            policies.check_stack(case, digest, head + rows + "9 unexpected-data\n", "")
+        self.assertNotIn("unexpected-data", str(error.exception))
+        lines = rows.splitlines(keepends=True)
+        for index, row in enumerate(lines):
+            for replacement in ("", row + row):
+                bad = "".join(lines[:index] + [replacement] + lines[index + 1:])
+                with self.subTest(index=index, replacement=replacement), self.assertRaises(ValueError):
+                    policies.check_stack(case, digest, head + bad, "")
+        for before, after in [
+            ("1 prompts 0", "1 prompts 1"), ("2 visible 1", "2 visible 2"),
+            ("6 prompts 2", "6 prompts 1"), ("6 visible 1", "6 visible 2"),
+            ("8 prompts 1", "8 prompts 2"),
+            ("5 result pam_authenticate 0 19", "5 result pam_authenticate 0 6"),
+            ("6 result pam_authenticate 0 31\n6 event pam_sm_authenticate A 0 0 0 6",
+             "6 event pam_sm_authenticate A 0 0 0 6\n6 result pam_authenticate 0 31"),
+            ("9 event pam_sm_chauthtok A 8192 2 0 6", "9 event pam_sm_chauthtok A 16384 1 0 6"),
+            ("9 result pam_chauthtok 0 31",
+             "9 result pam_chauthtok 0 31\n9 event pam_sm_chauthtok A 16384 1 0 0"),
+        ]:
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                policies.check_stack(case, digest, head + rows.replace(before, after), "")
+
     def test_skipped_callback_is_not_coverage(self):
         case = "stack-optional"
         digest = "f" * 64
@@ -497,9 +581,12 @@ time.sleep(6)
             case = "stack-required"
             good = ("account required /fixture.so A stack-required\n"
                     "account required /fixture.so B stack-required\n")
+            user = ("auth required /fixture.so A stack-user\n"
+                    "password required /fixture.so A stack-user\n")
             with patch.object(isolate, "bounded_run") as launch:
                 for name, content in [
                     ("stack-unknown", good), ("stack-optional", good),
+                    ("stack-user", user.replace(" A ", " B ")), ("stack-user", user + good),
                     (case, good + "account include other\n"),
                     (case, good.replace("/fixture.so", "fixture.so")), (case, good.replace(" B ", " A ")),
                     (case, good + "\0"), (case, run.DIRECT_POLICY),
@@ -508,6 +595,7 @@ time.sleep(6)
                         isolate.run_case(path, module, content, name)
                 launch.assert_not_called()
             self.assertEqual(policies.policy(case), good)
+            self.assertEqual(policies.policy("stack-user"), user)
 
     def test_stack_phases_and_application_flags(self):
         case = "stack-full"

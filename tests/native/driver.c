@@ -77,6 +77,9 @@ static void verify_policy(const char *path, const char *service)
         expect_rule(file, "password required " MODULE " A ", service);
     } else if (!strcmp(service, "stack-session")) {
         expect_rule(file, "session required " MODULE " A ", service);
+    } else if (!strcmp(service, "stack-user")) {
+        expect_rule(file, "auth required " MODULE " A ", service);
+        expect_rule(file, "password required " MODULE " A ", service);
     } else if (!strcmp(service, "stack-prelim-stop")) {
         expect_rule(file, "password required " MODULE " A ", service);
     } else if (!strcmp(service, "stack-required") || !strcmp(service, "stack-sufficient") ||
@@ -195,6 +198,7 @@ enum { PANIC = -1, PANIC_DROP = -2, DISCONNECTED = -3 };
 static _Thread_local int script = DISCONNECTED;
 static _Thread_local int calls, prompts;
 static _Thread_local int handle_id, returns;
+static _Thread_local int user_selector;
 static _Thread_local bool parallel;
 static pthread_barrier_t rendezvous;
 struct observation {
@@ -213,6 +217,10 @@ int pamlume_test_event(const void *origin, int op, int bits, int unknown, int si
         assert(event.owner && calls == returns + 1 && script >= 0);
         assert(op >= AUTH && op < COUNT && (args == 'A' || args == 'B'));
         assert(items >= 0);
+        if (user_selector) {
+            assert(args == 'A' && (op == AUTH || op == TOKEN));
+            return user_selector;
+        }
         if (parallel) {
             // Both independent transactions must be inside callbacks together.
             int rc = pthread_barrier_wait(&rendezvous);
@@ -262,7 +270,9 @@ void pamlume_test_return(int status)
 {
     if (!handle_id)
         return;
-    assert(calls == returns + 1 && status == (event.args == 'B' ? PAM_SUCCESS : script));
+    bool preliminary = user_selector && event.op == TOKEN && (event.bits & PAM_PRELIM_CHECK);
+    int expected = event.args == 'B' || preliminary ? PAM_SUCCESS : script;
+    assert(calls == returns + 1 && status == expected);
     check_flags(event.op, event.bits);
     ++returns;
     printf("%d event %s %c %d %d %d %d\n", handle_id, names[event.op], event.args, event.bits,
@@ -423,6 +433,8 @@ static int step(pam_handle_t *handle, int op, int flags, int action)
     return result;
 }
 
+#include "user.h"
+
 struct transaction {
     const char *service;
     int id;
@@ -505,7 +517,9 @@ int main(int argc, char **argv)
     verify_sandbox(name, private_stack ? name : SERVICE);
     if (private_stack) {
         struct transaction first = {name, 1}, second = {name, 2};
-        if (!strcmp(name, "stack-parallel")) {
+        if (!strcmp(name, "stack-user")) {
+            user_stack();
+        } else if (!strcmp(name, "stack-parallel")) {
             pthread_t thread;
             assert(pthread_barrier_init(&rendezvous, NULL, 2) == 0);
             assert(pthread_create(&thread, NULL, stack, &second) == 0);
