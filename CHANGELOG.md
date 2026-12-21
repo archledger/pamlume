@@ -24,3 +24,7 @@
 - Added `Context::env_var()`, `set_env()` and `remove_env()` for named PAM
   transaction variables. Reads preserve empty values and return owned bytes.
   `EnvError` distinguishes invalid names, local buffer limits and native failures.
+- Added unsafe `Context::set_data()` and `with_data()` for private transaction
+  data. Integrators must prove ownership, type, pointer provenance and code
+  residency through cleanup. Reads use a scoped closure and distinguish a
+  missing name from an invalid null result.

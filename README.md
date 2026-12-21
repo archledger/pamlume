@@ -154,6 +154,46 @@ values: later modules and child programs may receive them. Linux-PAM may
 log names in diagnostics, for example when removing a missing entry.
 See the compile-checked example on `Context::set_env`.
 
+## Private module data
+
+`Context::set_data` and `Context::with_data` are **unsafe**. Use them only
+in a controlled integration that can prove the following for the whole
+transaction. Otherwise leave module data alone. PAM exposes an untyped
+pointer to other modules. A distinctive name, a Rust type parameter or a
+check inside unknown memory cannot establish its origin.
+
+- Control every writer from transaction start. Reserve a private `&CStr`
+  name for one exact `T: Send + Sync + 'static` registered by this build.
+  Exclude foreign access. Verify the same type, ABI, allocator and live
+  allocation across callbacks, including the provenance of returned pointers.
+- Verify that native failure leaves the candidate exclusively with the
+  caller and success arranges exactly one matching cleanup. Keep the service
+  fixed and the module, destructor code and allocator resident through final
+  cleanup. A service change can unload handlers before `pam_end`.
+- Keep the name and argument storage independent of replaced data. Exclude
+  concurrent or recursive use of the handle, even from `read`, destructors
+  or panic hooks. Allow no other access during replacement or cleanup.
+  Keep the handle on one thread or prove a synchronized, valid handoff.
+  Never use it, even for cleanup, in the child of a multithreaded fork
+  before exec.
+
+`set_data(name, value)` consumes a non-secret value. On failure it drops the
+candidate locally. On success Linux-PAM calls the old cleanup during
+replacement and the remaining cleanup at transaction end. Use quiet
+destructors that can run on the cleanup thread without calling PAM on the
+handle or depending on cleanup order across keys. `PAM_DATA_SILENT` still
+runs the destructor. There is no secret erasure.
+
+`with_data(name, read)` calls `read` once with a shared reference and returns
+`Ok(Some(result))`. The borrow ends in the closure. Only `PAM_NO_MODULE_DATA`
+(18) yields `Ok(None)`. Success with null yields `Error::InvalidOutput`.
+Other native failures on either method yield `Error::Pam` or
+`Error::UnknownStatus`. A failed lookup never reads the output slot.
+
+Check the service and current user on every callback. Reject stale state,
+start a new attempt explicitly and enforce single use where required.
+Pamlume never retries or resets data on identity changes.
+
 ## Native safety and failure limits
 
 Reserve the selected `pam_sm_*` names and `pamlume_module_registration`
@@ -164,7 +204,7 @@ handle. Independent handles may run on separate threads. For a positive
 count, supply an aligned, readable array of that many initialized pointers
 in one allocation. Each string must be readable and NUL-terminated. Keep
 argument storage stable until return, independent of PAM environment entries
-the callback may replace or remove. Zero permits a null vector.
+or module data the callback may replace or remove. Zero permits a null vector.
 
 Keep the conversation function and its data valid through `pam_end`. Never
 retain or change borrowed messages, re-enter the handle or unwind through
@@ -179,12 +219,14 @@ Before decoding flags, dispatch rejects a null handle, negative count,
 invalid extent, missing or misaligned positive-count vector or null element
 with `SERVICE_ERR` and zero handler calls. These checks cannot validate
 arbitrary memory. An ordinary Rust unwind during conversion, handling or
-cleanup maps to `SYSTEM_ERR`. The host's panic hook may run. If destroying
-the caught payload panics, dispatch catches that unwind and leaks its
+local cleanup maps to `SYSTEM_ERR`. The separate module data cleanup
+callback catches ordinary unwinds but has no return status and cannot undo
+replacement. The host's panic hook may run. In either path, if destroying
+a caught payload panics, the guard catches that unwind and leaks the second
 payload. Side effects survive. Recovery excludes invalid pointers, foreign
 exceptions, allocation aborts, aborting builds and panics during unwinding.
 
-This API omits general conversations, tokens, module data storage, logging,
+This API omits general conversations, tokens, safe typed data lookup, logging,
 environment enumeration and application bindings. No production failure policy,
 hardware test, consumer migration or cross-version compatibility follows from
 these tests. See the [evidence and limitations](docs/evidence.md).

@@ -25,7 +25,14 @@
 //! hold that many initialized, aligned pointers in one readable allocation.
 //! Each non-null element must point to a readable, NUL-terminated string.
 //! Keep this storage unchanged until return, independent of any PAM environment
-//! entries the module may replace or remove. A zero count permits a null vector.
+//! entries or module data the handler may replace or remove. A zero count
+//! permits a null vector.
+//!
+//! [`Context::set_data`] and [`Context::with_data`] are unsafe. Use them only
+//! when the integration can prove the private writer, exact Rust type and
+//! pointer provenance for the entire transaction. Meet both methods' safety
+//! requirements, including fixed service, exclusive access and resident
+//! cleanup code through `pam_end`. A data name carries no type information.
 //!
 //! [`Context::acquire_user`], [`Context::info`] and [`Context::error`] can
 //! invoke the application's conversation. Keep its function and data valid
@@ -49,11 +56,13 @@
 //! dispatch skips the handler. These checks cannot validate arbitrary pointers.
 //!
 //! Dispatch returns [`Status::SYSTEM_ERR`] for an ordinary Rust unwind during
-//! conversion, the handler or normal cleanup. The host's panic hook can run
+//! conversion, the handler or local cleanup. The host's panic hook can run
 //! before each catch. Pamlume never replaces it or logs the payload. After the
 //! first unwind ends, dispatch drops its payload under a separate guard. If
 //! that drop panics, the second payload and its resources leak deliberately.
 //! This policy cannot undo side effects or determine the PAM stack result.
+//! The separate module data cleanup callback applies the same unwind and
+//! payload guards but returns no status. It cannot undo replacement.
 //!
 //! Recovery excludes invalid pointers, foreign exceptions, aborts (including
 //! allocation aborts and `panic = "abort"`) and panics during active unwinding.

@@ -7,8 +7,8 @@ use crate::{
 use std::ffi::{c_char, c_int, c_void};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-fn guarded(f: impl FnOnce() -> Status) -> c_int {
-    // Dispatch consumes the call once and never reuses its state after a panic.
+pub(crate) fn guarded(f: impl FnOnce() -> Status) -> c_int {
+    // Both dispatch and data cleanup consume the call once and never resume it.
     match catch_unwind(AssertUnwindSafe(|| f().code())) {
         Ok(code) => code,
         Err(payload) => {
@@ -33,7 +33,7 @@ macro_rules! bridge {
         /// one readable allocation. Each non-null element must satisfy
         /// [`std::ffi::CStr::from_ptr`]. The caller retains ownership and must
         /// keep the vector and strings unchanged throughout the call.
-        /// The application must uphold the [conversation contract](crate#native-caller-requirements).
+        /// The application must uphold the [native caller requirements](crate#native-caller-requirements).
         pub unsafe fn $method<M: $group>(
             handle: *mut c_void,
             bits: c_int,
@@ -41,13 +41,13 @@ macro_rules! bridge {
             argv: *mut *const c_char,
         ) -> c_int {
             guarded(|| {
-                // SAFETY: The caller guarantees exclusive access and stable storage.
-                // Both borrows stay inside this closure; only a Status leaves it.
-                let (mut ctx, args) =
-                    match unsafe { crate::context::inputs(handle, bits, argc, argv) } {
-                        Ok(inputs) => inputs,
-                        Err(status) => return status,
-                    };
+                // SAFETY: The caller keeps the handle exclusive and arguments
+                // stable across replacement. Both borrows end in this closure.
+                let inputs = unsafe { crate::context::inputs(handle, bits, argc, argv) };
+                let (mut ctx, args) = match inputs {
+                    Ok(inputs) => inputs,
+                    Err(status) => return status,
+                };
                 match $decode(bits) {
                     Ok(flags) => M::$method(&mut ctx, flags, args),
                     Err(status) => status,

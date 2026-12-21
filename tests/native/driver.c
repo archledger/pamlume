@@ -93,7 +93,7 @@ static void verify_policy(const char *path, const char *service)
     } else {
         assert(!strcmp(service, "stack-repeat") || !strcmp(service, "stack-missing") ||
                !strcmp(service, "stack-empty") || !strcmp(service, "stack-parallel") ||
-               !strcmp(service, "stack-env"));
+               !strcmp(service, "stack-env") || !strcmp(service, "stack-data"));
         expect_rule(file, "account required " MODULE " A ", service);
     }
     assert(fgetc(file) == EOF && !ferror(file) && fclose(file) == 0);
@@ -209,7 +209,7 @@ static _Thread_local int calls, prompts;
 static _Thread_local int handle_id, returns;
 static _Thread_local int user_selector;
 static _Thread_local int message_selector;
-static _Thread_local bool parallel, env_case;
+static _Thread_local bool parallel, env_case, data_case;
 static pthread_barrier_t rendezvous;
 struct observation {
     int op, bits, unknown, silent, detail, args, items;
@@ -240,9 +240,12 @@ int pamlume_test_event(const void *origin, int op, int bits, int unknown, int si
             int rc = pthread_barrier_wait(&rendezvous);
             assert(rc == 0 || rc == PTHREAD_BARRIER_SERIAL_THREAD);
         }
-        if (env_case) {
-            assert(op == ACCOUNT && args == 'A' && items == (handle_id == 1 ? 1 : 3));
-            return DISCONNECTED; // A scripted return must fail this case.
+        if (env_case || data_case) {
+            bool first_user = handle_id == 1;
+            if (data_case && calls == 3)
+                first_user = !first_user;
+            assert(op == ACCOUNT && args == 'A' && items == (first_user ? 1 : 3));
+            return data_case ? 300 : DISCONNECTED; // Neither is a scripted PAM status.
         }
         return args == 'B' ? PAM_SUCCESS : script;
     }
@@ -293,7 +296,7 @@ void pamlume_test_return(int status)
     assert(calls == returns + 1 && status == expected);
     check_flags(event.op, event.bits);
     ++returns;
-    if (env_case)
+    if (env_case || data_case)
         printf("%d event %d %d %d %d %d %d\n", handle_id, event.op, event.args, event.bits,
                event.detail, event.items, status);
     else
@@ -451,7 +454,7 @@ static int step(pam_handle_t *handle, int op, int flags, int action)
     int result = functions[op](handle, flags);
     script = DISCONNECTED;
     assert(returns == calls);
-    if (env_case)
+    if (env_case || data_case)
         printf("%d result %d %d %d\n", handle_id, op, flags, result);
     else
         printf("%d result %s %d %d\n", handle_id, operations[op], flags, result);
@@ -494,6 +497,22 @@ static int environment_stack(pam_handle_t *handle)
     return result;
 }
 
+static int data_stack(pam_handle_t *handle)
+{
+    const int plan[] = {0, PAM_SILENT, PAM_SILENT | PAM_DISALLOW_NULL_AUTHTOK};
+    int result;
+    for (size_t i = 0; i < LENGTH(plan); ++i) {
+        if (i == 2) {
+            const char *next_user = handle_id == 1 ? "probe-user-84" : "probe-user-42";
+            assert(pam_set_item(handle, PAM_USER, next_user) == PAM_SUCCESS);
+        }
+        result = step(handle, ACCOUNT, plan[i], PAM_PERM_DENIED);
+        assert(calls == (int)i + 1 && event.bits == plan[i] && result == PAM_PERM_DENIED);
+        verify_process_environment();
+    }
+    return result;
+}
+
 struct transaction {
     const char *service;
     int id;
@@ -512,7 +531,8 @@ static void *stack(void *arg)
     const char *name = tx->service;
     handle_id = tx->id;
     env_case = !strcmp(name, "stack-env");
-    parallel = env_case || !strcmp(name, "stack-parallel");
+    data_case = !strcmp(name, "stack-data");
+    parallel = env_case || data_case || !strcmp(name, "stack-parallel");
     const char *user = handle_id == 1 ? "probe-user-42" : "probe-user-84";
     if (!strcmp(name, "stack-missing"))
         user = NULL;
@@ -545,6 +565,8 @@ static void *stack(void *arg)
         result = step(handle, ACCOUNT, PAM_SILENT, PAM_SUCCESS);
     } else if (env_case) {
         result = environment_stack(handle);
+    } else if (data_case) {
+        result = data_stack(handle);
     } else if (parallel) {
         if (handle_id == 1)
             set_items(handle, "one", "/dev/tty1", ":1");
@@ -565,6 +587,8 @@ static void *stack(void *arg)
         result = step(handle, ACCOUNT, 0, action);
     }
     assert(pam_end(handle, result) == PAM_SUCCESS);
+    if (data_case)
+        verify_process_environment();
     printf("%d prompts %d\n", handle_id, prompts);
     assert(!prompts && calls && returns == calls);
     return NULL;
@@ -583,7 +607,8 @@ int main(int argc, char **argv)
             user_stack();
         } else if (!strcmp(name, "stack-message")) {
             message_stack();
-        } else if (!strcmp(name, "stack-parallel") || !strcmp(name, "stack-env")) {
+        } else if (!strcmp(name, "stack-parallel") || !strcmp(name, "stack-env") ||
+                   !strcmp(name, "stack-data")) {
             pthread_t thread;
             assert(pthread_barrier_init(&rendezvous, NULL, 2) == 0);
             assert(pthread_create(&thread, NULL, stack, &second) == 0);

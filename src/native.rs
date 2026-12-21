@@ -5,6 +5,26 @@ use std::ffi::{c_char, c_int, c_void};
 #[link(name = "pam")]
 unsafe extern "C" {
     /// # Safety
+    /// Use a live, exclusive module handle and a stable NUL-terminated name.
+    /// Provide a writable pointer slot. Read its borrowed result only on success.
+    pub(crate) fn pam_get_data(
+        pamh: *const c_void,
+        name: *const c_char,
+        data: *mut *const c_void,
+    ) -> c_int;
+
+    /// # Safety
+    /// Use a live, exclusive module handle and a stable NUL-terminated name
+    /// independent of any replaced data. On success `data` must remain valid
+    /// for its matching, resident `cleanup` at replacement or transaction end.
+    pub(crate) fn pam_set_data(
+        pamh: *mut c_void,
+        name: *const c_char,
+        data: *mut c_void,
+        cleanup: unsafe extern "C" fn(*mut c_void, *mut c_void, c_int),
+    ) -> c_int;
+
+    /// # Safety
     /// `pamh` must identify a live, exclusively accessed transaction and
     /// `item` must be writable for one pointer. PAM owns the returned data.
     pub(crate) fn pam_get_item(

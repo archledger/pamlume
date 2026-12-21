@@ -8,6 +8,7 @@ use std::mem::MaybeUninit;
 use std::ptr::{self, NonNull};
 use std::slice;
 
+mod data;
 mod environment;
 pub use environment::EnvError;
 
@@ -286,7 +287,7 @@ impl<'call> Arguments<'call> {
 /// A non-null `pamh` must be a live PAM handle exclusively available for `'call`,
 /// with no concurrent or recursive use. The caller must limit `'call` to this
 /// callback and uphold the storage requirements of [`arguments`] and the
-/// [native conversation contract](crate#native-caller-requirements).
+/// [native caller requirements](crate#native-caller-requirements).
 pub(crate) unsafe fn inputs<'call>(
     pamh: *mut c_void,
     bits: c_int,

@@ -7,7 +7,7 @@ import re
 CASES = (
     "stack-full", "stack-repeat", "stack-missing", "stack-empty", "stack-parallel",
     "stack-required", "stack-sufficient", "stack-optional", "stack-prelim-stop",
-    "stack-session", "stack-user", "stack-message", "stack-env",
+    "stack-session", "stack-user", "stack-message", "stack-env", "stack-data",
 )
 
 
@@ -63,6 +63,15 @@ EXPECTED = {
             "prompts 0",
         ]
         for handle, user in [("1", 1), ("2", 3)]
+    },
+    "stack-data": {
+        handle: [
+            f"event 2 65 0 0 {user} 6", "result 2 0 6",
+            f"event 2 65 32768 0 {user} 6", "result 2 32768 6",
+            f"event 2 65 32769 1 {next_user} 6", "result 2 32769 6",
+            "prompts 0",
+        ]
+        for handle, user, next_user in [("1", 1, 3), ("2", 3, 1)]
     },
     "stack-prelim-stop": operation("chauthtok", result=24, native=0x4000, detail=1),
     "stack-user": {
@@ -123,6 +132,10 @@ def check_stack(case, selected_digest, stdout, stderr):
     if case == "stack-env":
         if handles != EXPECTED[case]:
             raise ValueError(f"{case}: unexpected environment transcript")
+        return match[2], handles
+    if case == "stack-data":
+        if handles != EXPECTED[case]:
+            raise ValueError(f"{case}: unexpected module data transcript")
         return match[2], handles
     expected = {"1": EXPECTED[case] + ["prompts 0"]}
     if case == "stack-parallel":

@@ -2,6 +2,7 @@
 
 use super::{Arguments, Context, EnvError, Error, MessageOutcome, Status, UserAcquisition};
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 // SAFETY: Only the C test driver supplies these imports. It checks address
 // ownership without dereferencing origin and retains no pointers.
@@ -117,6 +118,59 @@ fn environment(ctx: &mut Context<'_>, user: i32, bits: i32) -> Result<bool, EnvE
     }
 }
 
+struct Marker {
+    user: i32,
+    used: bool,
+    drops: std::sync::Arc<AtomicUsize>,
+}
+
+impl Drop for Marker {
+    fn drop(&mut self) {
+        self.drops.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// # Safety
+/// Only the private stack-data driver may call this, with this fixture as
+/// the sole module on a fresh, fixed-service transaction through pam_end.
+unsafe fn module_data(ctx: &mut Context<'_>, user: i32, bits: i32) -> Result<bool, Error> {
+    let key = c"pamlume.fixture.marker";
+    // SAFETY: Only this build writes the key, always as Marker. The snapshot
+    // keeps an independent counter alive without borrowing the stored object.
+    let prior = unsafe { ctx.with_data(key, |m: &Marker| (m.user, m.used, m.drops.clone())) }?;
+    let old = match (bits, prior) {
+        (0, None) => None,
+        (0x8000, Some((owner, false, drops))) if owner == user => Some(drops),
+        // The driver swaps users for a fresh attempt. Never carry over used state.
+        (0x8001, Some((owner, true, drops))) if matches!((owner, user), (1, 3) | (3, 1)) => {
+            Some(drops)
+        }
+        _ => return Ok(false),
+    };
+    if old.as_ref().is_some_and(|n| n.load(Ordering::Relaxed) != 0) {
+        return Ok(false);
+    }
+    let used = bits == 0x8000;
+    let marker = Marker {
+        user,
+        used,
+        drops: Default::default(),
+    };
+    // SAFETY: The key and arguments are independent of the old value.
+    // The pinned libpam transfers ownership only on success. Drop only counts.
+    unsafe { ctx.set_data(key, marker) }?;
+    if old.is_some_and(|n| n.load(Ordering::Relaxed) != 1) {
+        return Ok(false);
+    }
+    // SAFETY: The same exclusive callback just registered this live Marker.
+    let current = unsafe {
+        ctx.with_data(key, |m: &Marker| {
+            m.user == user && m.used == used && m.drops.load(Ordering::Relaxed) == 0
+        })
+    }?;
+    Ok(current == Some(true))
+}
+
 pub(super) fn event(
     ctx: &mut Context<'_>,
     args: Arguments<'_>,
@@ -181,6 +235,18 @@ pub(super) fn event(
         }
     } else if service.as_deref() == Ok(c"stack-env") {
         if op == 2 && environment(ctx, items, bits) == Ok(true) {
+            Status::PERM_DENIED
+        } else {
+            Status::SERVICE_ERR
+        }
+    } else if service.as_deref() == Ok(c"stack-data") {
+        if op == 2
+            && args == i32::from(b'A')
+            && action == 300
+            // SAFETY: The private driver verified the sole account rule and /fixture.so.
+            // Each thread keeps one fixed service through pam_end, without recursion or fork.
+            && unsafe { module_data(ctx, items, bits) } == Ok(true)
+        {
             Status::PERM_DENIED
         } else {
             Status::SERVICE_ERR

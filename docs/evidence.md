@@ -620,3 +620,78 @@ handle requires three events, three results and one `prompts 0` row.
 The expected totals for all 13 services are 63 events and 59 operations
 on 26 handles. Native confirmation requires a disposable VM. These checks
 do not establish behavior on older Linux-PAM releases.
+
+## 2026-12-20: Private transaction data
+
+Who can prove the type of module data and who owns its cleanup?
+
+- Linux-PAM 1.7.3 [`pam_modules.h`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/include/security/pam_modules.h#L21-L28)
+  declares `pam_set_data` with a mutable handle, `const char *` name,
+  `void *` data and `void (*)(pam_handle_t *, void *, int)` cleanup.
+  `pam_get_data` takes a const handle, `const char *` name and `const void **`
+  output. The [registration manual](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_set_data.3.xml)
+  allows other modules to see the data. The [lookup manual](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_get_data.3.xml)
+  provides no type or writer identity. Reading even a marker in an unknown
+  allocation would already require proof that the read is valid.
+- [PR #780](https://github.com/linux-pam/linux-pam/pull/780#issuecomment-2029698899)
+  explains why a present null differs from absence. Only `PAM_NO_MODULE_DATA`
+  (18) means `Ok(None)`. A successful null is `Error::InvalidOutput` since
+  Pamlume always registers a non-null pointer. On every other failure it
+  preserves the known status or unknown integer without consulting the slot.
+  Both operations require an unsafe caller. The integration must control
+  every writer and prove the returned pointer still identifies the exact
+  live `T` from this registration, with matching build, ABI and allocator.
+  A [higher-ranked closure](https://doc.rust-lang.org/1.88.0/reference/trait-bounds.html#higher-ranked-trait-bounds)
+  keeps the shared borrow inside one read with exclusive access to the handle.
+- [`Box::into_raw`](https://doc.rust-lang.org/1.88.0/std/boxed/struct.Box.html#method.into_raw)
+  yields an aligned non-null pointer, including for a zero-sized value.
+  [`Box::from_raw`](https://doc.rust-lang.org/1.88.0/std/boxed/struct.Box.html#method.from_raw)
+  must reclaim the original box exactly once. In the tagged
+  [implementation](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_data.c#L60-L163)
+  a rejected candidate stays with the caller. Pamlume drops it before
+  decoding a nonzero result, including unknown codes. On replacement PAM
+  calls the previous cleanup with `PAM_DATA_REPLACE | PAM_SUCCESS` before
+  assigning the new pointer. No aliases may survive replacement or end.
+  The key and argument bytes must remain valid independently of those values.
+- [`pam_end`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_end.c#L27-L40)
+  normally cleans data before releasing handlers. However,
+  [setting `PAM_SERVICE`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_item.c#L41-L55)
+  can cause [dispatch](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_dispatch.c#L347-L351)
+  to [release existing handlers](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_handlers.c#L405-L424)
+  earlier. Keep the service fixed. All paths, including direct callers,
+  must keep the module, allocator and destructor code resident through final
+  cleanup. The [`pam_end` manual](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_end.3.xml)
+  describes `PAM_DATA_SILENT`. Cleanup still drops the box. Use only quiet,
+  non-secret values with independent destructors. No cleanup order between
+  keys or secret erasure is guaranteed.
+
+Keep each transaction exclusive, with no re-entry from readers, destructors
+or panic hooks. A thread handoff requires synchronization and a valid cleanup
+thread. Exclude use and cleanup after a multithreaded fork in the child
+before exec. The private C cleanup callback ignores the handle and flags.
+It uses the same ordinary unwind and secondary payload guards as dispatch.
+It returns no status, cannot roll back replacement and cannot prevent aborts
+or silence the panic hook. Rust-only tests cover failed ownership transfers,
+reads, cleanup flags, zero-sized values and destructor and payload panics.
+
+### Private `stack-data` expectation
+
+The verified policy contains only `account required /fixture.so A stack-data`.
+The driver creates two fresh transactions, one per thread. It keeps each
+service fixed through `pam_end`. Only that fixture writes
+`pamlume.fixture.marker`, always as its own `Marker`. This closed set of
+writers and the pinned cleanup path are essential to its unsafe calls.
+The driver checks module identity, flags, synthetic user and process
+environment. The consumer rechecks service and cached user on every call.
+
+| Flags | Required observation |
+| ---: | --- |
+| 0 | The name is absent. Register and read an unused marker for user class 1 on handle 1 and class 3 on handle 2. |
+| 32768 | Read that handle's unused marker and replace it with a used marker. Its predecessor's drop count must go from zero to one. |
+| 32769 | The driver swaps user classes. Verify the old used marker, replace it and check its drop count. Read a fresh unused marker for the new identity. |
+
+Each handle must report three numeric account events (operation 2, tag 65,
+detail 0, 0, 1), three results, denial (6) throughout and `prompts 0`.
+The totals for 14 services are 69 events and 65 operations on 28 handles.
+These are expectations for a disposable VM. The transcript observes
+replacement but cannot by itself prove final destruction or native refusal.

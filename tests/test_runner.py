@@ -444,7 +444,7 @@ time.sleep(6)
         self.assertEqual(set(policies.CASES), {
             "stack-full", "stack-session", "stack-repeat", "stack-missing", "stack-empty",
             "stack-parallel", "stack-required", "stack-sufficient", "stack-optional",
-            "stack-prelim-stop", "stack-user", "stack-message", "stack-env",
+            "stack-prelim-stop", "stack-user", "stack-message", "stack-env", "stack-data",
         })
         selected_digest = "a" * 64
         for control, expected_entries, expected_result in [
@@ -640,6 +640,35 @@ time.sleep(6)
                 policies.check_stack(case, digest, head + rows + extra, stderr)
             self.assertNotIn("unexpected-data", str(error.exception))
 
+    def test_module_data_transcript(self):
+        case = "stack-data"
+        digest = "c" * 64
+        head = f"identity {case} {digest} 12:1 55\n"
+        one = ["1 event 2 65 0 0 1 6\n", "1 result 2 0 6\n",
+               "1 event 2 65 32768 0 1 6\n", "1 result 2 32768 6\n",
+               "1 event 2 65 32769 1 3 6\n", "1 result 2 32769 6\n", "1 prompts 0\n"]
+        two = ["2 event 2 65 0 0 3 6\n", "2 result 2 0 6\n",
+               "2 event 2 65 32768 0 3 6\n", "2 result 2 32768 6\n",
+               "2 event 2 65 32769 1 1 6\n", "2 result 2 32769 6\n", "2 prompts 0\n"]
+        rows = "".join(b + a for a, b in zip(one, two))
+        loaded, handles = policies.check_stack(case, digest, head + rows, "")
+        self.assertEqual(loaded, digest)
+        self.assertEqual(set(handles), {"1", "2"})
+        for line in one + two:
+            for replacement in ("", line + line, "3" + line[1:]):
+                with self.subTest(line=line, replacement=replacement), self.assertRaises(ValueError):
+                    policies.check_stack(case, digest, head + rows.replace(line, replacement), "")
+        for bad in [
+            "".join(one), "".join(two), rows.replace("2 event", "1 event"),
+            rows.replace("32769 1 3", "32769 1 1"), rows.replace("65 0 0 3", "65 0 0 1"),
+            rows.replace("65 32768", "66 32768"), rows.replace("32769 1", "32768 1"),
+            rows.replace("32769 1", "32769 0"), rows.replace("result 2 32768", "result 2 0"),
+            rows.replace(" 6\n", " 0\n"), rows.replace("prompts 0", "prompts 1"),
+            "".join([one[1], one[0], *one[2:], *two]),
+        ]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                policies.check_stack(case, digest, head + bad, "")
+
     def test_skipped_callback_is_not_coverage(self):
         case = "stack-optional"
         digest = "f" * 64
@@ -663,6 +692,7 @@ time.sleep(6)
                     "password required /fixture.so A stack-user\n")
             message = "auth required /fixture.so A stack-message\n"
             environment = "account required /fixture.so A stack-env\n"
+            data = "account required /fixture.so A stack-data\n"
             with patch.object(isolate, "bounded_run") as launch:
                 for name, content in [
                     ("stack-unknown", good), ("stack-optional", good),
@@ -672,6 +702,10 @@ time.sleep(6)
                     ("stack-env", environment.replace("account", "auth")),
                     ("stack-env", environment.replace("required", "optional")),
                     ("stack-env", environment.replace(" A ", " B ")), ("stack-env", environment * 2),
+                    ("stack-data", data.replace("account", "auth")),
+                    ("stack-data", data.replace("required", "optional")),
+                    ("stack-data", data.replace(" A ", " B ")), ("stack-data", data * 2),
+                    ("stack-data", data + "account include other\n"), ("stack-data", environment),
                     (case, good + "account include other\n"),
                     (case, good.replace("/fixture.so", "fixture.so")), (case, good.replace(" B ", " A ")),
                     (case, good + "\0"), (case, run.DIRECT_POLICY),
@@ -683,6 +717,7 @@ time.sleep(6)
             self.assertEqual(policies.policy("stack-user"), user)
             self.assertEqual(policies.policy("stack-message"), message)
             self.assertEqual(policies.policy("stack-env"), environment)
+            self.assertEqual(policies.policy("stack-data"), data)
 
     def test_stack_phases_and_application_flags(self):
         case = "stack-full"

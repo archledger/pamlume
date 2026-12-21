@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use super::Context;
+use crate::{dispatch, native, Error, Status};
+use std::ffi::{c_int, c_void, CStr};
+use std::mem::MaybeUninit;
+use std::ptr;
+
+impl Context<'_> {
+    /// Registers or replaces a private, non-secret value for this transaction.
+    ///
+    /// On success PAM takes responsibility for calling the matching destructor
+    /// once, on replacement or at `pam_end`. Replacement drops the old value
+    /// synchronously. Even `PAM_DATA_SILENT` runs cleanup. Cleanup catches
+    /// ordinary Rust unwinds independently of dispatch; it cannot report
+    /// failure or roll back replacement. There is no secret erasure.
+    ///
+    /// # Errors
+    /// On failure the candidate is dropped locally. Recognized failures yield
+    /// [`Error::Pam`], other codes yield [`Error::UnknownStatus`].
+    ///
+    /// # Panics
+    /// A panic dropping a rejected candidate propagates to the calling handler.
+    ///
+    /// # Safety
+    /// Prove all of the following for the entire integration before use:
+    ///
+    /// - Control every writer of `name` on this handle from transaction start.
+    ///   Only this method with exactly the same `T`, build, ABI and allocator
+    ///   may populate it. Exclude foreign access. A name cannot prove ownership.
+    /// - Require Linux-PAM's ownership contract: failure neither retains nor
+    ///   cleans the candidate; success preserves its exact pointer and invokes
+    ///   its cleanup once. Keep the module, allocator and all code needed by
+    ///   `T` resident through final cleanup. Never change service or reload.
+    /// - Keep `name` and callback arguments independent of replaced storage.
+    ///   Exclude outstanding aliases at replacement or end, concurrent or
+    ///   recursive handle use (including from destructors and panic hooks),
+    ///   invalid thread transfers and use in a multithreaded process's
+    ///   fork child before exec, including `pam_end`.
+    ///   Any thread handoff must synchronize access and support cleanup there.
+    /// - `T` must support quiet, independent destruction on the cleanup thread,
+    ///   without calling PAM on the handle or relying on other keys' lifetimes.
+    ///
+    /// # Examples
+    /// Safe callers cannot register values:
+    ///
+    /// ```compile_fail,E0133
+    /// fn register(ctx: &mut pamlume::Context<'_>) {
+    ///     let _ = ctx.set_data(c"marker", 1u32);
+    /// }
+    /// ```
+    ///
+    /// The value cannot borrow callback storage:
+    ///
+    /// ```compile_fail,E0521
+    /// fn borrow(ctx: &mut pamlume::Context<'_>, value: &u32) {
+    ///     let _ = unsafe { ctx.set_data(c"marker", value) };
+    /// }
+    /// ```
+    ///
+    /// Even a `'static` value must be `Send` and `Sync`:
+    ///
+    /// ```compile_fail,E0277
+    /// fn store(ctx: &mut pamlume::Context<'_>, guard: std::sync::MutexGuard<'static, u32>) {
+    ///     let _ = unsafe { ctx.set_data(c"marker", guard) };
+    /// }
+    /// ```
+    ///
+    /// ```compile_fail,E0277
+    /// fn store(ctx: &mut pamlume::Context<'_>) {
+    ///     let _ = unsafe { ctx.set_data(c"marker", std::cell::Cell::new(1u32)) };
+    /// }
+    /// ```
+    pub unsafe fn set_data<T: Send + Sync + 'static>(
+        &mut self,
+        name: &CStr,
+        value: T,
+    ) -> Result<(), Error> {
+        let candidate = Box::into_raw(Box::new(value));
+        // SAFETY: The caller guarantees exclusive access, independent name
+        // storage and residency of this Box's matching cleanup.
+        let code = unsafe {
+            native::pam_set_data(
+                self.handle.as_ptr(),
+                name.as_ptr(),
+                candidate.cast(),
+                cleanup::<T>,
+            )
+        };
+        // SAFETY: PAM acquired the candidate exactly on success.
+        unsafe { finish_registration(code, candidate) }
+    }
+
+    /// Borrows a private value for one call to `read`.
+    ///
+    /// Returns `Ok(Some(result))` for a present value. Only `PAM_NO_MODULE_DATA`
+    /// yields `Ok(None)`. Recheck service and user on each callback and reset
+    /// state explicitly for a new attempt. The handle can outlive both an
+    /// attempt and the identity that started it.
+    ///
+    /// # Errors
+    /// Success with null yields [`Error::InvalidOutput`]. Other native failures
+    /// yield [`Error::Pam`] or [`Error::UnknownStatus`]. None invoke `read`.
+    ///
+    /// # Panics
+    /// A panic in `read` propagates to the calling handler.
+    ///
+    /// # Safety
+    /// Uphold all [registration requirements](Self::set_data), including
+    /// exclusive control of every writer and code residency. Every successful
+    /// non-null lookup must return the original live, aligned `Box<T>` pointer
+    /// from [`Self::set_data`] with exactly this type, ABI and allocator.
+    /// Guarantee shared read access for the entire closure. No mutation,
+    /// replacement, cleanup or re-entry on this handle may overlap the borrow.
+    /// Never retain pointers into the value or probe foreign data: neither
+    /// `name` nor `T` verifies provenance.
+    ///
+    /// # Examples
+    /// Even a read requires `unsafe`:
+    ///
+    /// ```compile_fail,E0133
+    /// fn read(ctx: &mut pamlume::Context<'_>) {
+    ///     let _ = ctx.with_data(c"marker", |value: &u32| *value);
+    /// }
+    /// ```
+    ///
+    /// The borrow cannot escape:
+    ///
+    /// ```compile_fail
+    /// fn leak(ctx: &mut pamlume::Context<'_>) {
+    ///     let _ = unsafe { ctx.with_data(c"marker", |value: &u32| value) };
+    /// }
+    /// ```
+    pub unsafe fn with_data<T: Send + Sync + 'static, R>(
+        &mut self,
+        name: &CStr,
+        read: impl for<'a> FnOnce(&'a T) -> R,
+    ) -> Result<Option<R>, Error> {
+        let mut slot = MaybeUninit::new(ptr::null());
+        // SAFETY: Access is exclusive, the name is stable and the slot writable.
+        let code =
+            unsafe { native::pam_get_data(self.handle.as_ptr(), name.as_ptr(), slot.as_mut_ptr()) };
+        // SAFETY: The integration guarantees the exact T and a stable shared borrow.
+        unsafe { read_data(code, &slot, read) }
+    }
+}
+
+/// # Safety
+/// `candidate` came from `Box::into_raw`. Only success transferred ownership;
+/// on failure this function owns the untouched box exclusively.
+unsafe fn finish_registration<T>(code: c_int, candidate: *mut T) -> Result<(), Error> {
+    if code == Status::SUCCESS.code() {
+        return Ok(());
+    }
+    // SAFETY: Failure left the original box exclusively here, even for unknown codes.
+    drop(unsafe { Box::from_raw(candidate) });
+    Err(Error::Pam(Status::try_from(code)?))
+}
+
+/// # Safety
+/// `data` must be the original, exclusively owned `Box<T>` pointer, delivered
+/// once. Both the handle and the cleanup flags are ignored.
+unsafe extern "C" fn cleanup<T>(_: *mut c_void, data: *mut c_void, _: c_int) {
+    dispatch::guarded(|| {
+        // SAFETY: The matching registration transferred this exact box to PAM.
+        drop(unsafe { Box::from_raw(data.cast::<T>()) });
+        Status::SUCCESS
+    });
+}
+
+/// # Safety
+/// On success `slot` must contain null or a pointer valid as `&T` throughout
+/// `read`. No other status requires an initialized slot.
+unsafe fn read_data<T, R>(
+    code: c_int,
+    slot: &MaybeUninit<*const c_void>,
+    read: impl for<'a> FnOnce(&'a T) -> R,
+) -> Result<Option<R>, Error> {
+    match Status::try_from(code)? {
+        Status::NO_MODULE_DATA => Ok(None),
+        Status::SUCCESS => {
+            // SAFETY: Only success guarantees initialized output.
+            let data = unsafe { slot.assume_init() };
+            // SAFETY: Every non-null pointer satisfies the caller's shared borrow contract.
+            let value = unsafe { data.cast::<T>().as_ref() }.ok_or(Error::InvalidOutput)?;
+            Ok(Some(read(value)))
+        }
+        status => Err(Error::Pam(status)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    use std::sync::Arc;
+
+    #[test]
+    fn missing_null_and_failure_never_call_reader() {
+        let unspecified = MaybeUninit::<*const c_void>::uninit();
+        for (code, expected) in [
+            (18, Ok(None)),
+            (4, Err(Error::Pam(Status::SYSTEM_ERR))),
+            (-1, Err(Error::UnknownStatus(-1))),
+        ] {
+            // SAFETY: No failure status requires initialized output.
+            let result =
+                unsafe { read_data(code, &unspecified, |_: &u32| panic!("read on error")) };
+            assert_eq!(result, expected);
+        }
+        let null = MaybeUninit::new(ptr::null());
+        // SAFETY: This success slot is initialized to null.
+        let result = unsafe { read_data(0, &null, |_: &u32| panic!("read null")) };
+        assert_eq!(result, Err(Error::InvalidOutput));
+    }
+
+    struct Count(Arc<AtomicUsize>);
+
+    impl Drop for Count {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Relaxed);
+        }
+    }
+
+    #[test]
+    fn failed_registration_reclaims_candidate_even_on_unknown_status() {
+        for (code, error) in [
+            (5, Error::Pam(Status::BUF_ERR)),
+            (18, Error::Pam(Status::NO_MODULE_DATA)),
+            (99, Error::UnknownStatus(99)),
+        ] {
+            let drops = Arc::new(AtomicUsize::new(0));
+            let candidate = Box::into_raw(Box::new(Count(drops.clone())));
+            // SAFETY: No other owner acquired this Box or will clean it up.
+            let result = unsafe { finish_registration(code, candidate) };
+            assert_eq!(result, Err(error));
+            assert_eq!(drops.load(Relaxed), 1);
+        }
+    }
+
+    #[test]
+    fn successful_registration_borrows_once_then_drops_even_when_silent() {
+        for status in [0x2000_0000, 6, 0x4000_0006] {
+            let drops = Arc::new(AtomicUsize::new(0));
+            let data = Box::into_raw(Box::new(Count(drops.clone())));
+            // SAFETY: Simulate transfer to one owner that will call cleanup below.
+            let result = unsafe { finish_registration(0, data) };
+            assert_eq!(result, Ok(()));
+            assert_eq!(drops.load(Relaxed), 0);
+            let slot = MaybeUninit::new(data.cast_const().cast());
+            let mut calls = 0;
+            // SAFETY: The slot points at the live, unmodified Count through the read.
+            let result = unsafe {
+                read_data(0, &slot, |m: &Count| {
+                    calls += 1;
+                    Arc::ptr_eq(&drops, &m.0)
+                })
+            };
+            assert_eq!(result, Ok(Some(true)));
+            assert_eq!(calls, 1);
+            assert_eq!(drops.load(Relaxed), 0);
+            // SAFETY: This is the sole cleanup of that Count. The handle is unused.
+            unsafe { cleanup::<Count>(ptr::null_mut(), data.cast(), status) };
+            assert_eq!(drops.load(Relaxed), 1);
+        }
+    }
+
+    #[test]
+    fn cleanup_drops_zero_sized_values() {
+        static DROPS: AtomicUsize = AtomicUsize::new(0);
+        struct Empty;
+        impl Drop for Empty {
+            fn drop(&mut self) {
+                DROPS.fetch_add(1, Relaxed);
+            }
+        }
+        let data = Box::into_raw(Box::new(Empty));
+        // SAFETY: The original aligned Box pointer is consumed exactly once.
+        unsafe { cleanup::<Empty>(ptr::null_mut(), data.cast(), 0) };
+        assert_eq!(DROPS.load(Relaxed), 1);
+    }
+
+    #[test]
+    fn cleanup_contains_both_destructor_and_payload_panics() {
+        struct Panic(Arc<AtomicUsize>);
+        impl Drop for Panic {
+            fn drop(&mut self) {
+                if self.0.fetch_add(1, Relaxed) == 0 {
+                    std::panic::panic_any(Self(self.0.clone()));
+                }
+                panic!("payload disposal");
+            }
+        }
+        let drops = Arc::new(AtomicUsize::new(0));
+        let data = Box::into_raw(Box::new(Panic(drops.clone())));
+        // SAFETY: This matching cleanup owns the only Box and ignores the handle.
+        unsafe { cleanup::<Panic>(ptr::null_mut(), data.cast(), 0x2000_0000) };
+        assert_eq!(drops.load(Relaxed), 2);
+    }
+}
