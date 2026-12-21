@@ -23,15 +23,23 @@ impl Context<'_> {
     /// A panic dropping a rejected candidate propagates to the calling handler.
     ///
     /// # Safety
-    /// Prove all of the following for the entire integration before use:
+    /// Prove these conditions before the first typed access, including a
+    /// lookup expected to miss:
     ///
-    /// - Control every writer of `name` on this handle from transaction start.
-    ///   Only this method with exactly the same `T`, build, ABI and allocator
-    ///   may populate it. Exclude foreign access. A name cannot prove ownership.
+    /// - Control every reader and writer of `name` on this handle from creation
+    ///   through `pam_end`. Exclude foreign readers and writers, including
+    ///   interposers.
+    ///   Only this method may populate it. Use exactly the same non-secret `T`,
+    ///   build, ABI and allocator throughout. A name cannot prove ownership.
+    /// - Audit every transport intermediary. It must preserve the exact pointer,
+    ///   status, ownership and exactly-once cleanup semantics without inspecting,
+    ///   dereferencing, retaining or substituting the object. An ordinary caller
+    ///   cannot infer these guarantees from the API.
     /// - Require Linux-PAM's ownership contract: failure neither retains nor
     ///   cleans the candidate; success preserves its exact pointer and invokes
-    ///   its cleanup once. Keep the module, allocator and all code needed by
-    ///   `T` resident through final cleanup. Never change service or reload.
+    ///   its cleanup once. Keep the same module, allocator, matching destructor
+    ///   and all dependencies continuously resident from before that first
+    ///   access until final cleanup returns. Never reload handlers.
     /// - Keep `name` and callback arguments independent of replaced storage.
     ///   Exclude outstanding aliases at replacement or end, concurrent or
     ///   recursive handle use (including from destructors and panic hooks),
@@ -40,6 +48,37 @@ impl Context<'_> {
     ///   Any thread handoff must synchronize access and support cleanup there.
     /// - `T` must support quiet, independent destruction on the cleanup thread,
     ///   without calling PAM on the handle or relying on other keys' lifetimes.
+    ///
+    /// **Keep `PAM_SERVICE` fixed** from handle creation through `pam_end`.
+    /// The sole exception requires proof of all the following in addition to
+    /// the conditions above:
+    ///
+    /// - Use only the qualified Arch Linux x86-64 build (Linux-PAM 1.7.3-1,
+    ///   glibc 2.44+r95+ga19add984c22-1). Verify the actual loaded module's
+    ///   identity and ELF `DF_1_NODELETE` flag. Prove continuous residency
+    ///   for the full interval above independently of PAM's handler references.
+    ///   The flag alone is insufficient.
+    /// - One thread must own the handle from creation through `pam_end`.
+    ///   Never transfer or re-enter it. No child may access or clean it.
+    ///   Any earlier helper must finish before the first registration attempt.
+    ///   From that attempt, even if it fails, until `pam_end` returns, never
+    ///   fork or spawn a process.
+    /// - Verify the application and the entire handler list. Allow at most
+    ///   one service assignment attempt per handle, only after successful
+    ///   registration and inside the already selected final dispatch.
+    ///   Finish the attempt before the consuming callback begins and before
+    ///   creating any subsequent Rust `Context`. No context, borrow or alias
+    ///   to items or module data may span the attempt. Keep assignment input
+    ///   independent of replaced storage.
+    /// - Even an identical or failed assignment is terminal for the datum.
+    ///   Permit only inspection, consumption for discard and quiet cleanup.
+    ///   Never register or replace data, even on a miss. No fresh query or
+    ///   conversation. Even if service and user still match, neither the old
+    ///   state nor the prior identity may justify a grant, transfer or any
+    ///   other effect. Unrelated handlers may return independent statuses.
+    /// - Finish only the selected dispatch. On every outcome the application
+    ///   must go directly to `pam_end`. No further dispatch, session close,
+    ///   refresh, retry, resumption or restoration, even on error.
     ///
     /// # Examples
     /// Safe callers cannot register values:
@@ -94,9 +133,9 @@ impl Context<'_> {
     /// Borrows a private value for one call to `read`.
     ///
     /// Returns `Ok(Some(result))` for a present value. Only `PAM_NO_MODULE_DATA`
-    /// yields `Ok(None)`. Recheck service and user on each callback and reset
-    /// state explicitly for a new attempt. The handle can outlive both an
-    /// attempt and the identity that started it.
+    /// yields `Ok(None)`. On a fixed service, recheck service and user on each
+    /// callback and reset state explicitly for a new attempt. The handle can
+    /// outlive both an attempt and the identity that started it.
     ///
     /// # Errors
     /// Success with null yields [`Error::InvalidOutput`]. Other native failures
@@ -106,14 +145,19 @@ impl Context<'_> {
     /// A panic in `read` propagates to the calling handler.
     ///
     /// # Safety
-    /// Uphold all [registration requirements](Self::set_data), including
-    /// exclusive control of every writer and code residency. Every successful
-    /// non-null lookup must return the original live, aligned `Box<T>` pointer
-    /// from [`Self::set_data`] with exactly this type, ABI and allocator.
+    /// Uphold all [registration requirements](Self::set_data) before any
+    /// lookup, even an expected miss. Every successful non-null lookup must
+    /// return the original live, aligned `Box<T>` pointer from [`Self::set_data`]
+    /// with exactly this type, build, ABI and allocator.
     /// Guarantee shared read access for the entire closure. No mutation,
     /// replacement, cleanup or re-entry on this handle may overlap the borrow.
     /// Never retain pointers into the value or probe foreign data: neither
     /// `name` nor `T` verifies provenance.
+    ///
+    /// After a terminal assignment attempt, limit passive identity checks and
+    /// inspection of previously registered state to discard. PAM retains the
+    /// box. Observing an inert marker ID for diagnostics grants nothing and
+    /// must trigger no effect. A service snapshot cannot rule out an attempt.
     ///
     /// # Examples
     /// Even a read requires `unsafe`:

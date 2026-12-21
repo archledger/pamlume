@@ -36,11 +36,18 @@
 //! PAM's token to PAM. Callers must protect their own inputs and any copies
 //! they make of [`AuthToken::expose_bytes`].
 //!
-//! [`Context::set_data`] and [`Context::with_data`] are unsafe. Use them only
-//! when the integration can prove the private writer, exact Rust type and
-//! pointer provenance for the entire transaction. Meet both methods' safety
-//! requirements, including fixed service, exclusive access and resident
-//! cleanup code through `pam_end`. A data name carries no type information.
+//! [`Context::set_data`] and [`Context::with_data`] are unsafe. A data name
+//! carries no type information. Before even a lookup expected to miss, prove
+//! exclusive control of all readers and writers for the entire transaction,
+//! exact type and pointer provenance, and continuous residency of the code
+//! and all dependencies until final cleanup returns. Never reload handlers.
+//! Keep the service fixed unless the application and every handler meet the
+//! [final-dispatch conditions](Context::set_data). After any such assignment
+//! attempt, even a failed or identical one, limit the datum to inspection,
+//! discard and quiet cleanup. Neither it nor the prior identity may justify
+//! any effect. Unrelated handlers may return independent statuses. The
+//! application must go directly to `pam_end` when that dispatch returns.
+//! Pamlume cannot detect the attempt or pin the module.
 //!
 //! [`Context::acquire_user`], [`Context::acquire_token`],
 //! [`Context::info`] and [`Context::error`] can

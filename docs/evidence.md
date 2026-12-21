@@ -658,7 +658,7 @@ Who can prove the type of module data and who owns its cleanup?
   [setting `PAM_SERVICE`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_item.c#L41-L55)
   can cause [dispatch](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_dispatch.c#L347-L351)
   to [release existing handlers](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_handlers.c#L405-L424)
-  earlier. Keep the service fixed. All paths, including direct callers,
+  earlier. Keep the service fixed by default. All paths, including direct callers,
   must keep the module, allocator and destructor code resident through final
   cleanup. The [`pam_end` manual](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_end.3.xml)
   describes `PAM_DATA_SILENT`. Cleanup still drops the box. Use only quiet,
@@ -807,3 +807,68 @@ pending and failed conversations. Selector 200 repeats without a receiver.
 The same status checks and transcript still require 16 operations, 14
 conversation calls and 9 simulated displays. These are guest expectations.
 They establish no delivery, routing or retention guarantee for a system logger.
+
+## 2026-12-21: Module residency and final dispatch
+
+Why does the application have to rule out another dispatch even when the
+service name still matches?
+
+- In Linux-PAM 1.7.3, [assigning `PAM_SERVICE`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_item.c#L41-L55)
+  can mark handlers for reinitialization even for the same label. A later
+  [dispatch](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_dispatch.c#L346-L351)
+  can [release the original handlers](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_handlers.c#L405-L424).
+  A service snapshot cannot establish the history of assignments or the
+  origin of a data pointer.
+- [`pam_end`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_end.c#L27-L40)
+  runs [registered data cleanups](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_data.c#L144-L164)
+  before releasing handlers. This ordering cannot protect a callback
+  whose module was already unloaded. `PAM_DATA_SILENT` still requires quiet
+  destruction. No order across keys or secret erasure is promised.
+- The Linux [`dlopen` manual](https://man7.org/linux/man-pages/man3/dlopen.3.html)
+  describes `RTLD_NODELETE` and why a successful `dlclose` alone cannot
+  establish that an object was unloaded. Verify the actual loaded ELF
+  object's `DF_1_NODELETE` flag and its identity separately. Neither proves
+  pointer provenance, dependency residency or control of the handler list.
+
+The [final-dispatch exception](../README.md#final-dispatch-only) is limited
+to the [reference Arch Linux x86-64 build](#native-test-prerequisites).
+It requires proof of every reader and writer from handle creation through
+`pam_end`, excluding foreign readers and writers even via interposers.
+Audit every transport intermediary for preservation of the exact pointer,
+status, ownership and exactly-once cleanup semantics. It must never inspect,
+dereference, retain or substitute the object. An ordinary caller cannot
+infer any of this from a successful call.
+
+The same module build, ABI, allocator, destructor and all dependencies must
+remain resident independently of PAM's handler references from before the
+first typed access (including misses) until final cleanup returns. Never
+reload handlers. One thread owns the handle throughout, with no transfer,
+re-entry or child access, including cleanup. A helper launched before the
+first registration attempt must finish before that attempt. From the first
+attempt, successful or otherwise, until `pam_end` returns, no fork or spawn
+is permitted.
+
+The reviewed C controls on two guest kernels compared an unloadable module
+on a fixed service with a pinned module. The pinned cases checked continuation
+of the original handler chain and cleanup after same-label, different-label
+and refused assignments. These observations apply only to that handler list
+and caller sequence.
+
+The application and all handlers must enforce the limit of one attempt per
+handle. It must follow successful registration, occur inside the already
+selected final dispatch and finish before the consuming callback begins.
+No alias or Rust `Context` may span it. Even an identical or failed attempt
+ends normal use of the datum. Allow only inspection and consumption for
+discard, then quiet cleanup. No new registration or replacement, fresh
+query or interaction is permitted. Neither prior identity nor old state
+may justify any effect, including a grant or transfer. Unrelated handlers
+may return independent statuses. On every outcome the application
+proceeds directly to `pam_end` without dispatching again, closing a session,
+refreshing, retrying, resuming or restoring the service.
+
+The Rust checks must independently confirm the exact loaded object, successful
+registration, observation of the same inert marker ID and exactly one matching
+cleanup, including silent cleanup. An ID is diagnostic only and must trigger
+no grant or other effect. Keep the ordinary unload control on a fixed service.
+These are expectations for isolated guests, with no Rust result or broader
+loader, platform or production guarantee implied.

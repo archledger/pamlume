@@ -35,3 +35,8 @@
 - Added provisional `Context::warning()` for literal, nonsensitive diagnostics
   at `LOG_WARNING`. It works under `PAM_SILENT` without a conversation and
   provides no delivery confirmation.
+- Clarified the unsafe module data lifetime requirements. Fixed service
+  remains the default. The [final-dispatch exception](README.md#final-dispatch-only)
+  requires independent residency and limits previously registered data to
+  inspection, discard and quiet cleanup after an assignment attempt. Handler
+  reload is always excluded.

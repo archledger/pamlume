@@ -213,14 +213,21 @@ transaction. Otherwise leave module data alone. PAM exposes an untyped
 pointer to other modules. A distinctive name, a Rust type parameter or a
 check inside unknown memory cannot establish its origin.
 
-- Control every writer from transaction start. Reserve a private `&CStr`
-  name for one exact `T: Send + Sync + 'static` registered by this build.
-  Exclude foreign access. Verify the same type, ABI, allocator and live
+- Control every reader and writer of the private `&CStr` name from handle
+  creation through `pam_end`. Exclude foreign readers and writers, including
+  interposers.
+  Only `set_data` from this build may register the exact non-secret
+  `T: Send + Sync + 'static`. Verify the same type, ABI, allocator and live
   allocation across callbacks, including the provenance of returned pointers.
+- Audit every transport intermediary. It must preserve the exact pointer,
+  status, ownership and exactly-once cleanup semantics. It must never inspect,
+  dereference, retain or substitute the object. An ordinary caller cannot
+  infer these properties from the API.
 - Verify that native failure leaves the candidate exclusively with the
-  caller and success arranges exactly one matching cleanup. Keep the service
-  fixed and the module, destructor code and allocator resident through final
-  cleanup. A service change can unload handlers before `pam_end`.
+  caller and success arranges exactly one matching cleanup. Keep the module,
+  allocator, matching destructor and all dependencies continuously resident
+  from before the first typed access, even an expected lookup miss, until
+  final cleanup returns. Never reload handlers.
 - Keep the name and argument storage independent of replaced data. Exclude
   concurrent or recursive use of the handle, even from `read`, destructors
   or panic hooks. Allow no other access during replacement or cleanup.
@@ -241,9 +248,45 @@ runs the destructor. There is no secret erasure.
 Other native failures on either method yield `Error::Pam` or
 `Error::UnknownStatus`. A failed lookup never reads the output slot.
 
-Check the service and current user on every callback. Reject stale state,
-start a new attempt explicitly and enforce single use where required.
-Pamlume never retries or resets data on identity changes.
+**Keep the service fixed** from handle creation through `pam_end`. Check the
+service and current user on every callback. Reject stale or uncertain identity
+before any effects, start a new attempt explicitly and enforce single use
+where required. Pamlume never retries or resets data on identity changes.
+
+### Final dispatch only
+
+The sole exception to fixed service requires all the safeguards above and
+the following proof from the application and every handler. Pamlume provides
+no service setter, global registry or automatic pinning.
+
+1. Use only the exact Arch Linux x86-64 build with Linux-PAM 1.7.3-1 and
+   glibc 2.44+r95+ga19add984c22-1. Verify the loaded module's identity and
+   ELF `DF_1_NODELETE` flag. Prove residency for the entire interval above
+   independently of PAM's handler references, including every dependency.
+2. Keep the handle on one thread from creation through `pam_end`, without
+   transfer or re-entry. No child may ever access or clean the handle.
+   Any helper, including one launched after a lookup miss, must finish
+   before the first registration attempt. From that attempt, even if it
+   fails, until `pam_end` returns, never fork or spawn a process.
+3. Allow at most one attempt to assign `PAM_SERVICE` per handle, only after
+   successful registration and inside the already selected final dispatch.
+   Finish the attempt before the consuming callback begins and before
+   creating any subsequent Rust `Context`. No context, borrow or alias to
+   items or data may span the attempt. Use independent assignment storage.
+4. Treat the assignment attempt as terminal for the datum, even on failure
+   or an identical label.
+   Inspect cached identity and existing state only to discard the state.
+   Consume it for discard or leave it for quiet cleanup.
+   Neither the old state nor the prior identity may justify a grant,
+   transfer or other effect, even on a match. No fresh query, conversation,
+   registration or replacement is allowed, even on a miss.
+5. Unrelated handlers may return independent statuses within that dispatch.
+   Finish only that dispatch. The application calls `pam_end` directly on
+   every outcome, including error or pending input. No new dispatch, session
+   close, refresh, retry, resumption or service restoration is allowed.
+
+Neither label equality nor the ELF flag establishes these conditions. See
+the [loader and cleanup evidence](docs/evidence.md#2026-12-21-module-residency-and-final-dispatch).
 
 ## Native safety and failure limits
 
