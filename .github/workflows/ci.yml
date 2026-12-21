@@ -35,8 +35,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install libpam development headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpam0g-dev
+
       - name: Set up Rust ${{ matrix.rust }}
-        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master snapshot (2026-12-10)
         with:
           toolchain: ${{ matrix.rust }}
           components: rustfmt, clippy
