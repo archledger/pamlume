@@ -204,13 +204,14 @@ mod tests {
             (-1, Err(Error::UnknownStatus(-1))),
         ] {
             // SAFETY: No failure status requires initialized output.
-            let result =
-                unsafe { read_data(code, &unspecified, |_: &u32| panic!("read on error")) };
+            let result = unsafe {
+                read_data::<_, ()>(code, &unspecified, |_: &u32| panic!("read on error"))
+            };
             assert_eq!(result, expected);
         }
         let null = MaybeUninit::new(ptr::null());
         // SAFETY: This success slot is initialized to null.
-        let result = unsafe { read_data(0, &null, |_: &u32| panic!("read null")) };
+        let result = unsafe { read_data::<_, ()>(0, &null, |_: &u32| panic!("read null")) };
         assert_eq!(result, Err(Error::InvalidOutput));
     }
 
