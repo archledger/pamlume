@@ -21,3 +21,6 @@
 - Added `Context::info()` and `Context::error()` for literal display-only
   messages. `MessageOutcome` distinguishes acceptance, suppression under
   `PAM_SILENT` and pending conversation. Acceptance does not guarantee display.
+- Added `Context::env_var()`, `set_env()` and `remove_env()` for named PAM
+  transaction variables. Reads preserve empty values and return owned bytes.
+  `EnvError` distinguishes invalid names, local buffer limits and native failures.

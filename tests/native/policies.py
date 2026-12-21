@@ -7,7 +7,7 @@ import re
 CASES = (
     "stack-full", "stack-repeat", "stack-missing", "stack-empty", "stack-parallel",
     "stack-required", "stack-sufficient", "stack-optional", "stack-prelim-stop",
-    "stack-session", "stack-user", "stack-message",
+    "stack-session", "stack-user", "stack-message", "stack-env",
 )
 
 
@@ -55,6 +55,15 @@ EXPECTED = {
     "stack-missing": operation("acct_mgmt", user=0),
     "stack-empty": operation("acct_mgmt", user=2),
     "stack-parallel": ACCOUNT + operation("acct_mgmt", 0x8000),
+    "stack-env": {
+        handle: [
+            f"event 2 65 0 0 {user} 6", "result 2 0 6",
+            f"event 2 65 32768 0 {user} 6", "result 2 32768 6",
+            f"event 2 65 32769 1 {user} 6", "result 2 32769 6",
+            "prompts 0",
+        ]
+        for handle, user in [("1", 1), ("2", 3)]
+    },
     "stack-prelim-stop": operation("chauthtok", result=24, native=0x4000, detail=1),
     "stack-user": {
         "1": [*operation("authenticate", 0, 6), *operation("authenticate", 32768, 6, user=2),
@@ -110,6 +119,10 @@ def check_stack(case, selected_digest, stdout, stderr):
     if case == "stack-user":
         if handles != EXPECTED[case]:
             raise ValueError(f"{case}: unexpected username acquisition transcript")
+        return match[2], handles
+    if case == "stack-env":
+        if handles != EXPECTED[case]:
+            raise ValueError(f"{case}: unexpected environment transcript")
         return match[2], handles
     expected = {"1": EXPECTED[case] + ["prompts 0"]}
     if case == "stack-parallel":

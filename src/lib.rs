@@ -24,7 +24,8 @@
 //! concurrent or recursive use. For a positive count, a non-null vector must
 //! hold that many initialized, aligned pointers in one readable allocation.
 //! Each non-null element must point to a readable, NUL-terminated string.
-//! Keep this storage unchanged until return. A zero count permits a null vector.
+//! Keep this storage unchanged until return, independent of any PAM environment
+//! entries the module may replace or remove. A zero count permits a null vector.
 //!
 //! [`Context::acquire_user`], [`Context::info`] and [`Context::error`] can
 //! invoke the application's conversation. Keep its function and data valid
@@ -64,7 +65,7 @@ mod module;
 mod native;
 mod status;
 
-pub use context::{Arguments, Context, MessageOutcome, UserAcquisition};
+pub use context::{Arguments, Context, EnvError, MessageOutcome, UserAcquisition};
 pub use flags::{
     AccountFlags, AuthFlags, CredentialFlags, CredentialOperation, PasswordFlags, PasswordPhase,
     SessionFlags,

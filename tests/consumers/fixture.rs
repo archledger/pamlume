@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use super::{Arguments, Context, Error, MessageOutcome, Status, UserAcquisition};
+use super::{Arguments, Context, EnvError, Error, MessageOutcome, Status, UserAcquisition};
 use std::ffi::c_void;
 
 // SAFETY: Only the C test driver supplies these imports. It checks address
@@ -72,6 +72,51 @@ fn display(ctx: &mut Context<'_>, selector: i32) -> Status {
     }
 }
 
+fn environment(ctx: &mut Context<'_>, user: i32, bits: i32) -> Result<bool, EnvError> {
+    let (seed, value) = match user {
+        1 => (c"first\xff", c"=one =\xfe"),
+        3 => (c"second\xfe", c"=two =\xff"),
+        _ => return Ok(false),
+    };
+    let key = c"PAMLUME_PROBE";
+    let longer = c"PAMLUME_PROBE_MORE";
+    // The sandbox supplies PWD only in the process. Query PAM alone.
+    if ctx.env_var(c"PWD")?.is_some() || ctx.env_var(longer)?.as_deref() != Some(seed) {
+        return Ok(false);
+    }
+    let prior = ctx.env_var(key)?;
+    match bits {
+        0 if prior.is_none() => {
+            for bad in [c"", c"=bad", c"PAMLUME_PROBE_MORE=bad"] {
+                if ctx.env_var(bad) != Err(EnvError::InvalidName)
+                    || ctx.set_env(bad, value) != Err(EnvError::InvalidName)
+                    || ctx.remove_env(bad) != Err(EnvError::InvalidName)
+                    || ctx.env_var(key)?.is_some()
+                    || ctx.env_var(longer)?.as_deref() != Some(seed)
+                {
+                    return Ok(false);
+                }
+            }
+            ctx.set_env(key, c"")?;
+            Ok(ctx.env_var(key)?.as_deref() == Some(c""))
+        }
+        0x8000 if prior.as_deref() == Some(c"") => {
+            ctx.set_env(key, value)?;
+            Ok(ctx.env_var(key)?.as_deref() == Some(value))
+        }
+        0x8001 if prior.as_deref() == Some(value) => {
+            ctx.set_env(key, c"replacement")?;
+            let replaced = ctx.env_var(key)?;
+            ctx.remove_env(key)?;
+            Ok(ctx.env_var(key)?.is_none()
+                && ctx.remove_env(key) == Err(EnvError::Native(Error::Pam(Status::BAD_ITEM)))
+                && prior.as_deref() == Some(value)
+                && replaced.as_deref() == Some(c"replacement"))
+        }
+        _ => Ok(false),
+    }
+}
+
 pub(super) fn event(
     ctx: &mut Context<'_>,
     args: Arguments<'_>,
@@ -133,6 +178,12 @@ pub(super) fn event(
         match op {
             0 => display(ctx, action),
             _ => Status::SERVICE_ERR,
+        }
+    } else if service.as_deref() == Ok(c"stack-env") {
+        if op == 2 && environment(ctx, items, bits) == Ok(true) {
+            Status::PERM_DENIED
+        } else {
+            Status::SERVICE_ERR
         }
     } else {
         match action {

@@ -8,6 +8,9 @@ use std::mem::MaybeUninit;
 use std::ptr::{self, NonNull};
 use std::slice;
 
+mod environment;
+pub use environment::EnvError;
+
 /// Exclusive access to the application's PAM transaction for one callback.
 ///
 /// Only [`Self::acquire_user`] can prompt. Snapshots preserve empty strings

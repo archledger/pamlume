@@ -92,10 +92,17 @@ static void verify_policy(const char *path, const char *service)
         expect_rule(file, "account required " MODULE " B ", service);
     } else {
         assert(!strcmp(service, "stack-repeat") || !strcmp(service, "stack-missing") ||
-               !strcmp(service, "stack-empty") || !strcmp(service, "stack-parallel"));
+               !strcmp(service, "stack-empty") || !strcmp(service, "stack-parallel") ||
+               !strcmp(service, "stack-env"));
         expect_rule(file, "account required " MODULE " A ", service);
     }
     assert(fgetc(file) == EOF && !ferror(file) && fclose(file) == 0);
+}
+
+static void verify_process_environment(void)
+{
+    const char *expected = "PWD=/";
+    assert(environ[0] && !strcmp(environ[0], expected) && !environ[1]);
 }
 
 static void verify_sandbox(const char *case_name, const char *service)
@@ -103,7 +110,7 @@ static void verify_sandbox(const char *case_name, const char *service)
     assert(getuid() && getuid() == geteuid() && getgid() && getgid() == getegid());
     assert(getpid() == 2 && getppid() == 1 && getsid(0) == 1);
     assert(prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) == 1);
-    assert(environ[0] && !strcmp(environ[0], "PWD=/") && !environ[1]);
+    verify_process_environment();
     char self[16];
     assert(readlink("/proc/self", self, sizeof(self)) == 1 && self[0] == '2');
     FILE *status = fopen("/proc/self/status", "r");
@@ -202,7 +209,7 @@ static _Thread_local int calls, prompts;
 static _Thread_local int handle_id, returns;
 static _Thread_local int user_selector;
 static _Thread_local int message_selector;
-static _Thread_local bool parallel;
+static _Thread_local bool parallel, env_case;
 static pthread_barrier_t rendezvous;
 struct observation {
     int op, bits, unknown, silent, detail, args, items;
@@ -232,6 +239,10 @@ int pamlume_test_event(const void *origin, int op, int bits, int unknown, int si
             // Both independent transactions must be inside callbacks together.
             int rc = pthread_barrier_wait(&rendezvous);
             assert(rc == 0 || rc == PTHREAD_BARRIER_SERIAL_THREAD);
+        }
+        if (env_case) {
+            assert(op == ACCOUNT && args == 'A' && items == (handle_id == 1 ? 1 : 3));
+            return DISCONNECTED; // A scripted return must fail this case.
         }
         return args == 'B' ? PAM_SUCCESS : script;
     }
@@ -282,8 +293,12 @@ void pamlume_test_return(int status)
     assert(calls == returns + 1 && status == expected);
     check_flags(event.op, event.bits);
     ++returns;
-    printf("%d event %s %c %d %d %d %d\n", handle_id, names[event.op], event.args, event.bits,
-           event.detail, event.items, status);
+    if (env_case)
+        printf("%d event %d %d %d %d %d %d\n", handle_id, event.op, event.args, event.bits,
+               event.detail, event.items, status);
+    else
+        printf("%d event %s %c %d %d %d %d\n", handle_id, names[event.op], event.args, event.bits,
+               event.detail, event.items, status);
 }
 
 struct result {
@@ -436,12 +451,48 @@ static int step(pam_handle_t *handle, int op, int flags, int action)
     int result = functions[op](handle, flags);
     script = DISCONNECTED;
     assert(returns == calls);
-    printf("%d result %s %d %d\n", handle_id, operations[op], flags, result);
+    if (env_case)
+        printf("%d result %d %d %d\n", handle_id, op, flags, result);
+    else
+        printf("%d result %s %d %d\n", handle_id, operations[op], flags, result);
     return result;
 }
 
 #include "user.h"
 #include "message.h"
+
+static void expect_env(pam_handle_t *handle, const char *key, const char *expected)
+{
+    const char *actual = pam_getenv(handle, key);
+    assert(expected ? actual && !strcmp(actual, expected) : !actual);
+}
+
+static int environment_stack(pam_handle_t *handle)
+{
+    const char *seed =
+        handle_id == 1 ? "PAMLUME_PROBE_MORE=first\xff" : "PAMLUME_PROBE_MORE=second\xfe";
+    const char *key = "PAMLUME_PROBE";
+    const struct {
+        int bits;
+        const char *value;
+    } plan[] = {
+        {0, ""},
+        {PAM_SILENT, handle_id == 1 ? "=one =\xfe" : "=two =\xff"},
+        {PAM_SILENT | PAM_DISALLOW_NULL_AUTHTOK, NULL},
+    };
+    assert(pam_putenv(handle, seed) == PAM_SUCCESS);
+    expect_env(handle, key, NULL);
+    expect_env(handle, "PWD", NULL);
+    int result;
+    for (size_t i = 0; i < LENGTH(plan); ++i) {
+        result = step(handle, ACCOUNT, plan[i].bits, PAM_PERM_DENIED);
+        assert(calls == (int)i + 1 && event.bits == plan[i].bits && result == PAM_PERM_DENIED);
+        expect_env(handle, key, plan[i].value);
+        expect_env(handle, "PAMLUME_PROBE_MORE", handle_id == 1 ? "first\xff" : "second\xfe");
+        verify_process_environment();
+    }
+    return result;
+}
 
 struct transaction {
     const char *service;
@@ -460,7 +511,8 @@ static void *stack(void *arg)
     const struct transaction *tx = arg;
     const char *name = tx->service;
     handle_id = tx->id;
-    parallel = !strcmp(name, "stack-parallel");
+    env_case = !strcmp(name, "stack-env");
+    parallel = env_case || !strcmp(name, "stack-parallel");
     const char *user = handle_id == 1 ? "probe-user-42" : "probe-user-84";
     if (!strcmp(name, "stack-missing"))
         user = NULL;
@@ -491,6 +543,8 @@ static void *stack(void *arg)
         step(handle, ACCOUNT, 0, PAM_PERM_DENIED);
         set_items(handle, NULL, ":7", NULL);
         result = step(handle, ACCOUNT, PAM_SILENT, PAM_SUCCESS);
+    } else if (env_case) {
+        result = environment_stack(handle);
     } else if (parallel) {
         if (handle_id == 1)
             set_items(handle, "one", "/dev/tty1", ":1");
@@ -529,7 +583,7 @@ int main(int argc, char **argv)
             user_stack();
         } else if (!strcmp(name, "stack-message")) {
             message_stack();
-        } else if (!strcmp(name, "stack-parallel")) {
+        } else if (!strcmp(name, "stack-parallel") || !strcmp(name, "stack-env")) {
             pthread_t thread;
             assert(pthread_barrier_init(&rendezvous, NULL, 2) == 0);
             assert(pthread_create(&thread, NULL, stack, &second) == 0);

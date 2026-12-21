@@ -14,6 +14,16 @@ unsafe extern "C" {
     ) -> c_int;
 
     /// # Safety
+    /// `pamh` must be live and exclusive, and `name` a readable C string.
+    /// PAM owns any returned string and may invalidate it on the next write.
+    pub(crate) fn pam_getenv(pamh: *mut c_void, name: *const c_char) -> *const c_char;
+
+    /// # Safety
+    /// `pamh` must be live and exclusive. Keep `name_value` readable and
+    /// unchanged through the call, independent of storage PAM may replace.
+    pub(crate) fn pam_putenv(pamh: *mut c_void, name_value: *const c_char) -> c_int;
+
+    /// # Safety
     /// `pamh` must be live and exclusive with a valid application conversation.
     /// `user` must be writable for one PAM-owned pointer. A non-null `prompt`
     /// must be a readable, immutable C string throughout the call.

@@ -50,7 +50,7 @@ including duplicates, empty strings and non-UTF-8 bytes. Borrowed inputs last
 one callback. The application owns the transaction. The context cannot be
 cloned, sent or shared. Allow calls to repeat or arrive in any order.
 
-The passive `Context` methods read each item afresh without prompting.
+The passive `Context` item methods read each item afresh without prompting.
 Each present value is an owned `CString` snapshot that preserves empty
 strings and non-UTF-8 bytes.
 `service()` returns `Error::InvalidOutput` for a null service. `cached_user()`,
@@ -127,6 +127,33 @@ deduplicate. All other recognized results, including cancellation reported
 as `PAM_CONV_ERR`, `PAM_BUF_ERR`, `PAM_ABORT` and raw `PAM_INCOMPLETE`,
 remain `Error::Pam`. Unknown codes yield `Error::UnknownStatus`.
 
+## Named PAM environment variables
+
+These `Context` methods operate on the current PAM transaction only. They
+never consult or change the process environment or call the conversation.
+`PAM_SILENT` leaves their behavior unchanged.
+
+- `ctx.env_var(name)` returns `Ok(Some(snapshot))` for a present value,
+  even an empty one. The owned `CString` keeps its bytes across replacement
+  and removal. `Ok(None)` means Linux-PAM returned null. A failed lookup
+  can look the same as a missing name.
+- `ctx.set_env(name, value)` adds or replaces a value. `c""` sets an empty
+  value. Spaces, `=` and non-UTF-8 bytes in the value survive unchanged.
+  A failed replacement can lose the old value.
+- `ctx.remove_env(name)` deletes the entry. Removing a missing name returns
+  `Err(EnvError::Native(Error::Pam(Status::BAD_ITEM)))` on Linux-PAM 1.7.3.
+
+Pass names and values as `&CStr`. An empty name or one containing `=` yields
+`EnvError::InvalidName`. Pamlume limits the bare name or full `name=value`
+to `c_int::MAX` bytes including NUL. Exceeding that limit or failing to
+reserve the assignment buffer yields `EnvError::Buffer`. Native write
+failures use `EnvError::Native` with `Error::Pam` or `Error::UnknownStatus`.
+
+Treat reads as untrusted. Choose trusted names and ordinary, non-secret
+values: later modules and child programs may receive them. Linux-PAM may
+log names in diagnostics, for example when removing a missing entry.
+See the compile-checked example on `Context::set_env`.
+
 ## Native safety and failure limits
 
 Reserve the selected `pam_sm_*` names and `pamlume_module_registration`
@@ -136,7 +163,8 @@ a live, exclusively used handle, with no recursion or concurrent use of that
 handle. Independent handles may run on separate threads. For a positive
 count, supply an aligned, readable array of that many initialized pointers
 in one allocation. Each string must be readable and NUL-terminated. Keep
-all storage stable until return. Zero permits a null vector.
+argument storage stable until return, independent of PAM environment entries
+the callback may replace or remove. Zero permits a null vector.
 
 Keep the conversation function and its data valid through `pam_end`. Never
 retain or change borrowed messages, re-enter the handle or unwind through
@@ -156,8 +184,8 @@ the caught payload panics, dispatch catches that unwind and leaks its
 payload. Side effects survive. Recovery excludes invalid pointers, foreign
 exceptions, allocation aborts, aborting builds and panics during unwinding.
 
-This API omits general conversations, tokens, transaction storage, logging,
-environment management and application bindings. No production failure policy,
+This API omits general conversations, tokens, module data storage, logging,
+environment enumeration and application bindings. No production failure policy,
 hardware test, consumer migration or cross-version compatibility follows from
 these tests. See the [evidence and limitations](docs/evidence.md).
 

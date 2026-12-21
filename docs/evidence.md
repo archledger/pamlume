@@ -562,3 +562,61 @@ Expected totals: 16 events, 16 operations, 14 conversation calls and 9
 simulated displays for `stack-message`. The 12 private services together
 require 57 events and 53 operations on 24 handles, alongside 10 direct cases
 and 31 compile cases. Native results require verification in a disposable VM.
+
+## 2026-12-20: Named transaction environment variables
+
+How can a module distinguish an empty value from a deletion and keep a
+snapshot after the entry changes?
+
+- Linux-PAM 1.7.3 [`_pam_types.h`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/include/security/_pam_types.h)
+  declares `const char *pam_getenv(pam_handle_t *, const char *)` and
+  `int pam_putenv(pam_handle_t *, const char *)`. Both take a mutable
+  handle. The installed declarations agree.
+- [`pam_getenv`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_getenv.3.xml)
+  returns a pointer into PAM-owned storage. With exclusive access to the
+  handle, Pamlume [copies the C string](https://doc.rust-lang.org/1.88.0/std/ffi/struct.CStr.html#impl-ToOwned-for-CStr)
+  before another call can invalidate it. Empty values stay present. A null
+  pointer supplies no error code: `Ok(None)` cannot establish absence.
+- [`pam_putenv`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_putenv.3.xml)
+  takes `name=value` for an assignment, `name=` for an empty value and a
+  bare name for removal. The [implementation](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_env.c)
+  splits at the first `=`, copies assignments and can discard the old
+  entry before copying its replacement. There is no rollback guarantee.
+  Removing a missing entry returns `PAM_BAD_ITEM` (29) and can log its name.
+  Pamlume preserves this status and other native failures in `EnvError::Native`.
+- [PR #611](https://github.com/linux-pam/linux-pam/pull/611) and
+  [da484d7243](https://github.com/linux-pam/linux-pam/commit/da484d7243a18c5b3a572274d08c9f8f1b7f7b1d)
+  address historical size handling. Linux-PAM 1.7.3 includes that fix.
+  Pamlume independently limits each input to `c_int::MAX` bytes including
+  NUL. It rejects empty names and names containing `=` before either helper.
+  Checked arithmetic includes the separator for assignments, and
+  [`try_reserve_exact`](https://doc.rust-lang.org/1.88.0/std/vec/struct.Vec.html#method.try_reserve_exact)
+  reserves the temporary bytes once. Local size and reservation errors are
+  `EnvError::Buffer`. The snapshot copy still has the usual allocation
+  abort limitation.
+- The [`pam_exec` manual](https://github.com/linux-pam/linux-pam/blob/v1.7.3/modules/pam_exec/pam_exec.8.xml)
+  describes passing the PAM environment to a child and warns that users
+  may control it. Treat reads as untrusted. Use trusted keys and ordinary
+  non-secret values. These methods neither enumerate variables nor use
+  the process environment.
+
+The private `stack-env` service has one required account rule. Two threads
+use separate live handles and meet inside each callback. C seeds a longer
+name with distinct bytes on each handle. Rust checks this value and the
+absence of its shorter prefix. A PAM-only lookup of the sandbox's process
+sentinel also has to return null. The application checks the longer name,
+the shorter entry and the unchanged process environment after every call.
+
+| Flags | Required observation on each handle |
+| ---: | --- |
+| 0 | All three methods reject malformed names. Rust sets the shorter entry to an empty value and C reads it. |
+| 32768 | Under silence, Rust replaces the empty value with distinct bytes containing spaces, equals signs and non-UTF-8 data. C reads the replacement. |
+| 32769 | Still silent, Rust replaces and removes the entry, checks both snapshots and requires `BAD_ITEM` on a second removal. C checks that the entry is gone. |
+
+For this service the numeric event fields are operation 2 (account), tag
+65 (A), flags, decoded detail (0, 0, 1), user class (1 or 3) and status 6
+(`PAM_PERM_DENIED`). Results carry operation 2, flags and status 6. Each
+handle requires three events, three results and one `prompts 0` row.
+The expected totals for all 13 services are 63 events and 59 operations
+on 26 handles. Native confirmation requires a disposable VM. These checks
+do not establish behavior on older Linux-PAM releases.
