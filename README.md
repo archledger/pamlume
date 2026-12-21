@@ -167,7 +167,7 @@ remain `Error::Pam`. Unknown codes yield `Error::UnknownStatus`.
 
 ## Logging a warning
 
-The provisional `ctx.warning(message)` method borrows a `&CStr` and calls
+`ctx.warning(message)` borrows a `&CStr` and calls
 `pam_syslog` once at `LOG_WARNING`, even under `PAM_SILENT`. It skips the
 application conversation and returns `()`. Linux-PAM reports no delivery
 status. The module still chooses its callback result.
@@ -327,8 +327,9 @@ exceptions, allocation aborts, aborting builds and panics during unwinding.
 This API omits general conversations, old and password-change token access,
 safe typed data lookup, environment enumeration and application
 bindings. No production failure policy, hardware test, consumer migration
-or cross-version compatibility follows from these tests. See the
-[evidence and limitations](docs/evidence.md).
+or cross-version compatibility follows from these tests. See
+[SECURITY.md](SECURITY.md), [docs/provenance.md](docs/provenance.md) and
+the [evidence and limitations](docs/evidence.md).
 
 ## Reproducing the checks
 

@@ -776,7 +776,7 @@ Compilation and transcript tests cannot establish native behavior or erasure.
 
 ## 2026-12-21: Literal warnings
 
-What can the provisional `Context::warning` request, and what can a test observe?
+What can `Context::warning` request, and what can a test observe?
 
 - Linux-PAM 1.7.3 [`pam_ext.h`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/include/security/pam_ext.h)
   and the installed header declare `void pam_syslog(const pam_handle_t *,

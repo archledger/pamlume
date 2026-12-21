@@ -32,7 +32,7 @@
   `clear_token()` for the current token during authentication. Readers borrow
   PAM-owned bytes. Silent acquisition checks only the cache. Other callbacks
   return `TokenError::WrongCallback` before native access.
-- Added provisional `Context::warning()` for literal, nonsensitive diagnostics
+- Added `Context::warning()` for literal, nonsensitive diagnostics
   at `LOG_WARNING`. It works under `PAM_SILENT` without a conversation and
   provides no delivery confirmation.
 - Clarified the unsafe module data lifetime requirements. Fixed service
@@ -40,3 +40,8 @@
   requires independent residency and limits previously registered data to
   inspection, discard and quiet cleanup after an assignment attempt. Handler
   reload is always excluded.
+- Added crate packaging metadata (`description`, `readme`, explicit `include`
+  allowlist and explicit `[lints]` table preventing workspace lint-inheritance
+  warnings), [SECURITY.md](SECURITY.md) and [docs/provenance.md](docs/provenance.md)
+  (including the Linux-PAM `v1.7.3..v1.7.4` `libpam/` and `libpam_internal/`
+  interface check and advisory mapping), keeping `publish = false`.

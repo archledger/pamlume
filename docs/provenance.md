@@ -1,0 +1,77 @@
+# Provenance, licensing and advisory record
+
+## Authorship and independence
+
+Pamlume is authored independently from official Linux-PAM specifications,
+public headers (`pam_modules.h`, `_pam_types.h`, `pam_ext.h`), manual pages
+and upstream source behavior. No source code, tests, generated artifacts or
+Git history were imported from any third-party Rust PAM binding.
+
+Because prior maintenance work involved inspecting an existing Rust PAM fork,
+this record makes **no formal clean-room claim**. This document records origin,
+dependencies and upstream references; it does not constitute legal clearance.
+
+## License and dependencies
+
+- **Crate license:** `GPL-3.0-or-later` (full text in [COPYING](../COPYING)).
+- **Rust dependencies:** None (`std` only). `Cargo.lock` contains only the
+  local `pamlume 0.1.0` package.
+- **Native runtime dependencies:** A compiled `cdylib` using `pamlume` on
+  Linux x86-64 glibc links dynamically against the target system's C runtime
+  and `libpam.so.0` (observed `DT_NEEDED`: `ld-linux-x86-64.so.2`,
+  `libc.so.6`, `libgcc_s.so.1`, `libpam.so.0`). No Linux-PAM source code is
+  vendored in Pamlume. Upstream Linux-PAM
+  [`v1.7.4/COPYING`](https://github.com/linux-pam/linux-pam/blob/v1.7.4/COPYING)
+  applies "unless otherwise explicitly stated" (individual headers and guides
+  carry separate notices) and offers a three-condition BSD-style notice or,
+  alternatively, unversioned GNU General Public License terms; it states
+  neither an SPDX identifier nor a linking exception.
+- **Test-only harness prerequisites:** The disposable VM harness uses `libmd`
+  (solely for in-guest SHA-256 verification of staged test artifacts),
+  Bubblewrap, Python 3, a C11 compiler/driver, `readelf` and `pkgconf`. None
+  of these test tools are runtime dependencies of `pamlume`. During offline
+  VM qualification, the target runtime libraries (`libpam.so.0`, glibc and
+  loader) are staged from signed distribution packages rather than installed
+  on the host.
+
+## Upstream Linux-PAM interface audit (`v1.7.3` and `v1.7.4`)
+
+The primary reference implementation is Linux-PAM `1.7.3`. Comparing upstream
+tags `v1.7.3..v1.7.4` (`2026-12-01`) across `libpam/` and `libpam_internal/`
+confirmed zero changes to the files Pamlume calls or depends on:
+`pam_modules.h`, `_pam_types.h`, `pam_ext.h`, `pam_item.c`, `pam_data.c`,
+`pam_end.c`, `pam_dispatch.c`, `pam_auth.c`, `pam_env.c`, `pam_syslog.c`,
+`pam_get_authtok.c`, `pam_vprompt.c`, `pam_start.c` and `pam_password.c`.
+
+The `libpam/` and `libpam_internal/` delta between `v1.7.3` and `v1.7.4`
+consists of:
+
+- `libpam_internal/pam_econf.c` (linked into `libpam`): fixes
+  `CVE-2026-137898` so `libeconf` lookups without a configured vendor
+  directory do not search relative to the current working directory.
+- `libpam/include/security/_pam_macros.h`: debug log path updated from
+  `/var/run/pam-debug.log` to `/run/pam-debug.log` (unused by Pamlume).
+- `libpam/pam_handlers.c`, `libpam/pam_misc.c`, `libpam/pam_private.h`:
+  internal `argv` const-correctness (`char **` to `const char **`), matching
+  Pamlume's const-safe FFI declarations.
+- `libpam/include/security/pam_modutil.h`, `libpam/libpam.map`,
+  `libpam/meson.build`, `libpam/pam_modutil_getlogin.c`,
+  `libpam/pam_modutil_ingroup.c`: modutil helpers and build detection not
+  called by Pamlume.
+
+## Published security advisory review (checked 2026-12-21 UTC)
+
+Checked `RustSec/advisory-db` (`6fe4086e32f6`, `2026-12-20T22:22:42Z`) and
+upstream `linux-pam` security advisories / release notes:
+
+| Record / alias | Component & upstream status | Preventive rule, test coverage and explicit gaps |
+|---|---|---|
+| [RUSTSEC-2025-0173](https://rustsec.org/advisories/RUSTSEC-2025-0173.html) | `pam-bindings` `< 0.1.2` (fixed `0.1.2`); absent from Pamlume | Pamlume supplies writable username output storage, checks native status before reading output and returns `Error::InvalidOutput` on success with null. Covered by `acquired_name_is_required_and_owned` and native `user_stack` denial tests. |
+| [CVE-2024-10963](https://github.com/linux-pam/linux-pam/releases/tag/v1.7.1) | Linux-PAM `pam_access` (fixed `v1.7.1`) | Keep `remote_host()`, `tty()` and `x_display()` distinct without cross-field fallback; treat missing `PAM_RHOST` as unknown origin. Covered by passive item snapshot/swap checks (`item_snapshots`, `stack-repeat`/`stack-parallel`); consumer locality policy remains outside Pamlume. |
+| [CVE-2025-6020](https://github.com/linux-pam/linux-pam/security/advisories/GHSA-f9p8-gjr4-j9gx) (`GHSA-f9p8-gjr4-j9gx`) | Linux-PAM `pam_namespace` (`<= 1.7.0`, fixed `v1.7.1`) | Separate PAM module not used by Pamlume. Native tests run unprivileged inside isolated Bubblewrap namespaces; `pam_namespace` itself is not tested. |
+| [GHSA-wf43-3v2m-pjqx](https://github.com/linux-pam/linux-pam/security/advisories/GHSA-wf43-3v2m-pjqx) (no CVE listed at review) | Linux-PAM `pam_setquota` (`<= 1.7.3`, patched `> 1.7.3` / `v1.7.4`) | Separate PAM module not used or tested by Pamlume. |
+| [GHSA-xffv-9hp2-9526](https://github.com/linux-pam/linux-pam/security/advisories/GHSA-xffv-9hp2-9526) (no CVE listed at review) | Linux-PAM `pam_wheel` (reported on Alpine `3.24.4` / Linux-PAM `1.7.3`; no patched version recorded at review) | Do not treat process environment as identity authority; `env_var()`, `set_env()` and `remove_env()` stay strictly transaction-local. Covered by `environment::tests` and native `stack-env` tests; `pam_wheel` and musl libc remain unqualified. |
+| [CVE-2026-137898](https://github.com/linux-pam/linux-pam/releases/tag/v1.7.4) | Linux-PAM `libpam_internal/pam_econf.c` linked into `libpam` (fixed `v1.7.4`) | Build-dependent (`libeconf` without vendor directory). Native tests use explicit private policy directories; verify target distribution package applicability before installed acceptance. |
+
+A Cargo dependency audit covers only Rust crates (`pamlume` has none) and does
+not certify system `libpam`, vendor modules or consumer dependencies.

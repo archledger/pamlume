@@ -4,4 +4,23 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.88"
 license = "GPL-3.0-or-later"
+description = "Linux-PAM service module interface for Rust"
+readme = "README.md"
 publish = false
+include = [
+    "/Cargo.toml",
+    "/COPYING",
+    "/CHANGELOG.md",
+    "/README.md",
+    "/SECURITY.md",
+    "/docs/**",
+    "/src/**",
+    "/tests/**",
+]
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_op_in_unsafe_fn = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
