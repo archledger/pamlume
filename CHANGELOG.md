@@ -45,3 +45,8 @@
   warnings), [SECURITY.md](SECURITY.md) and [docs/provenance.md](docs/provenance.md)
   (including the Linux-PAM `v1.7.3..v1.7.4` `libpam/` and `libpam_internal/`
   interface check and advisory mapping), keeping `publish = false`.
+- Documented cross-distro x86-64 glibc Linux-PAM `1.7.x` runtime lifetime
+  scope (Arch `1.7.3-1`, Fedora 44 `1.7.2-2.fc44`, Debian testing `1.7.0-8`,
+  Ubuntu 26.10 `1.7.0-5ubuntu4`), the `v1.7.0..v1.7.3` core check, and the
+  verified exclusion of Ubuntu 22.04 (`1.4.0-11ubuntu2.8`) and Ubuntu 24.04
+  (`1.5.3-5ubuntu5.7`).

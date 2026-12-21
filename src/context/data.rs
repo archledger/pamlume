@@ -53,11 +53,14 @@ impl Context<'_> {
     /// The sole exception requires proof of all the following in addition to
     /// the conditions above:
     ///
-    /// - Use only the qualified Arch Linux x86-64 build (Linux-PAM 1.7.3-1,
-    ///   glibc 2.44+r95+ga19add984c22-1). Verify the actual loaded module's
-    ///   identity and ELF `DF_1_NODELETE` flag. Prove continuous residency
-    ///   for the full interval above independently of PAM's handler references.
-    ///   The flag alone is insufficient.
+    /// - Use only one of the qualified x86-64 glibc Linux-PAM 1.7.x runtime
+    ///   builds: Arch (`1.7.3-1`, glibc `2.44+r95+ga19add984c22-1`), Fedora 44
+    ///   (`1.7.2-2.fc44`, glibc `2.43-9.fc44.x86_64`), Debian testing
+    ///   (`1.7.0-8`, glibc `2.43-7`) or Ubuntu 26.10 (`1.7.0-5ubuntu4`, glibc
+    ///   `2.44-1ubuntu2.1`). Verify the actual loaded module's identity and ELF
+    ///   `DF_1_NODELETE` flag. Prove continuous residency for the full interval
+    ///   above independently of PAM's handler references. The flag alone is
+    ///   insufficient.
     /// - One thread must own the handle from creation through `pam_end`.
     ///   Never transfer or re-enter it. No child may access or clean it.
     ///   Any earlier helper must finish before the first registration attempt.

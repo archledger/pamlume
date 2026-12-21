@@ -34,10 +34,16 @@ dependencies and upstream references; it does not constitute legal clearance.
   loader) are staged from signed distribution packages rather than installed
   on the host.
 
-## Upstream Linux-PAM interface audit (`v1.7.3` and `v1.7.4`)
+## Upstream Linux-PAM interface audit (`v1.7.0` through `v1.7.4`)
 
 The primary reference implementation is Linux-PAM `1.7.3`. Comparing upstream
-tags `v1.7.3..v1.7.4` (`2026-12-01`) across `libpam/` and `libpam_internal/`
+tags `v1.7.0..v1.7.3` across `libpam/pam_data.c`, `libpam/pam_end.c`,
+`libpam/pam_dispatch.c`, `libpam/pam_item.c` and `libpam/pam_handlers.c`
+confirmed zero changes to `pam_data.c`, `pam_end.c` and `pam_dispatch.c`
+(only `PAM_FALLTHROUGH` in `pam_item.c` and `pam_asprintf` refactoring in
+`pam_handlers.c`).
+
+Comparing `v1.7.3..v1.7.4` (`2026-12-01`) across `libpam/` and `libpam_internal/`
 confirmed zero changes to the files Pamlume calls or depends on:
 `pam_modules.h`, `_pam_types.h`, `pam_ext.h`, `pam_item.c`, `pam_data.c`,
 `pam_end.c`, `pam_dispatch.c`, `pam_auth.c`, `pam_env.c`, `pam_syslog.c`,
@@ -58,6 +64,25 @@ consists of:
   `libpam/meson.build`, `libpam/pam_modutil_getlogin.c`,
   `libpam/pam_modutil_ingroup.c`: modutil helpers and build detection not
   called by Pamlume.
+
+### Excluded Ubuntu LTS builds (verified 2026-12-21 UTC)
+
+Tested vendor runtime builds require Linux-PAM `>= 1.7.0`. Live Launchpad
+queries on `2026-12-21` confirmed Ubuntu 22.04 (`1.4.0-11ubuntu2.8`, Updates
+and Security pockets) and Ubuntu 24.04 (`1.5.3-5ubuntu5.7`, Updates and
+Security pockets) remain on the affected `libpam` releases observed in earlier
+C-only and Rust lifecycle checks:
+
+- Ubuntu 22.04 (`1.4.0-11ubuntu2.8`) predates both upstream
+  [`50ab1eda259f`](https://github.com/linux-pam/linux-pam/commit/50ab1eda259ff039922b2774895f09bf0a57e078)
+  (`pam_end.c` private confdir cleanup, first in `v1.5.0`) and
+  [`4e8af9027dab`](https://github.com/linux-pam/linux-pam/commit/4e8af9027dab25ebff3fa1b6e5542640611778c9)
+  (`pam_start.c` handler cleanup on init failure, first in `v1.6.0`).
+- Ubuntu 24.04 (`1.5.3-5ubuntu5.7`) includes `50ab1eda259f` (`v1.5.0`) but
+  still predates `4e8af9027dab` (`v1.6.0`).
+
+Both Ubuntu LTS builds remain excluded until vendor fixes ship and are
+re-verified.
 
 ## Published security advisory review (checked 2026-12-21 UTC)
 

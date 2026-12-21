@@ -4,8 +4,8 @@
 
 Pamlume `0.1.0` is an unpublished Linux-PAM service module library qualified
 only for isolated synthetic testing. **Do not install Pamlume or its fixtures
-in a host login, unlock, sudo or polkit stack** until separate cross-distro,
-isolated installation, hardware and rollback gates pass.
+in a host login, unlock, sudo or polkit stack** until separate full-OS
+cross-distro, isolated installation, hardware and rollback gates pass.
 
 ## Trust boundaries and caller obligations
 
@@ -38,13 +38,19 @@ authentication, authorization, locality, lockout or fallback decisions.
 ## Qualified and excluded environments
 
 - Reference test target: Arch Linux x86-64 glibc (`2.44+r95+ga19add984c22-1`)
-  and Linux-PAM `1.7.3-1` (plus `v1.7.3..v1.7.4` `libpam/` and
-  `libpam_internal/` header/source verification).
-- Warning release fixtures were also exercised against Debian testing
-  (`1.7.0-8`), Fedora 44 (`1.7.2-2.fc44`) and Ubuntu 26.10 (`1.7.0-5ubuntu4`)
-  runtime library sets in offline VMs.
-- **Excluded / unqualified:** Ubuntu 22.04 and 24.04 cleanup failures remain
-  unresolved; musl libc, non-x86-64 architectures and full installed
+  and Linux-PAM `1.7.3-1` (plus `v1.7.0..v1.7.3` core lifetime/handler source
+  verification and `v1.7.3..v1.7.4` `libpam/` and `libpam_internal/`
+  header/source verification).
+- Cross-distro runtime library qualification (warning and two-module PAM
+  lifetime/residency suites in offline VMs, matched runtime libraries only):
+  Fedora 44 (`pam 1.7.2-2.fc44`, `glibc 2.43-9.fc44.x86_64`), Debian testing
+  (`libpam0g 1.7.0-8`, `libc6 2.43-7`) and Ubuntu 26.10
+  (`libpam0g 1.7.0-5ubuntu4`, `libc6 2.44-1ubuntu2.1`).
+- **Excluded / unqualified:** Linux-PAM versions below `1.7.0` among tested
+  builds are unqualified—specifically Ubuntu 22.04 (`1.4.0-11ubuntu2.8`,
+  missing upstream `50ab1eda`/`v1.5.0` and `4e8af902`/`v1.6.0` cleanup fixes)
+  and Ubuntu 24.04 (`1.5.3-5ubuntu5.7`, includes `50ab1eda` but missing
+  `4e8af902`). Musl libc, non-x86-64 architectures and full installed
   distributions are not qualified.
 
 ## Reporting a vulnerability

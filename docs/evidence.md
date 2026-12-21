@@ -830,9 +830,12 @@ service name still matches?
   object's `DF_1_NODELETE` flag and its identity separately. Neither proves
   pointer provenance, dependency residency or control of the handler list.
 
-The [final-dispatch exception](../README.md#final-dispatch-only) is limited
-to the [reference Arch Linux x86-64 build](#native-test-prerequisites).
-It requires proof of every reader and writer from handle creation through
+The [final-dispatch exception](../README.md#final-dispatch-only) initially
+targeted only the [reference Arch Linux x86-64 build](#native-test-prerequisites);
+for the subsequent extension to all four qualified x86-64 glibc Linux-PAM
+`1.7.x` runtime library sets with Rust probes, see
+[Cross-distro module residency](#2026-12-21-cross-distro-module-residency)
+below. It requires proof of every reader and writer from handle creation through
 `pam_end`, excluding foreign readers and writers even via interposers.
 Audit every transport intermediary for preservation of the exact pointer,
 status, ownership and exactly-once cleanup semantics. It must never inspect,
@@ -872,3 +875,45 @@ cleanup, including silent cleanup. An ID is diagnostic only and must trigger
 no grant or other effect. Keep the ordinary unload control on a fixed service.
 These are expectations for isolated guests, with no Rust result or broader
 loader, platform or production guarantee implied.
+
+## 2026-12-21: Cross-distro module residency
+
+The two-module PAM lifetime and residency harness (unmodified
+`export_module!(Probe: Account, Session)`, inert non-NODELETE C `/guard.so`
+with zero `pam_set_data`/`pam_get_data` symbols, ordinary non-NODELETE Rust
+unload control, 9-mode pinned two-module stack and dedicated post-`pam_end`
+missing-Drop control) extends the [final-dispatch exception](../README.md#final-dispatch-only)
+expectations across four x86-64 glibc Linux-PAM `1.7.x` runtime library sets
+in offline Arch-launched KVM guests (`6.18.68-2-lts`):
+
+- Arch (`pam 1.7.3-1`, `glibc 2.44+r95+ga19add984c22-1`)
+- Fedora 44 (`pam 1.7.2-2.fc44`, `glibc 2.43-9.fc44.x86_64`)
+- Debian testing (`libpam0g 1.7.0-8`, `libc6 2.43-7`)
+- Ubuntu 26.10 (`libpam0g 1.7.0-5ubuntu4`, `libc6 2.44-1ubuntu2.1`)
+
+Each guest verifies in-sandbox via `SHA256File` and `dladdr` that
+`pam_start_confdir`, `pam_get_data`, `pam_set_data` and `pam_end` resolve from
+the exact staged vendor `libpam.so.0` (with Arch `libpam.so.0` omitted from
+non-Arch guest images, and Arch `libmd 1.3.0-1` staged solely for Fedora's
+test-driver digest check). All binaries are compiled on Arch x86-64 and
+checked via `readelf -WV` against target glibc symbol ceilings (`<= 2.43` for
+Fedora 44 and Debian testing; `<= 2.44` for Arch and Ubuntu 26.10).
+
+In each run, the non-NODELETE ordinary Rust build runs 6 fixed-service handles
+across 4 batches (`count` 1 and 2 × `FIXED` and `ABANDON`), verifying 4
+complete unloads to `resident=0` on final batch close while the 2 overlapping
+handles stay resident until handle 0 closes (48 ordinary handle cleanups
+across 32 complete unloads to `resident=0` and 16 overlapping closes across
+8 runs). The `DF_1_NODELETE` pinned build runs 27 handles across 9 modes
+(`FIXED`, `ABANDON`, `SAME`, `CHANGED`, `REFUSED`, `PENDING`, `ERROR`,
+`GUARD_FAIL`, `REG_FAIL`), requiring 24 teardown drops during `pam_end` and 3
+controlled local drops before `set_data` (`REG_FAIL`, passing `PAM_SYSTEM_ERR`
+to `pam_end` with zero guard or session invocations).
+
+These measurements qualify matched runtime library sets inside offline VMs,
+not full vendor operating systems or native distro builds. `REG_FAIL` models
+non-registration locally rather than injecting a native `pam_set_data` OOM
+error. Ubuntu 22.04 (`1.4.0-11ubuntu2.8`, missing upstream `50ab1eda`/`v1.5.0`
+and `4e8af902`/`v1.6.0`) and Ubuntu 24.04 (`1.5.3-5ubuntu5.7`, includes
+`50ab1eda` but missing `4e8af902`) remain excluded (see
+[docs/provenance.md](provenance.md#excluded-ubuntu-lts-builds-verified-2026-12-21-utc)).

@@ -259,10 +259,13 @@ The sole exception to fixed service requires all the safeguards above and
 the following proof from the application and every handler. Pamlume provides
 no service setter, global registry or automatic pinning.
 
-1. Use only the exact Arch Linux x86-64 build with Linux-PAM 1.7.3-1 and
-   glibc 2.44+r95+ga19add984c22-1. Verify the loaded module's identity and
-   ELF `DF_1_NODELETE` flag. Prove residency for the entire interval above
-   independently of PAM's handler references, including every dependency.
+1. Use only one of the exact qualified x86-64 glibc Linux-PAM 1.7.x runtime
+   builds: Arch (`1.7.3-1`, glibc `2.44+r95+ga19add984c22-1`), Fedora 44
+   (`1.7.2-2.fc44`, glibc `2.43-9.fc44.x86_64`), Debian testing (`1.7.0-8`,
+   glibc `2.43-7`) or Ubuntu 26.10 (`1.7.0-5ubuntu4`, glibc `2.44-1ubuntu2.1`).
+   Verify the loaded module's identity and ELF `DF_1_NODELETE` flag. Prove
+   residency for the entire interval above independently of PAM's handler
+   references, including every dependency.
 2. Keep the handle on one thread from creation through `pam_end`, without
    transfer or re-entry. No child may ever access or clean the handle.
    Any helper, including one launched after a lookup miss, must finish
@@ -286,7 +289,8 @@ no service setter, global registry or automatic pinning.
    close, refresh, retry, resumption or service restoration is allowed.
 
 Neither label equality nor the ELF flag establishes these conditions. See
-the [loader and cleanup evidence](docs/evidence.md#2026-12-21-module-residency-and-final-dispatch).
+the [initial loader and cleanup evidence](docs/evidence.md#2026-12-21-module-residency-and-final-dispatch)
+and the [cross-distro module residency evidence](docs/evidence.md#2026-12-21-cross-distro-module-residency).
 
 ## Native safety and failure limits
 
