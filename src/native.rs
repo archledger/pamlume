@@ -19,8 +19,9 @@ unsafe extern "C" {
     pub(crate) fn pam_getenv(pamh: *mut c_void, name: *const c_char) -> *const c_char;
 
     /// # Safety
-    /// `pamh` must be live and exclusive. Keep `name_value` readable and
-    /// unchanged through the call, independent of storage PAM may replace.
+    /// `pamh` must be live and exclusive. `name_value` must point to a readable,
+    /// NUL-terminated C string throughout the call. Keep the string unchanged
+    /// and independent of storage PAM may replace.
     pub(crate) fn pam_putenv(pamh: *mut c_void, name_value: *const c_char) -> c_int;
 
     /// # Safety
