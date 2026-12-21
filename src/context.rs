@@ -201,6 +201,29 @@ impl Context<'_> {
         message_outcome(code)
     }
 
+    /// Submits one literal `LOG_WARNING` diagnostic through Linux-PAM.
+    ///
+    /// This calls `pam_syslog` once, even under `PAM_SILENT`, without invoking
+    /// the conversation. It reports no delivery status and leaves the callback
+    /// result to the module.
+    ///
+    /// Percent signs are literal. Supply only trusted, nonsensitive text.
+    /// Exclude identities, secrets, untrusted input and line breaks. Pamlume
+    /// does not sanitize the message or control where it goes.
+    pub fn warning(&mut self, message: &CStr) {
+        const LOG_WARNING: c_int = 4;
+        // SAFETY: The handle is live and exclusive. The fixed %s consumes one
+        // const char pointer, and both C strings live through the call.
+        unsafe {
+            native::pam_syslog(
+                self.handle.as_ptr(),
+                LOG_WARNING,
+                c"%s".as_ptr(),
+                message.as_ptr(),
+            );
+        }
+    }
+
     /// Copies `PAM_RHOST` without resolving the name or deciding locality.
     ///
     /// A missing host leaves the request's origin unknown.

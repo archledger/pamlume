@@ -773,3 +773,37 @@ Expected totals for 16 services: 75 events and 71 application calls on
 conversations. These are disposable-guest expectations. Rust-only checks
 cover status conversion, unspecified failure slots and a reader unwind.
 Compilation and transcript tests cannot establish native behavior or erasure.
+
+## 2026-12-21: Literal warnings
+
+What can the provisional `Context::warning` request, and what can a test observe?
+
+- Linux-PAM 1.7.3 [`pam_ext.h`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/include/security/pam_ext.h)
+  and the installed header declare `void pam_syslog(const pam_handle_t *,
+  int, const char *, ...)`. The [manual](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_syslog.3.xml)
+  describes printf formatting. Pamlume passes a fixed `%s` and one
+  [borrowed C string](https://doc.rust-lang.org/1.88.0/std/ffi/struct.CStr.html#method.as_ptr).
+  It calls the helper once even under `PAM_SILENT`, without a conversation,
+  retry or delivery result. Callers must exclude identities, secrets,
+  untrusted text and line breaks. Literal formatting provides no confidentiality.
+- The [implementation](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_syslog.c)
+  adds module, service and phase information and uses `LOG_AUTHPRIV`.
+  The [handler loader](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_handlers.c)
+  strips `.so` from the fixture name. On the reference Arch glibc image,
+  `sys/syslog.h` defines `LOG_WARNING` as 4 and `LOG_AUTHPRIV` as 80.
+  Pamlume supplies 4. The expected syslog priority field is `<84>`.
+
+In a disposable VM, `stack-message` first requires the existing namespace
+checks, a private tmpfs at `/dev` and an absent `/dev/log`. Only handle 1
+binds a Unix datagram receiver there. Each selector 200 call (one silent,
+two ordinary) must yield exactly one packet with that priority and the full
+suffix `fixture(stack-message:auth): probe %s %% %m ` followed by byte `0xff`.
+After every operation the queue must be empty. The driver uses `MSG_DONTWAIT`
+and `MSG_TRUNC` to reject missing, extra or oversized packets without printing
+their contents.
+
+The driver closes and unlinks the receiver before the later handles exercise
+pending and failed conversations. Selector 200 repeats without a receiver.
+The same status checks and transcript still require 16 operations, 14
+conversation calls and 9 simulated displays. These are guest expectations.
+They establish no delivery, routing or retention guarantee for a system logger.

@@ -32,3 +32,6 @@
   `clear_token()` for the current token during authentication. Readers borrow
   PAM-owned bytes. Silent acquisition checks only the cache. Other callbacks
   return `TokenError::WrongCallback` before native access.
+- Added provisional `Context::warning()` for literal, nonsensitive diagnostics
+  at `LOG_WARNING`. It works under `PAM_SILENT` without a conversation and
+  provides no delivery confirmation.

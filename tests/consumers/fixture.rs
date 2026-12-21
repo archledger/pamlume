@@ -55,7 +55,10 @@ fn acquire(ctx: &mut Context<'_>, selector: i32) -> Status {
 
 fn display(ctx: &mut Context<'_>, selector: i32) -> Status {
     let result = match selector {
-        200 => ctx.info(c"100% %s %%"),
+        200 => {
+            ctx.warning(c"probe %s %% %m \xff");
+            ctx.info(c"100% %s %%")
+        }
         201 => ctx.error(c"\xffprobe"),
         202 => ctx.info(c""),
         203 => {

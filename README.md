@@ -165,6 +165,19 @@ deduplicate. All other recognized results, including cancellation reported
 as `PAM_CONV_ERR`, `PAM_BUF_ERR`, `PAM_ABORT` and raw `PAM_INCOMPLETE`,
 remain `Error::Pam`. Unknown codes yield `Error::UnknownStatus`.
 
+## Logging a warning
+
+The provisional `ctx.warning(message)` method borrows a `&CStr` and calls
+`pam_syslog` once at `LOG_WARNING`, even under `PAM_SILENT`. It skips the
+application conversation and returns `()`. Linux-PAM reports no delivery
+status. The module still chooses its callback result.
+
+Use a short, trusted diagnostic such as `ctx.warning(c"Helper unavailable")`.
+The fixed `%s` format keeps percent signs literal. It cannot protect sensitive
+data or prevent a receiver from treating line breaks as separate entries.
+Keep identities, secrets, untrusted text and line breaks out of warnings.
+Pamlume cannot control log routing or retention.
+
 ## Named PAM environment variables
 
 These `Context` methods operate on the current PAM transaction only. They
@@ -269,7 +282,7 @@ payload. Side effects survive. Recovery excludes invalid pointers, foreign
 exceptions, allocation aborts, aborting builds and panics during unwinding.
 
 This API omits general conversations, old and password-change token access,
-safe typed data lookup, logging, environment enumeration and application
+safe typed data lookup, environment enumeration and application
 bindings. No production failure policy, hardware test, consumer migration
 or cross-version compatibility follows from these tests. See the
 [evidence and limitations](docs/evidence.md).

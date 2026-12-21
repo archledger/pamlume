@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <sys/socket.h>
+#include <sys/un.h>
+
 struct display_message {
     int selector, style;
     const char *text, *reply;
@@ -51,6 +54,24 @@ static int message_conversation(int n, const struct pam_message **msg, struct pa
     return PAM_SUCCESS;
 }
 
+static void check_warning(int receiver, bool expected)
+{
+    char packet[1024];
+    const int flags = MSG_DONTWAIT | MSG_TRUNC;
+    if (expected) {
+        const char priority[] = "<84>"; // LOG_AUTHPRIV | LOG_WARNING
+        const char suffix[] = " fixture(stack-message:auth): probe %s %% %m \xff";
+        const size_t suffix_len = sizeof(suffix) - 1;
+        ssize_t n = recv(receiver, packet, sizeof(packet), flags);
+        assert(n >= 0 && (size_t)n <= sizeof(packet));
+        assert((size_t)n >= sizeof(priority) - 1 + suffix_len);
+        assert(!memcmp(packet, priority, sizeof(priority) - 1));
+        assert(!memcmp(packet + n - suffix_len, suffix, suffix_len));
+    }
+    assert(recv(receiver, packet, sizeof(packet), flags) == -1 &&
+           (errno == EAGAIN || errno == EWOULDBLOCK));
+}
+
 static void message_stack(void)
 {
     char long_text[PAM_MAX_MSG_SIZE + 2];
@@ -87,6 +108,13 @@ static void message_stack(void)
         assert(pam_start_confdir("stack-message", "probe-user-42", &conversation, "/policy",
                                  &handle) == PAM_SUCCESS);
         assert(handle && !calls && !prompts);
+        const struct sockaddr_un address = {.sun_family = AF_UNIX, .sun_path = "/dev/log"};
+        int receiver = -1;
+        if (handle_id == 1) {
+            receiver = socket(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+            assert(receiver >= 0);
+            assert(bind(receiver, (const struct sockaddr *)&address, sizeof(address)) == 0);
+        }
         int result;
         do {
             const struct message_call *call = &plan[i++];
@@ -96,7 +124,14 @@ static void message_stack(void)
             result = step(handle, AUTH, call->bits, call->expected);
             assert(calls == before + 1 && event.bits == call->bits && !app.next);
             assert(result == call->expected);
+            if (receiver >= 0)
+                check_warning(receiver, call->message == &info);
         } while (i < LENGTH(plan) && plan[i].id == handle_id);
+        // Later conversation failures can generate libpam's own diagnostics.
+        if (receiver >= 0) {
+            assert(close(receiver) == 0);
+            assert(unlink(address.sun_path) == 0);
+        }
         assert(pam_end(handle, result) == PAM_SUCCESS);
         assert(calls && calls == returns);
         printf("%d visible %d\n%d prompts %d\n", handle_id, app.visible, handle_id, prompts);
