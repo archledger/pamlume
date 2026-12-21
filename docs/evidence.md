@@ -917,3 +917,29 @@ error. Ubuntu 22.04 (`1.4.0-11ubuntu2.8`, missing upstream `50ab1eda`/`v1.5.0`
 and `4e8af902`/`v1.6.0`) and Ubuntu 24.04 (`1.5.3-5ubuntu5.7`, includes
 `50ab1eda` but missing `4e8af902`) remain excluded (see
 [docs/provenance.md](provenance.md#excluded-ubuntu-lts-builds-verified-2026-12-21-utc)).
+
+
+### 2026-12-21: Full-OS install and rollback (Arch Linux and Fedora 44)
+
+Exact-parity baseline (`pam_sm_rust`, `DF_1_NODELETE=false`) and candidate
+(`pamlume 0.1.0`, `DF_1_NODELETE=true`) consumer packages were qualified across
+four offline UEFI KVM guests (`-accel kvm -nic none -snapshot`) on Arch Linux
+(`pam 1.7.3-1`, 92 signature-verified runtime packages) and Fedora 44
+(`pam 1.7.2-1.fc44`, 172 signature-verified GA packages, enforcing SELinux
+with `irlume_runtime_t` and zero AVC denials). Each distro verified four-stage
+install, upgrade, rollback, re-upgrade and clean uninstall lifecycles, live
+service restarts, real `sudo` invocation, all eight `pam_setcred` flag
+combinations, explicit `yes` consent, in-stack `pam_irlume.so` load and
+residency, and daemon-stopped password fallback without socket reactivation.
+
+### 2026-12-21: Controlled physical hardware acceptance (Fedora 44 and Arch Linux)
+
+Owner-approved physical hardware acceptance compared exact-parity baseline and
+candidate packages head-to-head on Fedora 44 KDE (`pam 1.7.2-2.fc44`,
+enforcing SELinux, RGB-only camera, fingerprint reader, hardware TPM 2.0 with
+armed keyring unlock) and CachyOS/Arch (`pam 1.7.3-1.1`, paired RGB+IR camera,
+hardware TPM 2.0, isolated PAM test service without modifying system PAM
+stacks). Automated matrices and owner-attended desktop lock/login trials
+confirmed matching fallback timing, live face grants, live TPM keyring reseal,
+zero SELinux AVC denials, zero coredumps, verified dual recovery access, and
+clean rollback back to the signed baseline release on both hosts.

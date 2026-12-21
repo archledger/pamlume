@@ -2,10 +2,14 @@
 
 ## Status and deployment boundary
 
-Pamlume `0.1.0` is an unpublished Linux-PAM service module library qualified
-only for isolated synthetic testing. **Do not install Pamlume or its fixtures
-in a host login, unlock, sudo or polkit stack** until separate full-OS
-cross-distro, isolated installation, hardware and rollback gates pass.
+Pamlume `0.1.0` is a Linux-PAM service module library distributed via GitHub
+(<https://github.com/archledger/pamlume>) for exact-commit consumption. It has
+passed isolated unit/contract tests, cross-distro x86-64 glibc Linux-PAM
+`1.7.x` lifetime checks, full-OS offline KVM installation and rollback trials
+(Arch Linux and Fedora 44 with enforcing SELinux), and controlled physical
+hardware acceptance with `irlume`. Keep the trust boundaries, excluded
+Linux-PAM `< 1.7.0` limits, and exact-commit pin obligations below intact in
+every consumer integration.
 
 ## Trust boundaries and caller obligations
 
@@ -28,7 +32,7 @@ authentication, authorization, locality, lockout or fallback decisions.
   registry and no safe typed lookup by key name. Keep `PAM_SERVICE` fixed from
   handle creation through `pam_end` and never reload handlers. The sole
   final-dispatch exception requires external proof of every requirement in
-  [README.md](README.md#final-dispatch-only).
+  [README.md](README.md#final-dispatch-only), including ELF `DF_1_NODELETE`.
 - **Panic containment:** Dispatch catches ordinary Rust unwinds and maps them
   to `Status::SYSTEM_ERR` (`PAM_SYSTEM_ERR`). Module data cleanup catches
   ordinary unwinds without returning a status. Invalid pointers, foreign
@@ -42,19 +46,23 @@ authentication, authorization, locality, lockout or fallback decisions.
   verification and `v1.7.3..v1.7.4` `libpam/` and `libpam_internal/`
   header/source verification).
 - Cross-distro runtime library qualification (warning and two-module PAM
-  lifetime/residency suites in offline VMs, matched runtime libraries only):
-  Fedora 44 (`pam 1.7.2-2.fc44`, `glibc 2.43-9.fc44.x86_64`), Debian testing
-  (`libpam0g 1.7.0-8`, `libc6 2.43-7`) and Ubuntu 26.10
-  (`libpam0g 1.7.0-5ubuntu4`, `libc6 2.44-1ubuntu2.1`).
+  lifetime/residency suites in offline VMs): Fedora 44 (`pam 1.7.2-2.fc44`,
+  `glibc 2.43-9.fc44.x86_64`), Debian testing (`libpam0g 1.7.0-8`,
+  `libc6 2.43-7`) and Ubuntu 26.10 (`libpam0g 1.7.0-5ubuntu4`,
+  `libc6 2.44-1ubuntu2.1`).
+- Full-OS offline KVM install/upgrade/rollback/uninstall and controlled
+  physical hardware acceptance (with `irlume` baseline parity): Arch Linux
+  (`pam 1.7.3-1` / `1.7.3-1.1`) and Fedora 44 (`pam 1.7.2-1.fc44` /
+  `1.7.2-2.fc44`, enforcing SELinux).
 - **Excluded / unqualified:** Linux-PAM versions below `1.7.0` among tested
-  builds are unqualified—specifically Ubuntu 22.04 (`1.4.0-11ubuntu2.8`,
+  builds are unqualified, specifically Ubuntu 22.04 (`1.4.0-11ubuntu2.8`,
   missing upstream `50ab1eda`/`v1.5.0` and `4e8af902`/`v1.6.0` cleanup fixes)
   and Ubuntu 24.04 (`1.5.3-5ubuntu5.7`, includes `50ab1eda` but missing
-  `4e8af902`). Musl libc, non-x86-64 architectures and full installed
-  distributions are not qualified.
+  `4e8af902`). Musl libc and non-x86-64 architectures are not qualified.
 
 ## Reporting a vulnerability
 
-Report suspected vulnerabilities privately through the repository's security
-advisory channel once published. Do not include real user credentials,
-biometric templates, private keys or live host PAM logs in any report.
+Report suspected vulnerabilities privately through GitHub Private Vulnerability
+Reporting on <https://github.com/archledger/pamlume/security/advisories/new>.
+Do not include real user credentials, biometric templates, private keys or
+live host PAM logs in any report.

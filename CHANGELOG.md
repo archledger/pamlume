@@ -1,7 +1,14 @@
 # Changelog
 
-## Unreleased
+## [Unreleased]
 
+## [0.1.0] - 2026-12-21
+
+- Prepared `0.1.0` for GitHub-only exact-commit distribution
+  (`https://github.com/archledger/pamlume`, `publish = false`), adding
+  repository metadata, `deny.toml`, SHA-pinned GitHub Actions CI, CodeQL and
+  workflow-audit checks, and recording full-OS KVM (Arch Linux and Fedora 44)
+  and controlled hardware acceptance records in [docs/evidence.md](docs/evidence.md).
 - Added checked conversions for Linux-PAM status codes and callback flags.
   Missing or conflicting credential operations and password phases return
   distinct errors. Unknown flag bits remain available to callers.

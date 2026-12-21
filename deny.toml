@@ -1,0 +1,19 @@
+# cargo-deny policy for pamlume (zero third-party Rust dependencies).
+
+[licenses]
+allow = [
+    "GPL-3.0-or-later",
+]
+
+[advisories]
+version = 2
+unmaintained = "all"
+ignore = []
+
+[bans]
+multiple-versions = "deny"
+
+[sources]
+unknown-git = "deny"
+unknown-registry = "deny"
+allow-git = []

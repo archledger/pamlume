@@ -1,0 +1,126 @@
+# Required-check CI for archledger/pamlume.
+#
+# All actions are pinned by full commit SHA with persist-credentials: false
+# and read-only permissions. Native Linux-PAM 1.7.x Bubblewrap stack checks
+# (tests/run.py stack) run in offline Arch/Fedora/Debian/Ubuntu-26.10 VMs
+# because GitHub's ubuntu-24.04 runner ships Linux-PAM 1.5.3 (explicitly
+# excluded in SECURITY.md and docs/provenance.md) and restricts unprivileged
+# user namespaces under AppArmor.
+
+name: ci
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: fmt · clippy · doc · test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        rust: ["1.88.0", stable]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust ${{ matrix.rust }}
+        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # master
+        with:
+          toolchain: ${{ matrix.rust }}
+          components: rustfmt, clippy
+
+      - name: Print toolchain version
+        run: rustc -vV
+
+      - name: Format (crate and edition 2021/2024 consumers)
+        run: |
+          cargo fmt --all -- --check
+          rustfmt --edition 2021 --check tests/consumers/*.rs
+          rustfmt --edition 2024 --check tests/consumers/*.rs
+
+      - name: Clippy (strict, all targets)
+        run: cargo clippy --all-targets --locked --offline -- -D warnings -D missing_docs
+
+      - name: Docs (strict)
+        env:
+          RUSTDOCFLAGS: -D warnings -D missing_docs
+        run: cargo doc --no-deps --locked --offline
+
+      - name: Unit, contract and doc tests (debug and release)
+        run: |
+          cargo test --locked --offline
+          cargo test --release --locked --offline
+
+      - name: Runner unit tests
+        run: python3 -B -m unittest discover -s tests -p 'test_runner.py'
+
+      - name: Packaging archive check (offline)
+        run: cargo package --locked --offline --no-verify
+
+  deny:
+    name: cargo-deny (advisories · licenses · sources)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check advisories bans licenses sources
+
+  dco:
+    name: DCO (exactly one trailer)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Every commit carries exactly one Signed-off-by trailer
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PR_BASE" ] && [ -n "$PR_HEAD" ]; then
+            base="$PR_BASE"
+            head="$PR_HEAD"
+          else
+            base="$PUSH_BEFORE"
+            head="$PUSH_SHA"
+          fi
+          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ]; then
+            range=$(git rev-list --no-merges "$head")
+          else
+            range=$(git rev-list --no-merges "$base..$head" 2>/dev/null || true)
+            if [ -z "$range" ]; then
+              range=$(git rev-list --no-merges -n 1 "$head")
+            fi
+          fi
+          status=0
+          for c in $range; do
+            n=$(git log -1 --format='%(trailers:only=true)' "$c" | grep -c '^Signed-off-by: .\+ <.\+@.\+>$' || true)
+            if [ "$n" -ne 1 ]; then
+              printf 'DCO: %s has %s Signed-off-by trailers (need exactly 1)\n' \
+                "$(git log -1 --format='%h %s' "$c")" "$n" >&2
+              status=1
+            fi
+          done
+          exit $status

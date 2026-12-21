@@ -5,6 +5,7 @@ edition = "2021"
 rust-version = "1.88"
 license = "GPL-3.0-or-later"
 description = "Linux-PAM service module interface for Rust"
+repository = "https://github.com/archledger/pamlume"
 readme = "README.md"
 publish = false
 include = [

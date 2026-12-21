@@ -1,8 +1,11 @@
 # Pamlume
 
 Pamlume lets a Rust `cdylib` implement selected Linux-PAM service groups.
-This unpublished 0.1.0 development version is for isolated tests only.
-**Do not install it or its fixtures in a login stack.**
+Pamlume `0.1.0` is distributed via GitHub as an exact-commit dependency (no
+crates.io publication). See [SECURITY.md](SECURITY.md) and
+[docs/evidence.md](docs/evidence.md) for the qualified Linux-PAM `1.7.x`
+platforms, installation and hardware acceptance evidence, and excluded
+Linux-PAM `< 1.7.0` builds.
 
 ## Writing a module
 
@@ -330,10 +333,11 @@ exceptions, allocation aborts, aborting builds and panics during unwinding.
 
 This API omits general conversations, old and password-change token access,
 safe typed data lookup, environment enumeration and application
-bindings. No production failure policy, hardware test, consumer migration
-or cross-version compatibility follows from these tests. See
-[SECURITY.md](SECURITY.md), [docs/provenance.md](docs/provenance.md) and
-the [evidence and limitations](docs/evidence.md).
+bindings. Pamlume delegates authentication, fallback and lockout policy to
+its consumer; see [SECURITY.md](SECURITY.md),
+[docs/provenance.md](docs/provenance.md) and the
+[evidence and limitations](docs/evidence.md) for qualified platforms and
+remaining boundaries.
 
 ## Reproducing the checks
 
