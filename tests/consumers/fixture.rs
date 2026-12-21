@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use super::{Arguments, Context, EnvError, Error, MessageOutcome, Status, UserAcquisition};
+use super::{
+    Arguments, AuthToken, Context, EnvError, Error, MessageOutcome, Status, TokenAcquisition,
+    TokenError, UserAcquisition,
+};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -70,6 +73,96 @@ fn display(ctx: &mut Context<'_>, selector: i32) -> Status {
         Err(Error::Pam(status @ (Status::CONV_ERR | Status::BUF_ERR | Status::ABORT))) => status,
         Err(Error::Pam(Status::INCOMPLETE)) => Status::AUTH_ERR,
         _ => Status::SERVICE_ERR,
+    }
+}
+
+fn rejects_tokens(ctx: &mut Context<'_>) -> bool {
+    let mut called = false;
+    let cached = ctx.with_cached_token(|_| called = true);
+    let acquired = ctx.acquire_token(None, |_| called = true);
+    let set = ctx.set_token(c"");
+    let clear = ctx.clear_token();
+    !called
+        && cached == Err(TokenError::WrongCallback)
+        && matches!(acquired, Err(TokenError::WrongCallback))
+        && set == Err(TokenError::WrongCallback)
+        && clear == Err(TokenError::WrongCallback)
+}
+
+fn tokens(ctx: &mut Context<'_>, first: bool, bits: i32) -> Result<bool, TokenError> {
+    use TokenAcquisition::{Available, Silent};
+
+    let mut unexpected = false;
+    if ctx.with_cached_token(|_| unexpected = true)?.is_some() || unexpected {
+        return Ok(false);
+    }
+    let generated = [u8::MAX, 1, 0];
+    let Ok(marker) = std::ffi::CStr::from_bytes_with_nul(&generated) else {
+        return Ok(false);
+    };
+    let mut reads = 0;
+    let mut assigned = |token: AuthToken<'_>| {
+        reads += 1;
+        token.expose_bytes() == marker.to_bytes()
+    };
+    if first {
+        let missing = ctx.acquire_token(None, |_| unexpected = true);
+        if bits != 0
+            || missing.err() != Some(TokenError::Access(Error::Pam(Status::AUTH_ERR)))
+            || ctx.with_cached_token(|_| unexpected = true)?.is_some()
+            || unexpected
+        {
+            return Ok(false);
+        }
+        ctx.set_token(marker)?;
+        return Ok(matches!(ctx.acquire_token(None, assigned)?, Available(true)) && reads == 1);
+    }
+
+    let literal = Some(c"Probe %s %%: ");
+    match bits {
+        0x8000 => {
+            if !matches!(ctx.acquire_token(literal, |_| unexpected = true)?, Silent) || unexpected {
+                return Ok(false);
+            }
+            ctx.set_token(c"")?;
+            let empty = |token: AuthToken<'_>| token.expose_bytes().is_empty();
+            if ctx.with_cached_token(empty)? != Some(true)
+                || !matches!(ctx.acquire_token(None, empty)?, Available(true))
+            {
+                return Ok(false);
+            }
+            ctx.set_token(marker)?;
+            if ctx.with_cached_token(&mut assigned)? != Some(true)
+                || !matches!(ctx.acquire_token(literal, assigned)?, Available(true))
+                || reads != 2
+            {
+                return Ok(false);
+            }
+            ctx.clear_token()?;
+            Ok(ctx.with_cached_token(|_| unexpected = true)?.is_none() && !unexpected)
+        }
+        0 | 0x100001 => {
+            let (prompt, attempt) = if bits == 0 { (literal, 2) } else { (None, 5) };
+            let mut received = |token: AuthToken<'_>| {
+                reads += 1;
+                token.expose_bytes() == [u8::MAX, attempt]
+            };
+            Ok(
+                matches!(ctx.acquire_token(prompt, &mut received)?, Available(true))
+                    && ctx.with_cached_token(&mut received)? == Some(true)
+                    && matches!(ctx.acquire_token(None, received)?, Available(true))
+                    && reads == 3,
+            )
+        }
+        1 | 0x100000 => {
+            let failed = ctx.acquire_token(literal, |_| unexpected = true);
+            Ok(
+                failed.err() == Some(TokenError::Access(Error::Pam(Status::AUTHTOK_ERR)))
+                    && ctx.with_cached_token(|_| unexpected = true)?.is_none()
+                    && !unexpected,
+            )
+        }
+        _ => Ok(false),
     }
 }
 
@@ -182,10 +275,13 @@ pub(super) fn event(
 ) -> Status {
     let service = ctx.service();
     let acquiring = service.as_deref() == Ok(c"stack-user");
+    let first = service.as_deref() == Ok(c"stack-first");
     let direct = [c"probe-first", c"", c"\xffprobe", c"probe-first"];
     let args = match (args.as_slice(), service.as_deref()) {
         ([], Ok(s)) if s == c"pamlume-test" => 0,
         (a, Ok(s)) if s == c"pamlume-test" && a == direct => 1,
+        (a, Ok(s)) if first && a == [c"A", s, c"use_first_pass"] => i32::from(b'A'),
+        (_, _) if first => -1,
         ([tag, name], Ok(s)) if *name == s && *tag == c"A" => i32::from(b'A'),
         ([tag, name], Ok(s)) if *name == s && *tag == c"B" => i32::from(b'B'),
         _ => -1,
@@ -233,6 +329,19 @@ pub(super) fn event(
             0 => display(ctx, action),
             _ => Status::SERVICE_ERR,
         }
+    } else if first || service.as_deref() == Ok(c"stack-token") {
+        if op == 0
+            && args == i32::from(b'A')
+            && items == 1
+            && action == 400
+            && tokens(ctx, first, bits) == Ok(true)
+        {
+            Status::PERM_DENIED
+        } else {
+            Status::SERVICE_ERR
+        }
+    } else if service.as_deref() == Ok(c"stack-full") && op != 0 && !rejects_tokens(ctx) {
+        Status::SERVICE_ERR
     } else if service.as_deref() == Ok(c"stack-env") {
         if op == 2 && environment(ctx, items, bits) == Ok(true) {
             Status::PERM_DENIED

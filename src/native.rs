@@ -34,6 +34,22 @@ unsafe extern "C" {
     ) -> c_int;
 
     /// # Safety
+    /// Use a live, exclusive authentication module handle and `PAM_AUTHTOK`.
+    /// A non-null input must be a stable C string independent of the old item.
+    pub(crate) fn pam_set_item(pamh: *mut c_void, item_type: c_int, item: *const c_void) -> c_int;
+
+    /// # Safety
+    /// Use a live, exclusive authentication module handle, valid conversation,
+    /// `PAM_AUTHTOK` and a writable pointer slot. A non-null prompt must be
+    /// a stable C string. PAM owns the result; read it only on success.
+    pub(crate) fn pam_get_authtok(
+        pamh: *mut c_void,
+        item: c_int,
+        authtok: *mut *const c_char,
+        prompt: *const c_char,
+    ) -> c_int;
+
+    /// # Safety
     /// `pamh` must be live and exclusive, and `name` a readable C string.
     /// PAM owns any returned string and may invalidate it on the next write.
     pub(crate) fn pam_getenv(pamh: *mut c_void, name: *const c_char) -> *const c_char;

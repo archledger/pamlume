@@ -695,3 +695,81 @@ detail 0, 0, 1), three results, denial (6) throughout and `prompts 0`.
 The totals for 14 services are 69 events and 65 operations on 28 handles.
 These are expectations for a disposable VM. The transcript observes
 replacement but cannot by itself prove final destruction or native refusal.
+
+## 2026-12-20: Current token during authentication
+
+Which entry may use the token, and how long can it borrow the bytes?
+
+- Linux-PAM 1.7.3 [standard items](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_item_types_std.inc.xml#L94-L123)
+  describe `PAM_AUTHTOK` as the most recent token passed along the authentication
+  stack. Password changes have different semantics, including a separate old
+  token. Pamlume permits token access only in `pam_sm_authenticate`.
+  Dispatch derives permission from the entry itself. Even `pam_sm_setcred`
+  gets `WrongCallback` on a token request.
+  The [authentication manual](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_sm_authenticate.3.xml)
+  requires the module to honor `PAM_DISALLOW_NULL_AUTHTOK`. Pamlume
+  exposes the flag and leaves the authentication decision to the module.
+- The installed and tagged [`_pam_types.h`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/include/security/_pam_types.h#L128-L181)
+  assign `PAM_AUTHTOK` (6). `pam_get_item` takes a const handle and `const void **`;
+  `pam_set_item` takes a mutable handle and `const void *`. The
+  [lookup manual](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_get_item.3.xml)
+  reserves token reads for modules. The [implementation](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_item.c#L224-L235)
+  can supply a null item on success. A passive miss yields `None`, including
+  after clearing. A present empty string still invokes the reader.
+- [`pam_ext.h`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/include/security/pam_ext.h#L77-L79)
+  and the installed header declare `int pam_get_authtok(pam_handle_t *, int,
+  const char **, const char *)`. The [manual](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_get_authtok.3.xml)
+  documents PAM ownership and `use_first_pass`. The [helper](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_get_authtok.c#L119-L211)
+  reuses a non-null item. The [dispatcher](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_dispatch.c#L107-L113)
+  supplies the module arguments for the duration of the callback.
+  A miss with `use_first_pass` returns `PAM_AUTH_ERR`
+  (7) during authentication. Otherwise it can issue one `PAM_PROMPT_ECHO_OFF`
+  request, formatting an explicit prompt through a fixed `%s` or choosing
+  the native default for null. A failed conversation, including `PAM_CONV_ERR`
+  or `PAM_CONV_AGAIN`, becomes `PAM_AUTHTOK_ERR` (20). Pamlume cannot recover
+  the original cause. It neither retries nor reports pending input. Under
+  `PAM_SILENT` it bypasses the helper entirely and maps a passive miss to
+  `Silent`. A null success from the helper is `Access(Error::InvalidOutput)`.
+- On success each non-null pointer must satisfy Rust 1.88.0
+  [`CStr::from_ptr`](https://doc.rust-lang.org/1.88.0/std/ffi/struct.CStr.html#method.from_ptr)
+  through the read. A [higher-ranked closure](https://doc.rust-lang.org/1.88.0/reference/trait-bounds.html#higher-ranked-trait-bounds)
+  and exclusive context borrow keep the view inside `read` and exclude
+  overlapping mutations. The view has no formatting, cloning or thread
+  transfer traits. `expose_bytes()` borrows the original bytes without NUL.
+  A caller can still copy or disclose the bytes. Pamlume retains no token
+  and cannot erase caller storage or control a host panic hook.
+- [`pam_set_item`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_set_item.3.xml)
+  copies a non-null input. Its [token path](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_item.c#L83-L97)
+  can overwrite the old contents before [allocation](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_item.c#L16-L25)
+  fails. Null clears the item. Keep input, callback arguments and response
+  allocations independent of replaced storage. No rollback is promised.
+  [`pam_authenticate`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_auth.c#L24-L44)
+  calls [`_pam_sanitize`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_misc.c#L212-L224)
+  on a fresh attempt and after a result other than `PAM_INCOMPLETE`. Modules
+  must decide how to handle changes of identity, reuse and repeated attempts.
+
+### Private service expectations
+
+`stack-full` requires all four operations to reject each credential, account,
+session and password callback, including both phases, without invoking a
+reader or prompting. Its original transcript stays unchanged. The two new
+services each use a single required authentication rule and a fresh handle.
+Each call starts with an absent token and must produce one owned callback
+event and one application result, both `PAM_PERM_DENIED` (6). The driver
+checks flags and each expected conversation, including style and literal
+prompt bytes. Only synthetic markers enter the response allocations.
+
+| Service | Flags | Required checks | Conversations |
+| --- | ---: | --- | ---: |
+| `stack-token` | 32768 | Silent miss, empty assignment, replacement with non-UTF-8 bytes, cached reads, explicit clear and miss. | 0 |
+| `stack-token` | 0 | Literal percent sequences, acquisition, passive read and native reuse. | 1 |
+| `stack-token` | 1 | Cancellation maps to 20. No reader or cached value. | 1 |
+| `stack-token` | 1048576 | `PAM_CONV_AGAIN` maps to 20. Preserve the unknown flag bit. | 1 |
+| `stack-token` | 1048577 | Fresh attempt with the native prompt, new marker, passive read and reuse. | 1 |
+| `stack-first` | 0 | With `use_first_pass`, require 7 on a miss, set a marker and acquire it from cache. | 0 |
+
+Expected totals for 16 services: 75 events and 71 application calls on
+30 handles. The two new services add six events, six results and four
+conversations. These are disposable-guest expectations. Rust-only checks
+cover status conversion, unspecified failure slots and a reader unwind.
+Compilation and transcript tests cannot establish native behavior or erasure.

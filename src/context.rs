@@ -10,14 +10,23 @@ use std::slice;
 
 mod data;
 mod environment;
+mod token;
 pub use environment::EnvError;
+pub use token::{AuthToken, TokenAcquisition, TokenError};
+
+pub(crate) enum Callback {
+    Authenticate,
+    Other,
+}
 
 /// Exclusive access to the application's PAM transaction for one callback.
 ///
-/// Only [`Self::acquire_user`] can prompt. Snapshots preserve empty strings
-/// and non-UTF-8 bytes. Optional items yield `None` only for null.
+/// Only [`Self::acquire_user`] and [`Self::acquire_token`] can prompt.
+/// Snapshots and token borrows preserve empty strings and non-UTF-8 bytes.
+/// Optional items yield `None` only for null.
 pub struct Context<'call> {
     handle: NonNull<c_void>,
+    callback: Callback,
     silent: bool,
     _call: PhantomData<&'call mut c_void>,
 }
@@ -286,9 +295,10 @@ impl<'call> Arguments<'call> {
 /// # Safety
 /// A non-null `pamh` must be a live PAM handle exclusively available for `'call`,
 /// with no concurrent or recursive use. The caller must limit `'call` to this
-/// callback and uphold the storage requirements of [`arguments`] and the
-/// [native caller requirements](crate#native-caller-requirements).
+/// callback, identify the actual entry point and meet the storage requirements
+/// of [`arguments`] and the [native caller requirements](crate#native-caller-requirements).
 pub(crate) unsafe fn inputs<'call>(
+    callback: Callback,
     pamh: *mut c_void,
     bits: c_int,
     argc: c_int,
@@ -299,6 +309,7 @@ pub(crate) unsafe fn inputs<'call>(
     let args = unsafe { arguments(argc, argv) }?;
     let context = Context {
         handle,
+        callback,
         silent: crate::flags::is_silent(bits),
         _call: PhantomData,
     };

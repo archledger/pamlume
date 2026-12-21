@@ -28,3 +28,7 @@
   data. Integrators must prove ownership, type, pointer provenance and code
   residency through cleanup. Reads use a scoped closure and distinguish a
   missing name from an invalid null result.
+- Added `Context::with_cached_token()`, `acquire_token()`, `set_token()` and
+  `clear_token()` for the current token during authentication. Readers borrow
+  PAM-owned bytes. Silent acquisition checks only the cache. Other callbacks
+  return `TokenError::WrongCallback` before native access.

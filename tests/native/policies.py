@@ -8,12 +8,15 @@ CASES = (
     "stack-full", "stack-repeat", "stack-missing", "stack-empty", "stack-parallel",
     "stack-required", "stack-sufficient", "stack-optional", "stack-prelim-stop",
     "stack-session", "stack-user", "stack-message", "stack-env", "stack-data",
+    "stack-token", "stack-first",
 )
 
 
 def policy(case):
     if case not in CASES:
         raise ValueError(f"unknown private service: {case}")
+    if case == "stack-first":
+        return "auth required /fixture.so A stack-first use_first_pass\n"
     if case in ("stack-required", "stack-sufficient", "stack-optional"):
         control = case.removeprefix("stack-")
         return (f"account {control} /fixture.so A {case}\n"
@@ -23,6 +26,7 @@ def policy(case):
         "stack-session": ("session",),
         "stack-user": ("auth", "password"),
         "stack-message": ("auth",),
+        "stack-token": ("auth",),
         "stack-prelim-stop": ("password",),
     }.get(case, ("account",))
     return "".join(f"{group} required /fixture.so A {case}\n" for group in groups)
@@ -55,6 +59,12 @@ EXPECTED = {
     "stack-missing": operation("acct_mgmt", user=0),
     "stack-empty": operation("acct_mgmt", user=2),
     "stack-parallel": ACCOUNT + operation("acct_mgmt", 0x8000),
+    "stack-token": {
+        "1": [*operation("authenticate", 32768, 6), *operation("authenticate", 0, 6),
+              *operation("authenticate", 1, 6, detail=1), *operation("authenticate", 1048576, 6),
+              *operation("authenticate", 1048577, 6, detail=1), "prompts 4"],
+    },
+    "stack-first": {"1": [*operation("authenticate", 0, 6), "prompts 0"]},
     "stack-env": {
         handle: [
             f"event 2 65 0 0 {user} 6", "result 2 0 6",
@@ -119,11 +129,11 @@ def check_stack(case, selected_digest, stdout, stderr):
     for line in rows[:-1].split("\n"):
         handle, _, row = line.partition(" ")
         handles.setdefault(handle, []).append(row)
-    if case == "stack-message":
+    if case in ("stack-message", "stack-token", "stack-first"):
         ordered = "".join(f"{handle} {row}\n" for handle, events in EXPECTED[case].items()
                           for row in events)
         if rows != ordered:
-            raise ValueError(f"{case}: unexpected display message transcript")
+            raise ValueError(f"{case}: unexpected conversation transcript")
         return match[2], handles
     if case == "stack-user":
         if handles != EXPECTED[case]:

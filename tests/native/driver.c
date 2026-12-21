@@ -80,8 +80,10 @@ static void verify_policy(const char *path, const char *service)
     } else if (!strcmp(service, "stack-user")) {
         expect_rule(file, "auth required " MODULE " A ", service);
         expect_rule(file, "password required " MODULE " A ", service);
-    } else if (!strcmp(service, "stack-message")) {
+    } else if (!strcmp(service, "stack-message") || !strcmp(service, "stack-token")) {
         expect_rule(file, "auth required " MODULE " A ", service);
+    } else if (!strcmp(service, "stack-first")) {
+        expect_bytes(file, "auth required " MODULE " A stack-first use_first_pass\n");
     } else if (!strcmp(service, "stack-prelim-stop")) {
         expect_rule(file, "password required " MODULE " A ", service);
     } else if (!strcmp(service, "stack-required") || !strcmp(service, "stack-sufficient") ||
@@ -203,7 +205,7 @@ static void resolve(void *handle, bool session)
     }
 }
 
-enum { PANIC = -1, PANIC_DROP = -2, DISCONNECTED = -3 };
+enum { PANIC = -1, PANIC_DROP = -2, DISCONNECTED = -3, CHECK_TOKEN = 400 };
 static _Thread_local int script = DISCONNECTED;
 static _Thread_local int calls, prompts;
 static _Thread_local int handle_id, returns;
@@ -293,6 +295,10 @@ void pamlume_test_return(int status)
         return;
     bool preliminary = user_selector && event.op == TOKEN && (event.bits & PAM_PRELIM_CHECK);
     int expected = event.args == 'B' || preliminary ? PAM_SUCCESS : script;
+    if (script == CHECK_TOKEN) {
+        assert(event.op == AUTH && event.args == 'A' && event.items == 1);
+        expected = PAM_PERM_DENIED;
+    }
     assert(calls == returns + 1 && status == expected);
     check_flags(event.op, event.bits);
     ++returns;
@@ -463,6 +469,7 @@ static int step(pam_handle_t *handle, int op, int flags, int action)
 
 #include "user.h"
 #include "message.h"
+#include "token.h"
 
 static void expect_env(pam_handle_t *handle, const char *key, const char *expected)
 {
@@ -607,6 +614,8 @@ int main(int argc, char **argv)
             user_stack();
         } else if (!strcmp(name, "stack-message")) {
             message_stack();
+        } else if (!strcmp(name, "stack-token") || !strcmp(name, "stack-first")) {
+            token_stack(name);
         } else if (!strcmp(name, "stack-parallel") || !strcmp(name, "stack-env") ||
                    !strcmp(name, "stack-data")) {
             pthread_t thread;

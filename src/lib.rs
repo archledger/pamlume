@@ -24,9 +24,17 @@
 //! concurrent or recursive use. For a positive count, a non-null vector must
 //! hold that many initialized, aligned pointers in one readable allocation.
 //! Each non-null element must point to a readable, NUL-terminated string.
-//! Keep this storage unchanged until return, independent of any PAM environment
-//! entries or module data the handler may replace or remove. A zero count
-//! permits a null vector.
+//! Keep this storage unchanged until return, independent of tokens, PAM
+//! environment entries and module data the handler may replace or remove.
+//! A zero count permits a null vector.
+//!
+//! Use the entry matching the native operation. Only `pam_sm_authenticate`
+//! permits current token access. Keep PAM-owned strings readable and immutable
+//! throughout each reader, with no re-entry even from destructors or panic
+//! hooks. Keep prompts, assignment inputs and conversation allocations
+//! independent of items that may be overwritten or freed. Leave disposal of
+//! PAM's token to PAM. Callers must protect their own inputs and any copies
+//! they make of [`AuthToken::expose_bytes`].
 //!
 //! [`Context::set_data`] and [`Context::with_data`] are unsafe. Use them only
 //! when the integration can prove the private writer, exact Rust type and
@@ -34,7 +42,8 @@
 //! requirements, including fixed service, exclusive access and resident
 //! cleanup code through `pam_end`. A data name carries no type information.
 //!
-//! [`Context::acquire_user`], [`Context::info`] and [`Context::error`] can
+//! [`Context::acquire_user`], [`Context::acquire_token`],
+//! [`Context::info`] and [`Context::error`] can
 //! invoke the application's conversation. Keep its function and data valid
 //! through the transaction. Never re-enter the handle, modify or retain
 //! borrowed messages, or unwind across the C boundary. On success supply a
@@ -74,7 +83,10 @@ mod module;
 mod native;
 mod status;
 
-pub use context::{Arguments, Context, EnvError, MessageOutcome, UserAcquisition};
+pub use context::{
+    Arguments, AuthToken, Context, EnvError, MessageOutcome, TokenAcquisition, TokenError,
+    UserAcquisition,
+};
 pub use flags::{
     AccountFlags, AuthFlags, CredentialFlags, CredentialOperation, PasswordFlags, PasswordPhase,
     SessionFlags,

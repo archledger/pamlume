@@ -3,8 +3,9 @@
 // reports its own flag interpretation before returning its result.
 
 use pamlume::{
-    Account, AccountFlags, Arguments, AuthFlags, Authentication, Context, EnvError, Error,
-    MessageOutcome, Password, PasswordFlags, Session, SessionFlags, Status, UserAcquisition,
+    Account, AccountFlags, Arguments, AuthFlags, AuthToken, Authentication, Context, EnvError,
+    Error, MessageOutcome, Password, PasswordFlags, Session, SessionFlags, Status,
+    TokenAcquisition, TokenError, UserAcquisition,
 };
 
 mod fixture;

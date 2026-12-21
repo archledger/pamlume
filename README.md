@@ -50,7 +50,7 @@ including duplicates, empty strings and non-UTF-8 bytes. Borrowed inputs last
 one callback. The application owns the transaction. The context cannot be
 cloned, sent or shared. Allow calls to repeat or arrive in any order.
 
-The passive `Context` item methods read each item afresh without prompting.
+The `Context` snapshot methods read each item afresh without prompting.
 Each present value is an owned `CString` snapshot that preserves empty
 strings and non-UTF-8 bytes.
 `service()` returns `Error::InvalidOutput` for a null service. `cached_user()`,
@@ -103,6 +103,44 @@ cause `PAM_ABORT`. The conversation can run twice for one visible prompt:
 the application keeps the input request per transaction and supplies its
 reply on the second call. To abandon the request, end the transaction.
 Check resumption support for the particular operation and application.
+
+## Current authentication token
+
+Only `Authentication::authenticate` can use these four `Context` methods.
+Calls from `set_credentials`, account, session or either password phase
+return `TokenError::WrongCallback` before contacting PAM or invoking a
+reader. Dispatch checks the entry point independently of the flags.
+
+- `with_cached_token(read)` never prompts. A missing `PAM_AUTHTOK` yields
+  `Ok(None)`. A present token, even an empty one, yields `Ok(Some(result))`.
+- `acquire_token(prompt, read)` returns `TokenAcquisition::Available(result)`
+  on success. With `PAM_SILENT` it checks only the cache and returns
+  `TokenAcquisition::Silent` on a miss. Otherwise it calls `pam_get_authtok`
+  once. Linux-PAM can reuse the token or prompt with echo off. `Some(&CStr)`
+  supplies literal bytes and `None` selects the native prompt. The module
+  option `use_first_pass` requires a cached token.
+- `set_token(value)` passes a borrowed `&CStr` to PAM to copy. An empty
+  string sets an empty token. A failed replacement can overwrite the old
+  value before PAM has allocated the new one.
+- `clear_token()` explicitly passes null to remove the token. Pamlume
+  never clears it automatically. Linux-PAM controls its lifetime across
+  operations and may share it with subsequent modules in the stack.
+
+Both reads call `read` exactly once for a present token. The `AuthToken`
+view and its `expose_bytes()` slice last only within the reader. Bytes
+exclude the terminator and need not be UTF-8. Pamlume makes no owned copy.
+Keep the bytes out of messages, logs, panic payloads and transaction data.
+Callers can copy the slice and must protect and dispose of any copies and
+their own assignment inputs. There is no rollback or erasure guarantee.
+
+`TokenError::Access` preserves `Error::Pam` or `Error::UnknownStatus`.
+Success with a null result from `pam_get_authtok` yields
+`TokenError::Access(Error::InvalidOutput)`.
+Linux-PAM 1.7.3 reports `PAM_AUTH_ERR` for a `use_first_pass` miss and can
+map both cancellation and `PAM_CONV_AGAIN` to `PAM_AUTHTOK_ERR`. That code
+cannot distinguish the cause or establish pending input. No retry follows.
+The module author decides how to verify identity, apply the null-token
+restriction and handle repeated attempts. Token availability grants no access.
 
 ## Sending display-only messages
 
@@ -203,8 +241,12 @@ a live, exclusively used handle, with no recursion or concurrent use of that
 handle. Independent handles may run on separate threads. For a positive
 count, supply an aligned, readable array of that many initialized pointers
 in one allocation. Each string must be readable and NUL-terminated. Keep
-argument storage stable until return, independent of PAM environment entries
-or module data the callback may replace or remove. Zero permits a null vector.
+argument storage stable until return, independent of tokens, PAM environment
+entries and module data the callback may replace or remove. Zero permits a
+null vector. Invoke the entry matching the native operation. Keep prompts,
+assignment inputs and conversation storage independent of replaced items.
+Keep each PAM-owned token string readable and unchanged through the reader,
+including unwinding. Exclude re-entry from readers, destructors and panic hooks.
 
 Keep the conversation function and its data valid through `pam_end`. Never
 retain or change borrowed messages, re-enter the handle or unwind through
@@ -226,10 +268,11 @@ a caught payload panics, the guard catches that unwind and leaks the second
 payload. Side effects survive. Recovery excludes invalid pointers, foreign
 exceptions, allocation aborts, aborting builds and panics during unwinding.
 
-This API omits general conversations, tokens, safe typed data lookup, logging,
-environment enumeration and application bindings. No production failure policy,
-hardware test, consumer migration or cross-version compatibility follows from
-these tests. See the [evidence and limitations](docs/evidence.md).
+This API omits general conversations, old and password-change token access,
+safe typed data lookup, logging, environment enumeration and application
+bindings. No production failure policy, hardware test, consumer migration
+or cross-version compatibility follows from these tests. See the
+[evidence and limitations](docs/evidence.md).
 
 ## Reproducing the checks
 

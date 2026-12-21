@@ -23,14 +23,21 @@ pub(crate) fn guarded(f: impl FnOnce() -> Status) -> c_int {
 }
 
 macro_rules! bridge {
+    (@callback authenticate) => {
+        crate::context::Callback::Authenticate
+    };
+    (@callback $other:ident) => {
+        crate::context::Callback::Other
+    };
     ($group:ident, $method:ident, $decode:expr) => {
         /// Dispatch one callback and return its Linux-PAM code.
         ///
         /// # Safety
         /// A non-null `handle` must be a live Linux-PAM transaction with no
-        /// concurrent or recursive use for this call. For positive `argc`, a
-        /// non-null `argv` must cover `argc` aligned, initialized pointers in
-        /// one readable allocation. Each non-null element must satisfy
+        /// concurrent or recursive use for this call. Invoke the matching
+        /// entry only, with argument storage independent of replaced PAM items.
+        /// For positive `argc`, a non-null `argv` must cover `argc` aligned,
+        /// initialized pointers in one readable allocation. Each non-null element must satisfy
         /// [`std::ffi::CStr::from_ptr`]. The caller retains ownership and must
         /// keep the vector and strings unchanged throughout the call.
         /// The application must uphold the [native caller requirements](crate#native-caller-requirements).
@@ -41,9 +48,11 @@ macro_rules! bridge {
             argv: *mut *const c_char,
         ) -> c_int {
             guarded(|| {
+                let callback = bridge!(@callback $method);
                 // SAFETY: The caller keeps the handle exclusive and arguments
-                // stable across replacement. Both borrows end in this closure.
-                let inputs = unsafe { crate::context::inputs(handle, bits, argc, argv) };
+                // stable across replacement. The method determines the entry.
+                // Both borrows end in this closure.
+                let inputs = unsafe { crate::context::inputs(callback, handle, bits, argc, argv) };
                 let (mut ctx, args) = match inputs {
                     Ok(inputs) => inputs,
                     Err(status) => return status,
