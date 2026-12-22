@@ -6,7 +6,7 @@ instead. Use `DisplaySink` separately for code that sends notices or errors.
 
 For a downstream integration test, pin the Pamlume GitHub dependency's
 `rev` to a full commit hash that includes `UserSource`, `DisplaySink` and
-`tests/support/script.rs`. The v0.1.0 pin in [Getting started](getting-started.md)
+`tests/support/script.rs`. The v0.1.0 pin in [Getting started](https://github.com/archledger/pamlume/blob/c3116d54087756558454dd00f1dbd55b85ea58c1/docs/getting-started.md)
 predates all three. Copy `tests/support/script.rs` from that same pinned
 commit into your project's `tests/support/` directory. Save the example
 below as `tests/downstream.rs` and run `cargo test --test downstream`.
