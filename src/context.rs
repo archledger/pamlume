@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::native::{MessageStyle, StringItem};
 use crate::{native, Error, Status};
 use std::alloc::Layout;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
@@ -57,19 +58,6 @@ pub enum MessageOutcome {
     Silent,
     /// The conversation returned `PAM_CONV_AGAIN`.
     Pending,
-}
-
-enum MessageStyle {
-    Info = 4,
-    Error = 3,
-}
-
-enum StringItem {
-    Service = 1,
-    User = 2,
-    Tty = 3,
-    RemoteHost = 4,
-    XDisplay = 11,
 }
 
 impl Context<'_> {

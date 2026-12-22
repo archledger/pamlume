@@ -15,7 +15,33 @@ use flags::{
     AccountFlags, AuthFlags, CredentialFlags, CredentialOperation, PasswordFlags, PasswordPhase,
     SessionFlags,
 };
+use native::{MessageStyle, StringItem, PAM_AUTHTOK};
 use status::Status;
+
+// Conversation and prompt constants are test-only. The remaining values
+// come from the actual declarations used by Context.
+const PAM_CONV: c_int = 5;
+const PAM_PROMPT_ECHO_OFF: c_int = 1;
+const PAM_PROMPT_ECHO_ON: c_int = 2;
+const ITEMS: [c_int; 7] = [
+    StringItem::Service as c_int,
+    StringItem::User as c_int,
+    StringItem::Tty as c_int,
+    StringItem::RemoteHost as c_int,
+    PAM_CONV,
+    PAM_AUTHTOK,
+    StringItem::XDisplay as c_int,
+];
+const STYLES: [c_int; 4] = [
+    PAM_PROMPT_ECHO_OFF,
+    PAM_PROMPT_ECHO_ON,
+    MessageStyle::Error as c_int,
+    MessageStyle::Info as c_int,
+];
+
+// Also reject drift at compile time, even if both sides change together.
+const _: () = assert!(matches!(ITEMS, [1, 2, 3, 4, 5, 6, 11]));
+const _: () = assert!(matches!(STYLES, [1, 2, 3, 4]));
 
 type Entry = unsafe extern "C" fn(*mut c_void, c_int, c_int, *mut *const c_char) -> c_int;
 type Cleanup = unsafe extern "C" fn(*mut c_void, *mut c_void, c_int);
@@ -203,8 +229,10 @@ fn main() {
     ] {
         println!("status {}", status.code());
     }
-    println!("items 1 2 3 4 5 6 11");
-    println!("styles 1 2 3 4");
+    let [service, user, tty, host, conv, token, display] = ITEMS;
+    println!("items {service} {user} {tty} {host} {conv} {token} {display}");
+    let [off, on, error, info] = STYLES;
+    println!("styles {off} {on} {error} {info}");
     println!("cleanup 536870912 1073741824");
     flags();
 }

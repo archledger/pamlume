@@ -2,6 +2,21 @@
 
 use std::ffi::{c_char, c_int, c_void};
 
+pub(crate) enum MessageStyle {
+    Info = 4,
+    Error = 3,
+}
+
+pub(crate) enum StringItem {
+    Service = 1,
+    User = 2,
+    Tty = 3,
+    RemoteHost = 4,
+    XDisplay = 11,
+}
+
+pub(crate) const PAM_AUTHTOK: c_int = 6;
+
 #[link(name = "pam")]
 unsafe extern "C" {
     /// # Safety
