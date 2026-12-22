@@ -3,6 +3,9 @@
 Pamlume targets Linux-PAM. See the [backend decisions](backends.md)
 for FreeBSD, macOS and illumos.
 
+See [release checks](releasing.md) before carrying a claim to a new
+revision. A receipt applies only to the named build and operations.
+
 ## v0.1.0
 
 These results apply to Pamlume

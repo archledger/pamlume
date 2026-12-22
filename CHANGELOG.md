@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Added [release checks and rollback](docs/releasing.md) for exact Git
+  revisions, including a receipt verifier and an offline library rehearsal.
+- Added `UserSource`, `DisplaySink`, single and batched
+  [conversations](docs/ownership.md) and
+  [phase-specific password access](README.md#password-changes).
 - Added the optional [`client` feature](docs/client-consumer.md) for
   synthetic Linux-PAM 1.7.3 transactions. It requires an unsafe start in
   a private guest and reports the first failure and each cleanup outcome.

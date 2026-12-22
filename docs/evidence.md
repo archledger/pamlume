@@ -1,5 +1,9 @@
 # Interface evidence
 
+For new revisions, follow the [release procedure](releasing.md). Retain
+run records and independent decisions outside the source tree, bound to
+the final commit. The historical results below cannot close a new gate.
+
 ## 2026-12-20: Linux-PAM 1.7.3 status codes and callback flags
 
 Which integer values can a module interpret, and which bits select an operation?
