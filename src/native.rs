@@ -52,6 +52,7 @@ unsafe extern "C" {
     /// # Safety
     /// Use a live, exclusive module handle and a stable NUL-terminated name.
     /// Provide a writable pointer slot. Read its borrowed result only on success.
+    #[cfg(not(test))]
     pub(crate) fn pam_get_data(
         pamh: *const c_void,
         name: *const c_char,
@@ -62,6 +63,7 @@ unsafe extern "C" {
     /// Use a live, exclusive module handle and a stable NUL-terminated name
     /// independent of any replaced data. On success `data` must remain valid
     /// for its matching, resident `cleanup` at replacement or transaction end.
+    #[cfg(not(test))]
     pub(crate) fn pam_set_data(
         pamh: *mut c_void,
         name: *const c_char,

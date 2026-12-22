@@ -1155,3 +1155,44 @@ on the first rule. It must allow the old password prompt but fail on a
 missing replacement. The driver checks prompt and error message bytes
 in memory and excludes synthetic markers from local log packets.
 These are test requirements. They do not extend the release support table.
+
+## Transaction cleanup checks
+
+The development runner extends the earlier `stack-data` expectation on
+all six profiles. The private policy and service stay fixed. Two handles
+still run concurrently. After both have ended, the first thread opens a
+third transaction with the same key and the user at which handle 1 ended.
+It must start with a miss. The driver supplies a separate transaction
+number. The module checks the service, user and marker state and returns
+denial (6) on every expected path. No prompts are allowed.
+
+The [driver](../tests/native/driver.c) keeps counters outside the module.
+The [marker destructor](../tests/consumers/fixture.rs) reports only the
+transaction and generation to the driver. Each row below is required per
+handle, in order. The third handle also requests silent cleanup.
+
+| Observation | First marker | Used replacement | Fresh user marker |
+| --- | ---: | ---: | ---: |
+| Initial store | 0 | 0 | 0 |
+| Replacement for the same user | 1 | 0 | 0 |
+| Reset after user change | 1 | 1 | 0 |
+| After `pam_end` | 1 | 1 | 1 |
+
+The [Rust storage tests](../src/context/data.rs) use synthetic boxes and
+a private test double. `replacement_then_end` checks the reader unwind
+and silent cleanup. `failed_store_drops_candidate` injects a first-store
+buffer error and rejected replacements with codes 4, 5 and 99.
+[Linux-PAM 1.7.3](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_data.c#L60-L111)
+allocates a new entry on a miss and calls the previous cleanup on a hit.
+The injected failures check wrapper ownership without inducing native
+allocation failure. The fixed-service runner checks native replacement
+and [teardown](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_end.c#L23-L35)
+separately.
+
+The [consumer policy tests](../tests/interaction.rs) reject stale users,
+replayed markers and mismatched transactions. In
+`terminal_service_change_discards_state`, successful changes, identical
+assignments and refusals are policy inputs only. No typed data crosses
+a service assignment in these tests. These checks do not extend
+[final-dispatch eligibility](../README.md#final-dispatch-only) to any
+build. Independent loader and lifetime evidence remains necessary.

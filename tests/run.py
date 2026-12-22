@@ -34,6 +34,7 @@ BUILD_ENV = {"PATH": "/usr/bin", "LC_ALL": "C"}
 DRIVER_FLAGS = (
     "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wshadow", "-UNDEBUG", "-pthread",
     "-Wl,--export-dynamic-symbol=pamlume_test_event", "-Wl,--export-dynamic-symbol=pamlume_test_return",
+    "-Wl,--export-dynamic-symbol=pamlume_test_drop",
 )
 
 

@@ -16,3 +16,36 @@ pub(super) fn decide(
         _ => Status::SERVICE_ERR,
     }
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct MarkerState {
+    pub transaction: i32,
+    pub user: i32,
+    pub used: bool,
+}
+
+// Select a replacement for the fixed-service probe. This never grants access.
+pub(super) fn next_marker(
+    transaction: i32,
+    user: i32,
+    bits: i32,
+    prior: Option<MarkerState>,
+    assignment: Option<Result<&CStr, Status>>,
+) -> Option<MarkerState> {
+    // An attempted service assignment is terminal, even if refused or
+    // identical. The consumer must learn about attempts out of band.
+    if assignment.is_some() || prior.is_some_and(|m| m.transaction != transaction) {
+        return None;
+    }
+    let used = match (bits, prior) {
+        (0, None) => false,
+        (0x8000, Some(m)) if !m.used && m.user == user => true,
+        (0x8001, Some(m)) if m.used && matches!((m.user, user), (1, 3) | (3, 1)) => false,
+        _ => return None,
+    };
+    Some(MarkerState {
+        transaction,
+        user,
+        used,
+    })
+}

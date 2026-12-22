@@ -24,6 +24,7 @@ unsafe extern "C" {
         items: i32,
     ) -> i32;
     safe fn pamlume_test_return(status: i32);
+    safe fn pamlume_test_drop(transaction: i32, generation: i32);
 }
 
 struct Payload;
@@ -374,41 +375,49 @@ fn environment(ctx: &mut Context<'_>, user: i32, bits: i32) -> Result<bool, EnvE
 }
 
 struct Marker {
-    user: i32,
-    used: bool,
+    state: decision::MarkerState,
+    generation: i32,
     drops: std::sync::Arc<AtomicUsize>,
 }
 
 impl Drop for Marker {
     fn drop(&mut self) {
         self.drops.fetch_add(1, Ordering::Relaxed);
+        pamlume_test_drop(self.state.transaction, self.generation);
     }
 }
 
 /// # Safety
 /// Only the private stack-data driver may call this, with this fixture as
 /// the sole module on a fresh, fixed-service transaction through pam_end.
-unsafe fn module_data(ctx: &mut Context<'_>, user: i32, bits: i32) -> Result<bool, Error> {
+unsafe fn module_data(
+    ctx: &mut Context<'_>,
+    transaction: i32,
+    user: i32,
+    bits: i32,
+) -> Result<bool, Error> {
     let key = c"pamlume.fixture.marker";
     // SAFETY: Only this build writes the key, always as Marker. The snapshot
     // keeps an independent counter alive without borrowing the stored object.
-    let prior = unsafe { ctx.with_data(key, |m: &Marker| (m.user, m.used, m.drops.clone())) }?;
-    let old = match (bits, prior) {
-        (0, None) => None,
-        (0x8000, Some((owner, false, drops))) if owner == user => Some(drops),
-        // The driver swaps users for a fresh attempt. Never carry over used state.
-        (0x8001, Some((owner, true, drops))) if matches!((owner, user), (1, 3) | (3, 1)) => {
-            Some(drops)
-        }
-        _ => return Ok(false),
+    let prior = unsafe { ctx.with_data(key, |m: &Marker| (m.state, m.drops.clone())) }?;
+    let Some(state) =
+        decision::next_marker(transaction, user, bits, prior.as_ref().map(|m| m.0), None)
+    else {
+        return Ok(false);
     };
+    let old = prior.map(|m| m.1);
     if old.as_ref().is_some_and(|n| n.load(Ordering::Relaxed) != 0) {
         return Ok(false);
     }
-    let used = bits == 0x8000;
+    let generation = match bits {
+        0 => 1,
+        0x8000 => 2,
+        0x8001 => 3,
+        _ => return Ok(false),
+    };
     let marker = Marker {
-        user,
-        used,
+        state,
+        generation,
         drops: Default::default(),
     };
     // SAFETY: The key and arguments are independent of the old value.
@@ -420,7 +429,7 @@ unsafe fn module_data(ctx: &mut Context<'_>, user: i32, bits: i32) -> Result<boo
     // SAFETY: The same exclusive callback just registered this live Marker.
     let current = unsafe {
         ctx.with_data(key, |m: &Marker| {
-            m.user == user && m.used == used && m.drops.load(Ordering::Relaxed) == 0
+            m.state == state && m.generation == generation && m.drops.load(Ordering::Relaxed) == 0
         })
     }?;
     Ok(current == Some(true))
@@ -543,10 +552,10 @@ pub(super) fn event(
     } else if service.as_deref() == Ok(c"stack-data") {
         if op == 2
             && args == i32::from(b'A')
-            && action == 300
+            && matches!(action, 301..=303)
             // SAFETY: The private driver verified the sole account rule and /fixture.so.
             // Each thread keeps one fixed service through pam_end, without recursion or fork.
-            && unsafe { module_data(ctx, items, bits) } == Ok(true)
+            && unsafe { module_data(ctx, action - 300, items, bits) } == Ok(true)
         {
             Status::PERM_DENIED
         } else {

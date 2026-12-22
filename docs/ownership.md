@@ -101,3 +101,56 @@ including on reader panic. The isolated `stack-reply` comparison checks
 the native handoff separately. The isolated `stack-conversation` service
 checks ordered responses against an independent C caller. See the
 [implementation references](provenance.md#conversation-ownership).
+
+## State within a callback
+
+If a later callback has no use for a value, keep it in a local variable.
+For example, a callback can compare its cached user with an expected
+name without registering either value. A missing user yields `false`.
+A match alone cannot establish authentication.
+
+```rust
+fn matches_user(
+    ctx: &mut pamlume::Context<'_>,
+    expected: &std::ffi::CStr,
+) -> Result<bool, pamlume::Error> {
+    let user = ctx.cached_user()?;
+    Ok(user.as_deref() == Some(expected))
+}
+```
+
+The owned snapshot drops on return or ordinary unwind. Nothing persists
+under a PAM key. Take fresh snapshots on the next callback.
+
+## Private transaction data
+
+Use the unsafe [private data methods](../README.md#private-module-data)
+only after proving all their safety conditions, even for a lookup expected
+to miss. A key locates an untyped pointer visible to other modules.
+Reading a tag from an unknown pointer is already unsafe. Control every
+reader, writer and intermediary for the whole transaction. Require the
+same Rust type, build, ABI and allocator and keep the module, destructor
+and dependencies resident through final cleanup. Store only non-secret
+values with quiet destructors. Never call back into the handle from a
+destructor or depend on the order of cleanup across keys.
+
+| Event | Ownership |
+| --- | --- |
+| Failed registration | The caller still owns the candidate. Pamlume drops it locally, including on unknown status. Any existing registration stays with PAM. |
+| Successful registration | PAM takes responsibility for one matching cleanup. A reader borrows the value only within its closure. A reader panic ends the borrow and leaves ownership unchanged. |
+| Replacement | [Linux-PAM](https://man7.org/linux/man-pages/man3/pam_set_data.3.html) calls the previous cleanup synchronously with `PAM_DATA_REPLACE`. No old borrow may survive replacement. |
+| [Transaction end](https://man7.org/linux/man-pages/man3/pam_end.3.html) | PAM calls the remaining cleanup before releasing handlers. `PAM_DATA_SILENT` requests quiet cleanup. It still requires destruction. |
+
+Keep the service fixed from creation through teardown. Recheck service
+and cached user on every callback. Discard stale state, require an
+explicit new attempt and prevent reuse. Key equality grants nothing.
+
+The [final-dispatch exception](../README.md#final-dispatch-only) requires
+the exact qualified runtime, independent proof of continuous residency
+and every application and handler restriction in that contract.
+`DF_1_NODELETE` alone proves neither residency of dependencies nor pointer
+origin. No context or borrow may span the assignment. Even a refused
+attempt or an identical label makes the state discard-only. No effects,
+fresh queries, conversation or registration may follow from it, even on
+a miss. Finish the selected dispatch and go directly to `pam_end` on
+every outcome. Without the full proof, use callback-local state.

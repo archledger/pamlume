@@ -266,7 +266,7 @@ int pamlume_test_event(const void *origin, int op, int bits, int unknown, int si
             if (data_case && calls == 3)
                 first_user = !first_user;
             assert(op == ACCOUNT && args == 'A' && items == (first_user ? 1 : 3));
-            return data_case ? 300 : DISCONNECTED; // Neither is a scripted PAM status.
+            return data_case ? 300 + handle_id : DISCONNECTED; // Neither is a scripted PAM status.
         }
         return args == 'B' ? PAM_SUCCESS : script;
     }
@@ -529,6 +529,22 @@ static int environment_stack(pam_handle_t *handle)
     return result;
 }
 
+// Keep the observer in the executable, independent of module unloading.
+// Each transaction and all its cleanups stay on the same thread.
+static _Thread_local int drops[3];
+
+void pamlume_test_drop(int transaction, int generation)
+{
+    assert(data_case && transaction == handle_id && generation >= 1 && generation <= 3);
+    ++drops[generation - 1];
+}
+
+static void check_drops(int first, int second, int third)
+{
+    assert(drops[0] == first && drops[1] == second && drops[2] == third);
+    printf("%d drops %d %d %d\n", handle_id, drops[0], drops[1], drops[2]);
+}
+
 static int data_stack(pam_handle_t *handle)
 {
     const int plan[] = {0, PAM_SILENT, PAM_SILENT | PAM_DISALLOW_NULL_AUTHTOK};
@@ -540,6 +556,7 @@ static int data_stack(pam_handle_t *handle)
         }
         result = step(handle, ACCOUNT, plan[i], PAM_PERM_DENIED);
         assert(calls == (int)i + 1 && event.bits == plan[i] && result == PAM_PERM_DENIED);
+        check_drops(i >= 1, i >= 2, 0);
         verify_process_environment();
     }
     return result;
@@ -564,7 +581,7 @@ static void *stack(void *arg)
     handle_id = tx->id;
     env_case = !strcmp(name, "stack-env");
     data_case = !strcmp(name, "stack-data");
-    parallel = env_case || data_case || !strcmp(name, "stack-parallel");
+    parallel = env_case || (data_case && handle_id != 3) || !strcmp(name, "stack-parallel");
     const char *user = handle_id == 1 ? "probe-user-42" : "probe-user-84";
     if (!strcmp(name, "stack-missing"))
         user = NULL;
@@ -618,9 +635,13 @@ static void *stack(void *arg)
             action = PAM_IGNORE;
         result = step(handle, ACCOUNT, 0, action);
     }
+    if (data_case && handle_id == 3)
+        result |= PAM_DATA_SILENT;
     assert(pam_end(handle, result) == PAM_SUCCESS);
-    if (data_case)
+    if (data_case) {
+        check_drops(1, 1, 1);
         verify_process_environment();
+    }
     printf("%d prompts %d\n", handle_id, prompts);
     assert(!prompts && calls && returns == calls);
     return NULL;
@@ -657,6 +678,13 @@ int main(int argc, char **argv)
             stack(&first);
             assert(pthread_join(thread, NULL) == 0);
             assert(pthread_barrier_destroy(&rendezvous) == 0);
+            if (data_case) {
+                // Fresh transaction after both ended, same key and last user as handle 1.
+                struct transaction third = {name, 3};
+                calls = returns = 0;
+                memset(drops, 0, sizeof(drops));
+                stack(&third);
+            }
         } else {
             stack(&first);
         }

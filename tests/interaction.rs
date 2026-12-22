@@ -100,3 +100,53 @@ fn rejects_repeated_calls() {
 fn rejects_missing_calls() {
     Script::new([Step::User(None, Ok(Pending))]).finish();
 }
+
+#[test]
+fn terminal_service_change_discards_state() {
+    use decision::{next_marker, MarkerState};
+    let prior = MarkerState {
+        transaction: 1,
+        user: 1,
+        used: false,
+    };
+    let used = MarkerState {
+        used: true,
+        ..prior
+    };
+    assert_eq!(next_marker(1, 1, 0x8000, Some(prior), None), Some(used));
+    // Policy inputs only. No handle, assignment, or typed lookup occurs here.
+    for attempt in [Ok(c"other"), Ok(c"stack-data"), Err(Status::SYSTEM_ERR)] {
+        for (bits, state, user) in [
+            (0, None, 1),
+            (0x8000, Some(prior), 1),
+            (0x8001, Some(used), 3),
+        ] {
+            assert_eq!(next_marker(1, user, bits, state, Some(attempt)), None);
+        }
+    }
+}
+
+#[test]
+fn same_key_rejects_stale_state() {
+    use decision::{next_marker, MarkerState};
+    let prior = MarkerState {
+        transaction: 1,
+        user: 1,
+        used: false,
+    };
+    let used = MarkerState {
+        used: true,
+        ..prior
+    };
+    assert_eq!(next_marker(1, 1, 0, None, None), Some(prior));
+    assert_eq!(next_marker(1, 3, 0x8000, Some(prior), None), None);
+    assert_eq!(next_marker(1, 1, 0x8000, Some(used), None), None);
+    assert_eq!(next_marker(1, 1, 0x8001, Some(used), None), None);
+    assert_eq!(
+        next_marker(1, 3, 0x8001, Some(used), None),
+        Some(MarkerState { user: 3, ..prior })
+    );
+    assert_eq!(next_marker(3, 1, 0, Some(prior), None), None);
+    assert_eq!(next_marker(3, 1, 0x8000, Some(prior), None), None);
+    assert_eq!(next_marker(3, 3, 0x8001, Some(used), None), None);
+}

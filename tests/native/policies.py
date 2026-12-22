@@ -135,12 +135,12 @@ EXPECTED = {
     },
     "stack-data": {
         handle: [
-            f"event 2 65 0 0 {user} 6", "result 2 0 6",
-            f"event 2 65 32768 0 {user} 6", "result 2 32768 6",
-            f"event 2 65 32769 1 {next_user} 6", "result 2 32769 6",
-            "prompts 0",
+            f"event 2 65 0 0 {user} 6", "result 2 0 6", "drops 0 0 0",
+            f"event 2 65 32768 0 {user} 6", "result 2 32768 6", "drops 1 0 0",
+            f"event 2 65 32769 1 {next_user} 6", "result 2 32769 6", "drops 1 1 0",
+            "drops 1 1 1", "prompts 0",
         ]
-        for handle, user, next_user in [("1", 1, 3), ("2", 3, 1)]
+        for handle, user, next_user in [("1", 1, 3), ("2", 3, 1), ("3", 3, 1)]
     },
     "stack-prelim-stop": operation("chauthtok", result=24, native=0x4000, detail=1),
     "stack-user": {
@@ -214,7 +214,9 @@ def check_stack(case, selected_digest, stdout, stderr):
             raise ValueError(f"{case}: unexpected environment transcript")
         return match[2], handles
     if case == "stack-data":
-        if handles != EXPECTED[case]:
+        # Both concurrent handles must end before the independent transaction.
+        final = "".join(f"3 {row}\n" for row in EXPECTED[case]["3"])
+        if handles != EXPECTED[case] or not rows.endswith(final):
             raise ValueError(f"{case}: unexpected module data transcript")
         return match[2], handles
     expected = {"1": EXPECTED[case] + ["prompts 0"]}
