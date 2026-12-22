@@ -58,6 +58,9 @@ jobs:
       - name: Qualification receipt checks
         run: python3 -B -m unittest discover -s tests -p 'test_release.py'
 
+      - name: Rollback fixture checks
+        run: python3 -B -m unittest discover -s tests -p 'test_rollback.py'
+
       - name: Build offline with an empty Cargo home
         run: |
           build_dir=$(mktemp -d)

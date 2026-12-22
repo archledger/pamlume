@@ -8,6 +8,7 @@ Check signatures, report contents and reviewer identity independently.
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -24,24 +25,33 @@ SCOPE = {
 }
 
 
-def git(*args):
+def git(*args, cwd=ROOT):
     # Ignore inherited repository overrides, replacements and user configuration.
     env = {"PATH": "/usr/bin", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
            "GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1"}
+    if args[0] == "clone":
+        env["GIT_ALLOW_PROTOCOL"] = "file"
     result = subprocess.run(
         ["git", "--no-optional-locks", "--no-replace-objects", *args],
-        cwd=ROOT, env=env, check=True, capture_output=True, timeout=30,
+        cwd=cwd, env=env, check=True, capture_output=True, timeout=30,
     )
-    return result.stdout.strip()
+    return result.stdout.removesuffix(b"\n")
+
+
+def checkout_identity(root=ROOT):
+    if git("rev-parse", "--show-toplevel", cwd=root) != os.fsencode(root):
+        raise ValueError("expected the root of a Git checkout")
+    if git("status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none", cwd=root):
+        raise ValueError("dirty checkout")
+    head = git("rev-parse", "--verify", "HEAD", cwd=root).decode("ascii")
+    tree = git("rev-parse", "--verify", "HEAD^{tree}", cwd=root).decode("ascii")
+    return head, tree
 
 
 def check_checkout(scope):
-    head = git("rev-parse", "--verify", "HEAD").decode("ascii")
-    tree = git("rev-parse", "--verify", "HEAD^{tree}").decode("ascii")
+    head, tree = checkout_identity()
     if scope["commit"] != head or scope["tree"] != tree:
         raise ValueError("candidate commit or tree differs from HEAD")
-    if git("status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"):
-        raise ValueError("dirty candidate checkout")
     old = scope["predecessor"]
     if (not isinstance(old, str) or not re.fullmatch("[0-9a-f]+", old)
             or len(old) != len(head) or old == head):

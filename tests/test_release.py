@@ -94,6 +94,14 @@ class ReleaseTests(unittest.TestCase):
         write_receipt(self.root, dict(self.scope, features=["client"]))
         self.verify(valid=True)
 
+    def test_rejects_ignored_copy_below_checkout(self):
+        nested = self.repo / "ignored"
+        (self.repo / ".git/info/exclude").write_text("/ignored/\n")
+        shutil.copytree(self.repo / "tests", nested / "tests")
+        self.verify(valid=True)
+        self.repo = nested
+        self.verify()
+
     def test_rejects_mixed_release_evidence(self):
         for field, value in (
             ("commit", self.scope["predecessor"]), ("tree", self.git("rev-parse", "HEAD~^{tree}")),
