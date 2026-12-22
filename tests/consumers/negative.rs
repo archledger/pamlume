@@ -53,3 +53,13 @@ pub fn batch_control(ctx: &mut Context<'_>) {
     let messages = [pamlume::Message::EchoOff(c"")];
     let _ = ctx.converse(&messages, |batch| batch.get(0).is_some());
 }
+
+pub fn password_control(ctx: &mut Context<'_>) {
+    fn check_old<T: Sized>() {}
+    fn check_new<T: Sized>() {}
+    check_old::<pamlume::OldPassword<'_>>();
+    check_new::<pamlume::NewPassword<'_>>();
+    let mut access = ctx.password().unwrap();
+    let _ = access.acquire_old(None, |old| old.expose_bytes().len());
+    let _ = access.acquire_new(None, |new| new.expose_bytes().len());
+}

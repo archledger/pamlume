@@ -8,6 +8,7 @@ CASES = (
     "stack-full", "stack-repeat", "stack-missing", "stack-empty", "stack-parallel",
     "stack-required", "stack-sufficient", "stack-optional", "stack-prelim-stop",
     "stack-session", "stack-user", "stack-message", "stack-env", "stack-data",
+    "stack-password", "stack-authtok",
     "stack-token", "stack-first", "stack-reply", "stack-prompt", "stack-conversation",
 )
 
@@ -15,6 +16,10 @@ CASES = (
 def policy(case):
     if case not in CASES:
         raise ValueError(f"unknown private service: {case}")
+    if case in ("stack-password", "stack-authtok"):
+        option = " use_authtok" if case == "stack-authtok" else ""
+        return (f"password requisite /fixture.so A {case}{option}\n"
+                f"password requisite /fixture.so B {case} use_first_pass\n")
     if case == "stack-first":
         return "auth required /fixture.so A stack-first use_first_pass\n"
     if case in ("stack-required", "stack-sufficient", "stack-optional"):
@@ -39,6 +44,18 @@ def operation(name, flags=0, result=0, *, user=1, native=None, detail=0):
     bits = flags if native is None else native
     return [f"event pam_sm_{name} A {bits} {detail} {user} {result}",
             f"result pam_{name} {flags} {result}"]
+
+
+def password_attempt(statuses, result, prompts, flags=0, *, resumed=False):
+    # Four ordered callbacks unless a requisite rule fails or the stack resumes.
+    slots = [("A", 0x4000, 1), ("B", 0x4000, 1), ("A", 0x2000, 2), ("B", 0x2000, 2)]
+    events = []
+    for index, status in enumerate(statuses, start=3 if resumed else 0):
+        tag, phase, detail = slots[index]
+        if flags & 32:
+            detail += 4
+        events.append(f"event pam_sm_chauthtok {tag} {flags | phase} {detail} 1 {status}")
+    return [*events, f"result pam_chauthtok {flags} {result}", f"prompts {prompts}"]
 
 
 SESSION = operation("open_session") + operation("close_session", 0x8000)
@@ -84,6 +101,23 @@ EXPECTED = {
         "1": [*operation("authenticate", 0, 6), "reply 0 0", "reply 1 0", "reply 2 19",
               "reply 3 30", "transferred 2 discarded 2", "prompts 4"],
     },
+    "stack-password": {
+        "1": [
+            *password_attempt([0, 0, 0, 6], 6, 0, 32768),
+            *password_attempt([0, 7], 7, 0),
+            *password_attempt([24], 24, 1),
+            *password_attempt([0, 0, 24], 24, 4),
+            *password_attempt([20], 20, 1),
+            *password_attempt([0, 0, 20], 20, 4),
+            *password_attempt([0, 0, 20], 20, 3),
+            *password_attempt([0, 0, 0, 20], 20, 1),
+            *password_attempt([0, 0, 0, 6], 6, 3),
+            *password_attempt([0, 0, 0, 31], 31, 3, 32),
+            *password_attempt([6], 6, 0, 32, resumed=True),
+            *password_attempt([0, 0, 0, 6], 6, 3, 0x100000),
+        ],
+    },
+    "stack-authtok": {"1": password_attempt([0, 0, 20], 20, 1)},
     "stack-token": {
         "1": [*operation("authenticate", 32768, 6), *operation("authenticate", 0, 6),
               *operation("authenticate", 1, 6, detail=1), *operation("authenticate", 1048576, 6),
@@ -155,7 +189,8 @@ def check_stack(case, selected_digest, stdout, stderr):
     for line in rows[:-1].split("\n"):
         handle, _, row = line.partition(" ")
         handles.setdefault(handle, []).append(row)
-    if case in ("stack-message", "stack-token", "stack-first", "stack-reply", "stack-conversation"):
+    if case in ("stack-password", "stack-authtok", "stack-message",
+                "stack-token", "stack-first", "stack-reply", "stack-conversation"):
         ordered = "".join(f"{handle} {row}\n" for handle, events in EXPECTED[case].items()
                           for row in events)
         if rows != ordered:

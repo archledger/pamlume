@@ -67,8 +67,8 @@ int main(void)
     };
     for (size_t i = 0; i < sizeof(statuses) / sizeof(statuses[0]); ++i)
         printf("status %d\n", statuses[i]);
-    printf("items %d %d %d %d %d %d %d\n", PAM_SERVICE, PAM_USER, PAM_TTY, PAM_RHOST, PAM_CONV,
-           PAM_AUTHTOK, PAM_XDISPLAY);
+    printf("items %d %d %d %d %d %d %d %d\n", PAM_SERVICE, PAM_USER, PAM_TTY, PAM_RHOST, PAM_CONV,
+           PAM_AUTHTOK, PAM_OLDAUTHTOK, PAM_XDISPLAY);
     printf("styles %d %d %d %d\n", PAM_PROMPT_ECHO_OFF, PAM_PROMPT_ECHO_ON, PAM_ERROR_MSG,
            PAM_TEXT_INFO);
     printf("batch %d %d\n", PAM_MAX_NUM_MSG, PAM_MAX_MSG_SIZE);

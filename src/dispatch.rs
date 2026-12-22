@@ -23,10 +23,13 @@ pub(crate) fn guarded(f: impl FnOnce() -> Status) -> c_int {
 }
 
 macro_rules! bridge {
-    (@callback authenticate) => {
+    (@callback change_token, $flags:ident) => {
+        crate::context::Callback::Password($flags.phase())
+    };
+    (@callback authenticate, $flags:ident) => {
         crate::context::Callback::Authenticate
     };
-    (@callback $other:ident) => {
+    (@callback $other:ident, $flags:ident) => {
         crate::context::Callback::Other
     };
     ($group:ident, $method:ident, $decode:expr) => {
@@ -48,17 +51,19 @@ macro_rules! bridge {
             argv: *mut *const c_char,
         ) -> c_int {
             guarded(|| {
-                let callback = bridge!(@callback $method);
                 // SAFETY: The caller keeps the handle exclusive and arguments
                 // stable across replacement. The method determines the entry.
                 // Both borrows end in this closure.
-                let inputs = unsafe { crate::context::inputs(callback, handle, bits, argc, argv) };
+                let inputs = unsafe { crate::context::inputs(handle, bits, argc, argv) };
                 let (mut ctx, args) = match inputs {
                     Ok(inputs) => inputs,
                     Err(status) => return status,
                 };
                 match $decode(bits) {
-                    Ok(flags) => M::$method(&mut ctx, flags, args),
+                    Ok(flags) => {
+                        ctx.callback = bridge!(@callback $method, flags);
+                        M::$method(&mut ctx, flags, args)
+                    },
                     Err(status) => status,
                 }
             })

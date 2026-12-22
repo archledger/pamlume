@@ -171,3 +171,21 @@ fn operation_flags() {
         }
     }
 }
+
+#[test]
+fn password_capability_signatures() {
+    use pamlume::{
+        NewPassword, OldPassword, PasswordAccess, PasswordError, TokenAcquisition, TokenError,
+    };
+    fn check(ctx: &mut Context<'_>) {
+        let access: Result<PasswordAccess<'_>, TokenError> = ctx.password();
+        let mut access = access.unwrap();
+        let old = |value: OldPassword<'_>| value.expose_bytes().len();
+        let new = |value: NewPassword<'_>| value.expose_bytes().len();
+        let _: Result<Option<usize>, PasswordError> = access.with_cached_old(old);
+        let _: Result<Option<usize>, PasswordError> = access.with_cached_new(new);
+        let _: Result<TokenAcquisition<usize>, PasswordError> = access.acquire_old(None, old);
+        let _: Result<TokenAcquisition<usize>, PasswordError> = access.acquire_new(Some(c""), new);
+    }
+    let _: fn(&mut Context<'_>) = check;
+}

@@ -709,7 +709,7 @@ Which entry may use the token, and how long can it borrow the bytes?
 - Linux-PAM 1.7.3 [standard items](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_item_types_std.inc.xml#L94-L123)
   describe `PAM_AUTHTOK` as the most recent token passed along the authentication
   stack. Password changes have different semantics, including a separate old
-  token. Pamlume permits token access only in `pam_sm_authenticate`.
+  token. Pamlume permits the authentication token methods only in `pam_sm_authenticate`.
   Dispatch derives permission from the entry itself. Even `pam_sm_setcred`
   gets `WrongCallback` on a token request.
   The [authentication manual](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_sm_authenticate.3.xml)
@@ -1130,3 +1130,28 @@ all cleared before release.
 [Rejected batches and reader unwind](https://github.com/archledger/pamlume/blob/2c658b4149ff21c62c64d7d5fc13d4fc83399459/src/context/conversation.rs#L377-L416)
 also released all tracked allocations. The guest traces alone cannot
 establish allocation counts or physical erasure.
+
+## Password phases and cache reuse
+
+The [module contract](https://man7.org/linux/man-pages/man3/pam_sm_chauthtok.3.html)
+separates readiness from an update. Linux-PAM 1.7.3 [dispatches](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_password.c)
+the update only after a successful preliminary check. A suspended
+[stack](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_dispatch.c)
+can resume at the interrupted module. The [token helper](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_get_authtok.c)
+checks the cache before asking for a replacement and confirmation. A
+mismatch yields 24. Cancellation and a pending conversation can both
+reach the module as 20. A successful acquisition alone proves neither
+confirmation nor a password change.
+
+The development runner requires two synthetic password services in each
+offline guest. Each uses two requisite rules with the second restricted
+to `use_first_pass`. The runner compares ordered callbacks, flags, results
+and per-attempt conversation counts against a separately built C module.
+`stack-password` exercises silent misses, absent and empty values,
+non-UTF-8 cache reuse, failure in each phase, retry after completion and
+a module returning 31 during update. Resumption must call only the second
+module without further conversation. `stack-authtok` also sets `use_authtok`
+on the first rule. It must allow the old password prompt but fail on a
+missing replacement. The driver checks prompt and error message bytes
+in memory and excludes synthetic markers from local log packets.
+These are test requirements. They do not extend the release support table.

@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#[cfg(test)]
+use super::password::tests as native;
 use super::{Callback, Context};
-use crate::native::PAM_AUTHTOK;
-use crate::{native, Error, Status};
+#[cfg(not(test))]
+use crate::native;
+use crate::native::{PAM_AUTHTOK, PAM_OLDAUTHTOK};
+use crate::{Error, Status};
 use std::ffi::{c_int, c_void, CStr};
 use std::marker::PhantomData;
 use std::mem::MaybeUninit;
@@ -58,7 +62,7 @@ impl AuthToken<'_> {
     }
 }
 
-/// The outcome of one [`Context::acquire_token`] request.
+/// The outcome of one authentication or password token request.
 pub enum TokenAcquisition<R> {
     /// The reader's result. Availability alone proves nothing about identity.
     Available(R),
@@ -69,17 +73,17 @@ pub enum TokenAcquisition<R> {
 /// A rejected token operation or a failure accessing `PAM_AUTHTOK`.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum TokenError {
-    /// The current entry point is outside `pam_sm_authenticate`.
+    /// The requested operation belongs to a different callback.
     WrongCallback,
     /// A native failure or missing required output.
     Access(Error),
 }
 
 impl Context<'_> {
-    fn token_handle(&self) -> Result<*mut c_void, TokenError> {
+    fn auth_tokens(&mut self) -> Result<Tokens<'_>, TokenError> {
         match self.callback {
-            Callback::Authenticate => Ok(self.handle.as_ptr()),
-            Callback::Other => Err(TokenError::WrongCallback),
+            Callback::Authenticate => Ok(Tokens::new(self)),
+            Callback::Password(_) | Callback::Other => Err(TokenError::WrongCallback),
         }
     }
 
@@ -115,12 +119,9 @@ impl Context<'_> {
         &mut self,
         read: impl for<'a> FnOnce(AuthToken<'a>) -> R,
     ) -> Result<Option<R>, TokenError> {
-        let handle = self.token_handle()?;
-        let mut slot = MaybeUninit::new(ptr::null());
-        // SAFETY: The authentication handle is exclusive and the output slot writable.
-        let code = unsafe { native::pam_get_item(handle, PAM_AUTHTOK, slot.as_mut_ptr()) };
-        // SAFETY: On success PAM supplies null or a C string stable throughout read.
-        unsafe { read_token(code, &slot, read) }
+        self.auth_tokens()?
+            .cached(Item::Current, read)
+            .map_err(TokenError::Access)
     }
 
     /// Acquires the current authentication token and calls `read` once if available.
@@ -155,21 +156,9 @@ impl Context<'_> {
         prompt: Option<&CStr>,
         read: impl for<'a> FnOnce(AuthToken<'a>) -> R,
     ) -> Result<TokenAcquisition<R>, TokenError> {
-        let result = if self.silent {
-            self.with_cached_token(read)?
-        } else {
-            let handle = self.token_handle()?;
-            let mut slot = MaybeUninit::new(ptr::null());
-            let prompt = prompt.map_or(ptr::null(), CStr::as_ptr);
-            // SAFETY: Authentication is exclusive, the conversation is live, the
-            // slot writable and the independent prompt borrow covers this call.
-            let code =
-                unsafe { native::pam_get_authtok(handle, PAM_AUTHTOK, slot.as_mut_ptr(), prompt) };
-            // SAFETY: A successful non-null result is PAM's stable C string
-            // until read returns. The mutable context borrow excludes replacement.
-            unsafe { read_token(code, &slot, read) }?
-        };
-        acquisition(result, self.silent)
+        self.auth_tokens()?
+            .acquire(Item::Current, prompt, read)
+            .map_err(TokenError::Access)
     }
 
     /// Asks PAM to copy `value` into the current authentication token.
@@ -196,7 +185,7 @@ impl Context<'_> {
     }
 
     fn replace_token(&mut self, value: Option<&CStr>) -> Result<(), TokenError> {
-        let handle = self.token_handle()?;
+        let handle = self.auth_tokens()?.handle.as_ptr();
         write_token(value, |input| {
             // SAFETY: The exclusive authentication handle outlives this call.
             // Input is null or a live C string independent of the replaced item;
@@ -206,10 +195,76 @@ impl Context<'_> {
     }
 }
 
-fn check(code: c_int) -> Result<(), TokenError> {
-    match Status::try_from(code).map_err(TokenError::Access)? {
+pub(super) enum Item {
+    Current,
+    Old,
+}
+
+impl Item {
+    fn code(self) -> c_int {
+        match self {
+            Self::Current => PAM_AUTHTOK,
+            Self::Old => PAM_OLDAUTHTOK,
+        }
+    }
+}
+
+/// One exclusive borrow, shared by the authentication and password adapters.
+pub(super) struct Tokens<'a> {
+    handle: &'a mut ptr::NonNull<c_void>,
+    silent: bool,
+}
+
+impl<'a> Tokens<'a> {
+    pub(super) fn new(ctx: &'a mut Context<'_>) -> Self {
+        Self {
+            handle: &mut ctx.handle,
+            silent: ctx.silent,
+        }
+    }
+
+    pub(super) fn cached<R>(
+        &mut self,
+        item: Item,
+        read: impl for<'b> FnOnce(AuthToken<'b>) -> R,
+    ) -> Result<Option<R>, Error> {
+        let handle = self.handle.as_ptr();
+        let mut slot = MaybeUninit::new(ptr::null());
+        // SAFETY: The module handle is exclusive and the output slot writable.
+        let code = unsafe { native::pam_get_item(handle, item.code(), slot.as_mut_ptr()) };
+        // SAFETY: On success PAM supplies null or a C string stable throughout read.
+        unsafe { read_token(code, &slot, read) }
+    }
+
+    pub(super) fn acquire<R>(
+        &mut self,
+        item: Item,
+        prompt: Option<&CStr>,
+        read: impl for<'b> FnOnce(AuthToken<'b>) -> R,
+    ) -> Result<TokenAcquisition<R>, Error> {
+        let result = if self.silent {
+            self.cached(item, read)?
+        } else {
+            let handle = self.handle.as_ptr();
+            let mut slot = MaybeUninit::new(ptr::null());
+            let prompt = prompt.map_or(ptr::null(), CStr::as_ptr);
+            // SAFETY: The adapters gate item access on the callback.
+            // The handle is exclusive, the conversation is live, the
+            // slot writable and the independent prompt borrow covers this call.
+            let code =
+                unsafe { native::pam_get_authtok(handle, item.code(), slot.as_mut_ptr(), prompt) };
+            // SAFETY: A successful non-null result is PAM's stable C string
+            // until read returns. The mutable context borrow excludes replacement.
+            unsafe { read_token(code, &slot, read) }?
+        };
+        acquisition(result, self.silent)
+    }
+}
+
+fn check(code: c_int) -> Result<(), Error> {
+    match Status::try_from(code)? {
         Status::SUCCESS => Ok(()),
-        status => Err(TokenError::Access(Error::Pam(status))),
+        status => Err(Error::Pam(status)),
     }
 }
 
@@ -217,7 +272,7 @@ fn write_token(
     value: Option<&CStr>,
     set: impl FnOnce(*const c_void) -> c_int,
 ) -> Result<(), TokenError> {
-    check(set(value.map_or(ptr::null(), |s| s.as_ptr().cast())))
+    check(set(value.map_or(ptr::null(), |s| s.as_ptr().cast()))).map_err(TokenError::Access)
 }
 
 /// # Safety
@@ -227,7 +282,7 @@ unsafe fn read_token<T, R>(
     code: c_int,
     slot: &MaybeUninit<*const T>,
     read: impl for<'a> FnOnce(AuthToken<'a>) -> R,
-) -> Result<Option<R>, TokenError> {
+) -> Result<Option<R>, Error> {
     check(code)?;
     // SAFETY: Only success reaches this initialized slot.
     let value = unsafe { slot.assume_init() };
@@ -243,11 +298,11 @@ unsafe fn read_token<T, R>(
     })))
 }
 
-fn acquisition<R>(result: Option<R>, silent: bool) -> Result<TokenAcquisition<R>, TokenError> {
+fn acquisition<R>(result: Option<R>, silent: bool) -> Result<TokenAcquisition<R>, Error> {
     match result {
         Some(value) => Ok(TokenAcquisition::Available(value)),
         None if silent => Ok(TokenAcquisition::Silent),
-        None => Err(TokenError::Access(Error::InvalidOutput)),
+        None => Err(Error::InvalidOutput),
     }
 }
 
@@ -278,7 +333,7 @@ mod tests {
         };
         assert!(bytes == value.to_bytes_with_nul());
         // SAFETY: Only the synthetic owner disposes of the still-live buffer.
-        unsafe { native::release(ptr) };
+        unsafe { crate::native::release(ptr) };
         assert_eq!(probe::finish(), (1, 0));
     }
 
@@ -293,10 +348,7 @@ mod tests {
             acquisition(cached, true),
             Ok(TokenAcquisition::Silent)
         ));
-        assert_eq!(
-            acquisition(cached, false).err(),
-            Some(TokenError::Access(Error::InvalidOutput))
-        );
+        assert_eq!(acquisition(cached, false).err(), Some(Error::InvalidOutput));
     }
 
     #[test]
@@ -339,7 +391,7 @@ mod tests {
             let mut called = false;
             // SAFETY: No failure status requires initialized output.
             let result = unsafe { read_token(code, &slot, |_| called = true) };
-            assert_eq!(result, Err(TokenError::Access(error)));
+            assert_eq!(result, Err(error));
             assert!(!called);
         }
     }

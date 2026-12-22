@@ -246,7 +246,7 @@ class RunnerTests(unittest.TestCase):
             "Password": ("pam_sm_chauthtok",),
         }
         cases = run.compile_cases()
-        self.assertEqual(len(cases), 93)
+        self.assertEqual(len(cases), 133)
         names = [name for name, *_ in cases]
         for required in ("README Session", "rejected missing close_session",
                          "rejected missing set_credentials", "renamed Session 2021",
@@ -258,6 +258,10 @@ class RunnerTests(unittest.TestCase):
                 self.assertIn(f"rejected prompt {name} {edition}", names)
             for name in ("escape", "get", "bytes", "overlap", "Send", "Sync"):
                 self.assertIn(f"rejected batch {name} {edition}", names)
+            for role in ("old", "new"):
+                for name in ("Clone", "Copy", "Debug", "Display", "Send", "Sync",
+                             "escape", "bytes", "overlap", "substitute"):
+                    self.assertIn(f"rejected password {role} {name} {edition}", names)
             seen = []
             for _, source, symbols, opts in cases:
                 if opts.get("edition", "2021") != edition:
@@ -683,6 +687,7 @@ time.sleep(6)
             "stack-full", "stack-session", "stack-repeat", "stack-missing", "stack-empty",
             "stack-parallel", "stack-required", "stack-sufficient", "stack-optional",
             "stack-prelim-stop", "stack-user", "stack-message", "stack-env", "stack-data",
+            "stack-password", "stack-authtok",
             "stack-token", "stack-first", "stack-reply", "stack-prompt", "stack-conversation",
         })
         selected_digest = "a" * 64
@@ -979,6 +984,25 @@ time.sleep(6)
                 with self.subTest(index=i), self.assertRaises(ValueError):
                     altered = rows[:i] + [replacement] + rows[i + 1:]
                     policies.check_stack(case, digest, head + "".join(altered), "")
+
+    def test_password_transcripts(self):
+        digest = "d" * 64
+        for name in ("stack-password", "stack-authtok"):
+            head = f"identity {name} {digest} 12:1 99\n"
+            rows = "".join(f"1 {line}\n" for line in policies.EXPECTED[name]["1"])
+            policies.check_stack(name, digest, head + rows, "")
+            for bad in (rows.replace(" B ", " A "), rows.replace(" 20\n", " 31\n"),
+                        rows.replace("prompts ", "prompts 9"), rows + "1 extra\n"):
+                with self.assertRaises(ValueError):
+                    policies.check_stack(name, digest, head + bad, "")
+            with self.assertRaises(ValueError):
+                policies.check_stack(name, digest, head + rows, "diagnostic")
+        events = policies.EXPECTED["stack-password"]["1"]
+        resume = events.index("result pam_chauthtok 32 31")
+        self.assertEqual(events[resume + 1:resume + 3],
+                         ["prompts 3", "event pam_sm_chauthtok B 8224 6 1 6"])
+        self.assertIn("result pam_chauthtok 0 24", events)
+        self.assertIn("result pam_chauthtok 0 7", events)
 
     def test_token_transcripts(self):
         digest = "a" * 64

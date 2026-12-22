@@ -31,12 +31,14 @@
 //! A zero count permits a null vector.
 //!
 //! Use the entry matching the native operation. Only `pam_sm_authenticate`
-//! permits current token access. Keep PAM-owned strings readable and immutable
-//! throughout each reader, with no re-entry even from destructors or panic
-//! hooks. Keep prompts, assignment inputs and conversation allocations
+//! permits the authentication token methods. Only `pam_sm_chauthtok`
+//! permits [phase-specific password operations](PasswordAccess).
+//! Keep PAM-owned strings readable and immutable throughout each reader,
+//! with no re-entry even from destructors or panic hooks. Keep prompts, assignment inputs and conversation allocations
 //! independent of items that may be overwritten or freed. Leave disposal of
 //! PAM's token to PAM. Callers must protect their own inputs and any copies
-//! they make of [`AuthToken::expose_bytes`] or [`Reply::expose_bytes`].
+//! they make of [`AuthToken::expose_bytes`], [`OldPassword::expose_bytes`],
+//! [`NewPassword::expose_bytes`] or [`Reply::expose_bytes`].
 //!
 //! [`Context::set_data`] and [`Context::with_data`] are unsafe. A data name
 //! carries no type information. Before even a lookup expected to miss, prove
@@ -52,6 +54,7 @@
 //! Pamlume cannot detect the attempt or pin the module.
 //!
 //! [`Context::acquire_user`], [`Context::acquire_token`],
+//! [`PasswordAccess::acquire_old`], [`PasswordAccess::acquire_new`],
 //! [`Context::prompt`], [`Context::converse`], [`Context::info`] and
 //! [`Context::error`] can invoke the application's conversation. Keep
 //! the handle's active `PAM_CONV` item aligned and initialized, with a
@@ -112,7 +115,8 @@ mod status;
 
 pub use context::{
     Arguments, AuthToken, Context, ConversationError, Echo, EnvError, Message, MessageOutcome,
-    PromptOutcome, Replies, Reply, TokenAcquisition, TokenError, UserAcquisition,
+    NewPassword, OldPassword, PasswordAccess, PasswordError, PromptOutcome, Replies, Reply,
+    TokenAcquisition, TokenError, UserAcquisition,
 };
 pub use flags::{
     AccountFlags, AuthFlags, CredentialFlags, CredentialOperation, PasswordFlags, PasswordPhase,

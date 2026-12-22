@@ -167,6 +167,90 @@ fn rejects_tokens(ctx: &mut Context<'_>) -> bool {
         && clear == Err(TokenError::WrongCallback)
 }
 
+fn passwords(ctx: &mut Context<'_>, action: i32, bits: i32, second: bool) -> Status {
+    use super::PasswordError::{Access, WrongPhase};
+    use super::TokenAcquisition::{Available, Silent};
+
+    // Scenario numbers correspond to password_case in the independent driver.
+    const MISSING_OLD: i32 = 702;
+    const STOP: i32 = 703;
+    const EMPTY: i32 = 708;
+    const PAUSE: i32 = 709;
+    const MISSING_NEW: i32 = 711;
+    let preliminary = bits & 0x4000 != 0;
+    let silent = bits & 0x8000 != 0;
+    let missing_old = action == MISSING_OLD;
+    let missing_new = action == MISSING_NEW;
+    let old_bytes: &[u8] = if action == EMPTY {
+        b""
+    } else {
+        b"\xffold-marker"
+    };
+    let new_bytes: &[u8] = if action == EMPTY {
+        b""
+    } else {
+        b"\xfenew-marker"
+    };
+    let old = |v: super::OldPassword<'_>| v.expose_bytes() == old_bytes;
+    let new = |v: super::NewPassword<'_>| v.expose_bytes() == new_bytes;
+    let Ok(mut access) = ctx.password() else {
+        return Status::SERVICE_ERR;
+    };
+    let old_present = !silent && !missing_old && (second || !preliminary);
+    if access.with_cached_old(old) != Ok(old_present.then_some(true)) {
+        return Status::SERVICE_ERR;
+    }
+    let mut unexpected = false;
+    let mut reads = 0;
+    let acquired = if preliminary {
+        if access.with_cached_new(|_| unexpected = true) != Err(WrongPhase)
+            || access.acquire_new(None, |_| unexpected = true).err() != Some(WrongPhase)
+            || unexpected
+        {
+            return Status::SERVICE_ERR;
+        }
+        if !second && missing_old {
+            return Status::SUCCESS;
+        }
+        access.acquire_old((action != EMPTY).then_some(c"Prior %s %%: "), |v| {
+            reads += 1;
+            old(v)
+        })
+    } else {
+        let present = !silent && !missing_new && second;
+        if access.acquire_old(None, |_| unexpected = true).err() != Some(WrongPhase)
+            || unexpected
+            || access.with_cached_new(new) != Ok(present.then_some(true))
+        {
+            return Status::SERVICE_ERR;
+        }
+        if !second && missing_new {
+            return Status::SUCCESS;
+        }
+        access.acquire_new((action != EMPTY).then_some(c"Next %s %%: "), |v| {
+            reads += 1;
+            new(v)
+        })
+    };
+    let cached = if preliminary {
+        access.with_cached_old(old)
+    } else {
+        access.with_cached_new(new)
+    };
+    match acquired {
+        Ok(Available(true)) if !silent && reads == 1 && cached == Ok(Some(true)) => {}
+        Ok(Silent) if silent && reads == 0 && cached == Ok(None) => {}
+        Err(Access(Error::Pam(code))) if reads == 0 && cached == Ok(None) => return code,
+        _ => return Status::SERVICE_ERR,
+    }
+    match (preliminary, second, action) {
+        (true, _, STOP) => Status::TRY_AGAIN,
+        (false, true, PAUSE) => Status::INCOMPLETE,
+        (false, true, _) => Status::PERM_DENIED,
+        _ => Status::SUCCESS,
+    }
+}
+
 fn tokens(ctx: &mut Context<'_>, first: bool, bits: i32) -> Result<bool, TokenError> {
     use TokenAcquisition::{Available, Silent};
 
@@ -360,6 +444,19 @@ pub(super) fn event(
         (a, Ok(s)) if s == c"pamlume-test" && a == direct => 1,
         (a, Ok(s)) if first && a == [c"A", s, c"use_first_pass"] => i32::from(b'A'),
         (_, _) if first => -1,
+        ([tag, name, option], Ok(s))
+            if *name == s
+                && *tag == c"B"
+                && *option == c"use_first_pass"
+                && (s == c"stack-password" || s == c"stack-authtok") =>
+        {
+            i32::from(b'B')
+        }
+        ([tag, name, option], Ok(s))
+            if *name == s && *tag == c"A" && *option == c"use_authtok" && s == c"stack-authtok" =>
+        {
+            i32::from(b'A')
+        }
         ([tag, name], Ok(s)) if *name == s && *tag == c"A" => i32::from(b'A'),
         ([tag, name], Ok(s)) if *name == s && *tag == c"B" => i32::from(b'B'),
         _ => -1,
@@ -396,7 +493,17 @@ pub(super) fn event(
         args,
         items,
     );
-    let status = if acquiring {
+    let status = if op != 5 && !matches!(ctx.password(), Err(TokenError::WrongCallback)) {
+        Status::SERVICE_ERR
+    } else if service.as_deref() == Ok(c"stack-password")
+        || service.as_deref() == Ok(c"stack-authtok")
+    {
+        if op == 5 && rejects_tokens(ctx) && (700..=712).contains(&action) {
+            passwords(ctx, action, bits, args == i32::from(b'B'))
+        } else {
+            Status::SERVICE_ERR
+        }
+    } else if acquiring {
         match (op, detail) {
             (5, 1) => Status::SUCCESS,
             (0, _) | (5, 2) => acquire(ctx, action),

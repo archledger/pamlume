@@ -87,6 +87,14 @@ static void verify_policy(const char *path, const char *service)
         expect_rule(file, "auth required " MODULE " A ", service);
     } else if (!strcmp(service, "stack-first")) {
         expect_bytes(file, "auth required " MODULE " A stack-first use_first_pass\n");
+    } else if (!strcmp(service, "stack-password") || !strcmp(service, "stack-authtok")) {
+        expect_bytes(file, "password requisite " MODULE " A ");
+        expect_bytes(file, service);
+        if (!strcmp(service, "stack-authtok"))
+            expect_bytes(file, " use_authtok");
+        expect_bytes(file, "\npassword requisite " MODULE " B ");
+        expect_bytes(file, service);
+        expect_bytes(file, " use_first_pass\n");
     } else if (!strcmp(service, "stack-prelim-stop")) {
         expect_rule(file, "password required " MODULE " A ", service);
     } else if (!strcmp(service, "stack-required") || !strcmp(service, "stack-sufficient") ||
@@ -213,6 +221,7 @@ static _Thread_local int script = DISCONNECTED;
 static _Thread_local int calls, prompts;
 static _Thread_local int handle_id, returns;
 static _Thread_local int user_selector;
+static _Thread_local int password_selector, password_step, password_last;
 static _Thread_local int message_selector;
 static _Thread_local bool parallel, env_case, data_case;
 static pthread_barrier_t rendezvous;
@@ -232,6 +241,13 @@ int pamlume_test_event(const void *origin, int op, int bits, int unknown, int si
         assert(event.owner && calls == returns + 1 && script >= 0);
         assert(op >= AUTH && op < COUNT && (args == 'A' || args == 'B'));
         assert(items >= 0);
+        if (password_selector) {
+            assert(op == TOKEN && items == 1 && password_step <= password_last);
+            assert(args == (password_step % 2 ? 'B' : 'A'));
+            assert((bits & (PAM_PRELIM_CHECK | PAM_UPDATE_AUTHTOK)) ==
+                   (password_step < 2 ? PAM_PRELIM_CHECK : PAM_UPDATE_AUTHTOK));
+            return password_selector;
+        }
         if (user_selector) {
             assert(args == 'A' && (op == AUTH || op == TOKEN));
             return user_selector;
@@ -298,6 +314,8 @@ void pamlume_test_return(int status)
         return;
     bool preliminary = user_selector && event.op == TOKEN && (event.bits & PAM_PRELIM_CHECK);
     int expected = event.args == 'B' || preliminary ? PAM_SUCCESS : script;
+    if (password_selector)
+        expected = password_step++ == password_last ? script : PAM_SUCCESS;
     if (script == CHECK_TOKEN) {
         assert(event.op == AUTH && event.args == 'A' && event.items == 1);
         expected = PAM_PERM_DENIED;
@@ -475,6 +493,7 @@ static int step(pam_handle_t *handle, int op, int flags, int action)
 #include "token.h"
 #include "reply.h"
 #include "prompt.h"
+#include "password.h"
 #include "conversation.h"
 
 static void expect_env(pam_handle_t *handle, const char *key, const char *expected)
@@ -622,6 +641,8 @@ int main(int argc, char **argv)
             message_stack();
         } else if (!strcmp(name, "stack-token") || !strcmp(name, "stack-first")) {
             token_stack(name);
+        } else if (!strcmp(name, "stack-password") || !strcmp(name, "stack-authtok")) {
+            password_stack(name);
         } else if (!strcmp(name, "stack-conversation")) {
             conversation_stack(name);
         } else if (!strcmp(name, "stack-reply")) {

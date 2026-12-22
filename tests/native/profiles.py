@@ -18,12 +18,12 @@ DIRECTORY = Path(__file__).resolve().with_name("profiles")
 DEFAULT = "arch-x86_64-gnu"
 # Pin the complete reviewed file, including field types, paths, inventory and order.
 APPROVED = {
-    DEFAULT: "79fd03fc20dd48679087e62a1b265a958d005ed5c6df9d0d33cdf07e0a59d960",
-    "arch-1.7.4-x86_64-gnu": "6c319e19ca510d992f3b847fe1eb787e8291b2d5b266150c139b7d0e23fd76c0",
-    "debian-forky-aarch64-gnu": "c0336372aea1995b0001812ac7cecee7c6a8aee92e62096a65260a5071c21b8d",
-    "debian-forky-x86_64-gnu": "ce8540be75267f12a6cb5b7327e7c43de5e5e5844af5d71977c463e426a808a8",
-    "ubuntu-26.10-x86_64-gnu": "ed095dfb5607ea09870bcc19161cf720f0774a1d7394663c122b59002db3b8ab",
-    "fedora-44-x86_64-gnu": "128f63912979c4f454fde99a26786d80092bebb776791ec41fb383fbd3d096bc",
+    DEFAULT: "505ed2a1df58ca10a61623391d1f6e6275c2216ecfa94a9ba7a97c72beedf83f",
+    "arch-1.7.4-x86_64-gnu": "2285da8c84bd3fc905ba98daa7fa15c365c35506552a75c4d7a7be67504dcffa",
+    "debian-forky-aarch64-gnu": "d6813d7a7813a9deb13e89c2f9787499892660457de9f5dbb492a8588b9c4eab",
+    "debian-forky-x86_64-gnu": "a70b61654252662a0fab8d2e59561b7cae5017d0ce7c653d02d00e443638f26b",
+    "ubuntu-26.10-x86_64-gnu": "61d04125ccf591824f56570077447b8d6fd4e702ed893704f61c29595e159f5f",
+    "fedora-44-x86_64-gnu": "65395742e977f4d8990cbba3b44b80fbfd14e8bc01cd36b4840f3f112fc8b88e",
 }
 
 
