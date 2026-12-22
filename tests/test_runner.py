@@ -12,6 +12,7 @@ import unittest
 from contextlib import redirect_stderr
 from dataclasses import replace
 from pathlib import Path
+from string import Template
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -101,6 +102,30 @@ class RunnerTests(unittest.TestCase):
                 if package == "pam-libs":
                     libraries.append("libeconf.so.0")
                 self.assertCountEqual(profile.runtime, [loader, *(f"{directory}/{lib}" for lib in libraries)])
+
+    def test_profile_inventory_dpkg_architecture(self):
+        for name, arch, other in (
+            ("debian-forky-aarch64-gnu", "arm64", "amd64"),
+            ("debian-forky-x86_64-gnu", "amd64", "arm64"),
+            ("ubuntu-26.10-x86_64-gnu", "amd64", "arm64"),
+        ):
+            profile = run.profiles.load_profile(name)
+
+            def query(tool, option, *args):
+                if tool == profile.pkg_config:
+                    return profile.pam_version
+                template = Template(args[0].removeprefix("-f="))
+                return "".join(template.substitute(Package=p, Version=profile.packages[p],
+                                                   Architecture=pam_arch if p == "libpam0g" else arch)
+                               for p in args[1:])
+
+            with self.subTest(name=name):
+                pam_arch = arch
+                self.assertEqual(profile.validate_packages(query),
+                                 [f"{p} {v}" for p, v in profile.packages.items()])
+                pam_arch = other
+                with self.assertRaisesRegex(ValueError, "package set"):
+                    profile.validate_packages(query)
 
     def test_fedora_requires_enforcing(self):
         fedora = run.profiles.load_profile("fedora-44-x86_64-gnu")

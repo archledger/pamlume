@@ -133,20 +133,27 @@ class RuntimeProfile:
                 selected = Path(version("cc", f"-print-file-name={path.name}"))
                 if not selected.is_absolute() or selected.resolve(strict=True) != path.resolve(strict=True):
                     raise ValueError(f"unexpected linker input: {name}")
+        return self.validate_packages(version)
+
+    def validate_packages(self, version):
+        prefix = ""
         if self.rpm_inventory_sha256:
             # Offline Fedora media contain the verified RPM inventory without an installed database.
             path = trusted_file("/usr/share/guest-packages.json", self.rpm_inventory_sha256)
             inventory = json.loads(path.read_bytes(), object_pairs_hook=unique_fields)
             packages = [f"{name} {inventory[name]['Version']}" for name in self.packages]
         elif "/usr/bin/dpkg-query" in self.tools:
-            packages = sorted(version("dpkg-query", "-W", "-f=${Package} ${Version}\n",
-                                      *self.packages).splitlines())
+            arch = {"x86_64": "amd64", "aarch64": "arm64"}[self.architecture]
+            prefix = f"{arch} "
+            fields = "-f=${Architecture} ${Package} ${Version}\n"
+            packages = sorted(version("dpkg-query", "-W", fields, *self.packages).splitlines())
         else:
             packages = version("pacman", "-Q", *self.packages).splitlines()
-        if (packages != [f"{k} {v}" for k, v in self.packages.items()]
+        expected = [f"{k} {v}" for k, v in self.packages.items()]
+        if (packages != [prefix + row for row in expected]
                 or version(self.pkg_config, "--modversion", "pam") != self.pam_version):
             raise ValueError("unexpected native package set")
-        return packages
+        return expected
 
 
 def unique_fields(pairs):

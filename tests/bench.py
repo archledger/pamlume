@@ -160,6 +160,23 @@ def measure(driver, modules, environment):
     return data
 
 
+def frequency_policy(root):
+    try:
+        policies = sorted(root.iterdir())
+    except OSError:
+        return "unavailable in guest"
+    governors = []
+    for policy in policies:
+        if not re.fullmatch(r"policy[0-9]+", policy.name):
+            continue
+        try:
+            governor = (policy / "scaling_governor").read_text(encoding="ascii").strip()
+        except (OSError, UnicodeError):
+            governor = ""
+        governors.append(f"{policy.name}={governor or 'unavailable'}")
+    return ", ".join(governors) or "unavailable in guest"
+
+
 def main():
     require_guest(os.environ)
     args = SimpleNamespace(command="bench", profile="release", toolchain="stable")
@@ -179,7 +196,8 @@ def main():
                     cpu=re.search(r"^model name\s*:\s*(.+)$", Path("/proc/cpuinfo").read_text(),
                                   re.MULTILINE)[1],
                     os=os.uname().sysname, kernel=os.uname().release,
-                    frequency_policy="unavailable in guest", ld=run.version("ld", "-v"),
+                    frequency_policy=frequency_policy(Path("/sys/devices/system/cpu/cpufreq")),
+                    ld=run.version("ld", "-v"),
                     driver_sha256=isolate.digest(driver), reference_flags=REFERENCE_FLAGS)
     summary = {}
     for label, series in data.items():

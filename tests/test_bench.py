@@ -2,8 +2,31 @@
 """Offline tests for the benchmark contract. No native execution."""
 
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import bench
+
+
+class FrequencyPolicyTests(unittest.TestCase):
+    def test_reports_each_governor(self):
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            for name, governor in (("policy4", "schedutil"), ("policy0", "performance")):
+                (root / name).mkdir()
+                (root / name / "scaling_governor").write_text(governor + "\n")
+            self.assertEqual(bench.frequency_policy(root), "policy0=performance, policy4=schedutil")
+
+    def test_unavailable_policies(self):
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch) / "cpufreq"
+            self.assertEqual(bench.frequency_policy(root), "unavailable in guest")
+            (root / "policy0").mkdir(parents=True)
+            (root / "policy1" / "scaling_governor").mkdir(parents=True)
+            (root / "policy2").mkdir()
+            (root / "policy2" / "scaling_governor").write_text("powersave\n")
+            self.assertEqual(bench.frequency_policy(root),
+                             "policy0=unavailable, policy1=unavailable, policy2=powersave")
 
 
 class ComparisonTests(unittest.TestCase):

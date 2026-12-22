@@ -4,9 +4,12 @@ Take a `&mut impl UserSource` in the function that decides how to handle a
 name. The module passes its borrowed `Context`. A test can pass a script
 instead. Use `DisplaySink` separately for code that sends notices or errors.
 
-For a downstream integration test, copy `tests/support/script.rs` from the
-same revision into your project's `tests/support/` directory. Save the
-example below as `tests/downstream.rs` and run `cargo test --test downstream`.
+For a downstream integration test, pin the Pamlume GitHub dependency's
+`rev` to a full commit hash that includes `UserSource`, `DisplaySink` and
+`tests/support/script.rs`. The v0.1.0 pin in [Getting started](getting-started.md)
+predates all three. Copy `tests/support/script.rs` from that same pinned
+commit into your project's `tests/support/` directory. Save the example
+below as `tests/downstream.rs` and run `cargo test --test downstream`.
 
 The script uses only Pamlume and the standard library. Each instance consumes one
 queue in order. It checks the operation, display style and optional prompt,

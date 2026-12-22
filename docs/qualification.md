@@ -7,14 +7,16 @@ and select the exact [guest profile](../tests/native/profiles/). The
 runner needs no installed modules, test subject accounts or changes to
 system PAM policy. Prepare both toolchains for the guest architecture.
 Use the default Rustup home for 1.88.0. If stable has a separate home,
-set `stable_home` to its absolute path. Run each toolchain in a
-fresh guest if the images carry only one toolchain each.
+set `stable_home` to its absolute path. The runner tests select stable
+when `RUSTUP_HOME` is set and 1.88.0 when it is unset.
+
+Define this function in each guest from the checkout root.
 
 ```sh
 set -eu
 guest=arch-x86_64-gnu  # replace with the selected profile filename without .json
-for toolchain in 1.88.0 stable
-do
+qualify() (
+    toolchain=$1
     if [ "$toolchain" = stable ]; then
         export RUSTUP_HOME="${stable_home:-$HOME/.rustup}"
     else
@@ -25,7 +27,16 @@ do
     do
         python3 -B tests/run.py all --toolchain "$toolchain" --profile "$build" --profile-id "$guest"
     done
-done
+)
+```
+
+On a single image with both toolchains, run both commands. On split
+images, run only `qualify 1.88.0` in the minimum-toolchain guest and
+only `qualify stable` in the stable guest.
+
+```sh
+qualify 1.88.0
+qualify stable
 ```
 
 Only the unit tests use `PAMLUME_TEST_PROFILE_ID`. The runner uses
@@ -50,7 +61,8 @@ inventory describes the test inputs, including unpacked packages.
   payload and inventory entry in the reference guest. Its archive SHA-256 is
   `6fd2ce7610610e8010885e6a9c355cbbec1a68ba9dfd31030c5b678232ef4dcf`.
 - Debian and Ubuntu use [dpkg-query](https://manpages.debian.org/testing/dpkg/dpkg-query.1.en.html)
-  against the unpacked packages. Preserve the loader symlink to the exact
+  to check the name, version and binary architecture (`amd64` or `arm64`)
+  of each unpacked package. Preserve the loader symlink to the exact
   multiarch file in `loader_source`. The sandbox mounts that file at the
   interpreter path required by the executable.
   [Debian testing](https://www.debian.org/releases/forky/) has no fixed
