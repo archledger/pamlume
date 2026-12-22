@@ -81,6 +81,7 @@ class RunnerTests(unittest.TestCase):
             "arch-1.7.4-x86_64-gnu": ("pam", "1.7.4-1", "x86_64", "/usr/lib"),
             "debian-forky-aarch64-gnu": ("libpam0g", "1.7.0-8", "aarch64", "/usr/lib/aarch64-linux-gnu"),
             "debian-forky-x86_64-gnu": ("libpam0g", "1.7.0-8", "x86_64", "/usr/lib/x86_64-linux-gnu"),
+            "ubuntu-26.10-x86_64-gnu": ("libpam0g", "1.7.0-5ubuntu4", "x86_64", "/usr/lib/x86_64-linux-gnu"),
         }
         self.assertEqual(run.profiles.APPROVED.keys(), guests.keys())
         for name, (package, version, arch, directory) in guests.items():

@@ -22,6 +22,7 @@ APPROVED = {
     "arch-1.7.4-x86_64-gnu": "277d752b2ff58ae8cb8d6b184c23348f00ef871f91869c17dbfb20766607af7c",
     "debian-forky-aarch64-gnu": "431673f8bed47a3d0c058628bb662e7f832e5433cbb6b3ae1fe8852965901a3f",
     "debian-forky-x86_64-gnu": "93f6c587e6f5295c8e09b9fd9a24c9d13047cb1016f3176f518b8009ddedaa62",
+    "ubuntu-26.10-x86_64-gnu": "3e005f8da74846612bcea109f2265dc9f95e6e026417f3e073d8ca69efade236",
 }
 
 
