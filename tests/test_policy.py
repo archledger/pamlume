@@ -38,6 +38,16 @@ def write(root: Path, name: str, contents: str) -> None:
     path.write_text(contents, encoding="utf-8")
 
 
+def make_checkout(tmp: str) -> Path:
+    root = Path(tmp) / "checkout"
+    write(root, "Cargo.toml", MANIFEST)
+    write(root, "Cargo.lock", LOCK)
+    write(root, ".github/workflows/ci.yml", WORKFLOW)
+    subprocess.run(["git", "init", "--quiet"], cwd=root, check=True)
+    subprocess.run(["git", "add", "--all"], cwd=root, check=True)
+    return root
+
+
 class PolicyTests(unittest.TestCase):
     def test_rejects_policy_drift(self) -> None:
         cases = (
@@ -104,17 +114,57 @@ class PolicyTests(unittest.TestCase):
         )
         for label, name, modified, reason in cases:
             with self.subTest(case=label), TemporaryDirectory() as tmp:
-                root = Path(tmp) / "checkout"
-                write(root, "Cargo.toml", MANIFEST)
-                write(root, "Cargo.lock", LOCK)
-                write(root, ".github/workflows/ci.yml", WORKFLOW)
+                root = make_checkout(tmp)
                 write(Path(tmp), "downstream/Cargo.toml", MANIFEST +
                       '\n[dependencies]\npamlume = { path = "../checkout" }\n')
-                subprocess.run(["git", "init", "--quiet"], cwd=root, check=True)
-                subprocess.run(["git", "add", "--all"], cwd=root, check=True)
                 self.assertEqual(check_policy(root), [])
 
                 write(root, name, modified)
                 subprocess.run(["git", "add", "--", name], cwd=root, check=True)
                 errors = check_policy(root)
                 self.assertTrue(any(error.startswith(reason) for error in errors), errors)
+
+    def test_rejects_cargo_config_overrides(self) -> None:
+        cases = (
+            ("patch", '[patch.crates-io]\nextra = { path = "../extra" }\n'),
+            ("paths", 'paths = ["../extra"]\n'),
+            ("include", 'include = ["overrides.toml"]\n'),
+        )
+        for name in (".cargo/config.toml", ".cargo/config"):
+            for key, modified in cases:
+                with self.subTest(name=name, key=key), TemporaryDirectory() as tmp:
+                    root = make_checkout(tmp)
+                    write(root, name, '[build]\njobs = 1\n')
+                    subprocess.run(["git", "add", "--", name], cwd=root, check=True)
+                    self.assertEqual(check_policy(root), [])
+
+                    write(root, name, modified)
+                    errors = check_policy(root)
+                    self.assertTrue(any(error.startswith(f"{name}: {key}") for error in errors), errors)
+
+    def test_rejects_cyclic_policy_paths(self) -> None:
+        for name in ("Cargo.toml", "Cargo.lock", ".cargo/config.toml", ".cargo/config",
+                     ".github/workflows/ci.yml", ".cargo"):
+            with self.subTest(name=name), TemporaryDirectory() as tmp:
+                root = make_checkout(tmp)
+                self.assertEqual(check_policy(root), [])
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.unlink(missing_ok=True)
+                path.symlink_to(path.name)
+                subprocess.run(["git", "add", "--", name], cwd=root, check=True)
+
+                errors = check_policy(root)
+                self.assertIn(f"{name}: symbolic links are forbidden", errors)
+
+    def test_rejects_cyclic_parent_directory(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = make_checkout(tmp)
+            self.assertEqual(check_policy(root), [])
+            parent = root / ".github"
+            parent.rename(root / "previous-workflows")
+            parent.symlink_to(parent.name, target_is_directory=True)
+
+            errors = check_policy(root)
+            self.assertTrue(any(error.startswith(".github/workflows/ci.yml: cannot resolve path")
+                                for error in errors), errors)

@@ -24,9 +24,19 @@ REGISTRY_PUBLISH = re.compile(
 )
 
 
+def check_file_path(path: Path, name: str, errors: list[str]) -> bool:
+    try:
+        if not path.is_symlink() and path.resolve(strict=True) == path:
+            return True
+    except (OSError, RuntimeError) as error:
+        errors.append(f"{name}: cannot resolve path: {error}")
+        return False
+    errors.append(f"{name}: symbolic links are forbidden")
+    return False
+
+
 def read_toml(path: Path, name: str, errors: list[str]) -> dict:
-    if path.resolve() != path:
-        errors.append(f"{name}: symbolic links are forbidden")
+    if not check_file_path(path, name, errors):
         return {}
     try:
         with path.open("rb") as stream:
@@ -85,8 +95,7 @@ def check_manifest(root: Path, name: str, errors: list[str]) -> dict:
 
 def check_workflow(root: Path, name: str, errors: list[str]) -> None:
     path = root / name
-    if path.resolve() != path:
-        errors.append(f"{name}: symbolic links are forbidden")
+    if not check_file_path(path, name, errors):
         return
     try:
         workflow = path.read_text(encoding="utf-8")
@@ -100,7 +109,10 @@ def check_workflow(root: Path, name: str, errors: list[str]) -> None:
 
 def check_policy(root: Path) -> list[str]:
     """Inspect tracked files using the worktree contents, without running Cargo."""
-    root = root.resolve()
+    try:
+        root = root.resolve(strict=True)
+    except (OSError, RuntimeError) as error:
+        return [f"cannot resolve checkout: {error}"]
     try:
         tracked = subprocess.run(
             ["git", "ls-files", "--cached", "-z"], cwd=root, capture_output=True, check=True,
@@ -125,6 +137,14 @@ def check_policy(root: Path) -> list[str]:
                 errors.append(f"{name}: additional manifest violates the one-package policy")
         elif path.name == "Cargo.lock" and name != "Cargo.lock":
             errors.append(f"{name}: additional lockfile violates the one-package policy")
+        elif path.parent.name == ".cargo" and path.name in ("config", "config.toml"):
+            config = read_toml(root / name, name, errors)
+            for key in ("patch", "paths", "include"):
+                if key in config:
+                    errors.append(f"{name}: {key} is forbidden in tracked Cargo configuration")
+        elif path.name == ".cargo":
+            if check_file_path(root / name, name, errors):
+                errors.append(f"{name}: Cargo configuration directory cannot be a tracked entry")
         elif path.parent == Path(".github/workflows") and path.suffix in (".yml", ".yaml"):
             check_workflow(root, name, errors)
 

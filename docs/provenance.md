@@ -44,11 +44,14 @@ exact Git commit, and `cargo package` can still assemble a local archive.
 
 From a Git checkout, run `python3 -B tests/policy.py` and
 `python3 -B -m unittest discover -s tests -p 'test_policy.py'`. The check reads
-tracked manifests and the lockfile before invoking Cargo. It rejects dependency
-declarations even when a feature or target is inactive. Offline metadata with
-all features enabled corroborates the result by requiring one local package and
-zero dependency edges. The check applies to Pamlume's own checkout. A downstream
-project lives outside that tree and may pin Pamlume as a dependency.
+tracked manifests, Cargo configuration and the lockfile before invoking Cargo.
+It rejects dependency declarations even when a feature or target is inactive,
+and rejects config patches, path overrides and config includes. Offline
+metadata with all features enabled corroborates the result by requiring one
+local package and zero dependency edges. The check applies to Pamlume's own
+checkout. A downstream project lives outside that tree and may pin Pamlume as a
+dependency.
+[Cargo configuration reference](https://doc.rust-lang.org/cargo/reference/config.html),
 [Cargo metadata reference](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html)
 
 CI runs these checks on Rust 1.88.0 and stable. It builds with an empty Cargo
