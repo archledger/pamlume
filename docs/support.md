@@ -68,3 +68,10 @@ The “Module conversations” section in `docs/evidence.md` covers a
 separate run on 2026-12-22 at [`2c658b4`](https://github.com/archledger/pamlume/commit/2c658b4149ff21c62c64d7d5fc13d4fc83399459).
 All six profiles passed the additional reply transfer, single prompt
 and bounded text conversation cases. These results leave v0.1.0 unchanged.
+
+On 2026-12-22, all six profiles passed the native
+[password cases at `225bc4b`](https://github.com/archledger/pamlume/blob/225bc4b20ba1adf7c3c03aa7f763800f96ee1777/docs/evidence.md#password-phases-and-cache-reuse)
+and [transaction cleanup checks at `22cfc1f`](https://github.com/archledger/pamlume/blob/22cfc1fa5522b3eeee40bc9c357d035b99039970/docs/evidence.md#transaction-cleanup-checks).
+The second run repeated the compile inventory only on x86-64. The
+separate Arch x86-64 lifetime check adds no builds to the final-dispatch
+exception. The v0.1.0 support table remains unchanged.

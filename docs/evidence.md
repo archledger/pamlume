@@ -1196,3 +1196,68 @@ assignments and refusals are policy inputs only. No typed data crosses
 a service assignment in these tests. These checks do not extend
 [final-dispatch eligibility](../README.md#final-dispatch-only) to any
 build. Independent loader and lifetime evidence remains necessary.
+
+## Password and transaction data results
+
+On 2026-12-22, [M4 `225bc4b`](https://github.com/archledger/pamlume/commit/225bc4b20ba1adf7c3c03aa7f763800f96ee1777)
+and [M5 `22cfc1f`](https://github.com/archledger/pamlume/commit/22cfc1fa5522b3eeee40bc9c357d035b99039970)
+passed all 31 native cases (10 direct and 21 private services)
+in each of 24 combinations per revision. Both used Rust 1.88.0 and
+1.100.1 in debug and release. Each compiler passed 46 runner tests
+per profile. The [M4](https://github.com/archledger/pamlume/tree/225bc4b20ba1adf7c3c03aa7f763800f96ee1777/tests/native/profiles)
+and [M5](https://github.com/archledger/pamlume/tree/22cfc1fa5522b3eeee40bc9c357d035b99039970/tests/native/profiles)
+inventories match across all six profiles. The five x86-64 profiles
+covered Arch with PAM 1.7.3 and 1.7.4, Debian testing, Ubuntu 26.10 and
+Fedora 44 with SELinux enforcing. QEMU TCG emulated Debian testing on ARM64.
+
+All 24 M4 builds and the 20 x86-64 M5 builds passed the
+[133 compile cases](https://github.com/archledger/pamlume/blob/225bc4b20ba1adf7c3c03aa7f763800f96ee1777/tests/run.py#L393-L443)
+with 43 successful builds and 90 expected rejections. M5 did not repeat
+the compile inventory on ARM64.
+
+In all 48 builds the [two password services](#password-phases-and-cache-reuse)
+matched the C reference. The checker rejected eight altered password
+transcripts and a wrong pending status for `stack-user` per build.
+M5 extended `stack-data` with the [drop counts and third handle](#transaction-cleanup-checks).
+All nine account calls denied access without prompts. Each marker
+dropped once, including during silent teardown. The checker rejected
+five altered data traces per M5 build, including an early third handle.
+Separate Rust tests passed for failed registration, reader unwind,
+stale identities and terminal service assignments.
+
+The C and Rust probes agreed on all 54 ABI observations per build.
+The items row now includes `PAM_OLDAUTHTOK` (7). Only `char_signed`
+differed across architectures. The full trace changed at M5 while both
+password records stayed identical. Use the [guest matrix normalization](#operations-and-limits)
+to reproduce the digests. Group trace rows by case and handle, keeping
+order within each handle. For a single service hash just its handle map
+using UTF-8 bytes of Python `json.dumps(records[case], sort_keys=True)`.
+
+| Observations | SHA-256 |
+| --- | --- |
+| x86-64 ABI | `e1fa54939741484d30d8fc2e591a20f7682d4f16bbe1e27b33f22ec98e5ef00c` |
+| ARM64 ABI | `65c804680970629f69c2ce8079e34e28207b08323319192526aa19ddd3b7692f` |
+| M4 native traces | `113393ff4c6f7fa1719fdcceb8a1815eeb1b0cc488584bce4aea8d67622c2ed9` |
+| M5 native traces | `88bb1e3b6237b56b7b56c0ff630df0c53ca8de3f6f498204847e5e2d9e9e60ce` |
+| M4 and M5 `stack-password` | `13185af9009f72e23832fd1efc7e049afdef2b92ddcf5d31e5b3951eb03d6d5b` |
+| M4 and M5 `stack-authtok` | `7c06bc94e8dd56a91944cf3caaeff7f8e31ff122c91609f9f91875c8ea7a2d74` |
+| M5 `stack-data` | `2839e8ee3dfb9591d7abd0b7e53127512c1dc2943ce85f97b1db2cabed17b23e` |
+
+### Separate M5 checks on Arch x86-64
+
+With PAM `1.7.3-1` and glibc `2.44+r95+ga19add984c22-1`, each compiler's
+release fixture passed the lifetime check. The ordinary fixture unloaded
+after the last close. The pinned fixture stayed resident across 27 handles
+with 24 successful registrations, 24 matching cleanups and three simulated
+registration failures. The checker caught a missing drop.
+This evidence adds no builds to the [final-dispatch exception](../README.md#final-dispatch-only).
+
+In separate guests, the Irlume PAM suite at
+`61b2bbb52ee76b3fb7f3b0562d65378d97ce41b4` passed 29 unit and 95
+`pamwrap` tests per compiler with no skips. Only the dependency and
+matching lock entry in an isolated copy changed to select M5.
+Consumer source, tests and the repository's v0.1.0 pin stayed unchanged.
+
+All native tests used synthetic inputs and private policies in disposable
+offline guests. These results cover no installation, hardware or release
+qualification.

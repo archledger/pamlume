@@ -99,14 +99,23 @@ batch limits with
 [the C structs](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/include/security/_pam_types.h).
 Agreement alone cannot establish response ownership.
 
-Require zero exit status, 93 compile cases and 29 native cases, including
-all expected rejections, symbol sets, direct calls and private services.
-Compare the default and explicit runs against the previous runner on the
-same fixture sources and guest. Match statuses, calls, prompts, ordering
-per handle and cleanup. Invocation IDs and device/inode pairs are local to
-a run. A changed expectation must fail. Retain only synthetic evidence
-with the revision, profile digest, date, compiler, machine and emulation
-status. Record missing or failing cases as pending.
+Require zero exit status for each full run. The 133 compile cases cover
+43 successful builds with exact symbol sets and 90 expected rejections
+with matching diagnostics. The 31 native cases cover 10 direct cases and
+21 private services.
+
+Compare the default and explicit runs on the reference guest. Match
+statuses, calls, prompts, ordering per handle and cleanup. Invocation IDs
+and device/inode pairs are local to a run. Compare both runs with the
+previous runner only for shared, unchanged behavior on the same fixture
+sources and guest. Verify new or changed expectations independently.
+Check [password transcripts](evidence.md#password-phases-and-cache-reuse)
+against the C reference and [drop counts](evidence.md#transaction-cleanup-checks)
+against the driver's counters. A deliberately wrong expectation must fail.
+
+Retain only synthetic evidence with the revision, profile digest, date,
+compiler, machine and emulation status. Record missing or failing cases
+as pending.
 
 ## Adding a profile
 
