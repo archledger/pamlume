@@ -139,3 +139,12 @@ def run_case(driver, module, policy, case) -> subprocess.CompletedProcess:
         if not re.fullmatch(rf"identity {case} {module.digest} \d+:[1-9]\d* {invocation}", identity):
             raise ValueError(f"{case}: missing or incorrect loaded object identity")
         return result
+
+
+def run_benchmark(driver, module):
+    """Reuse the checked single-rule authentication service and output limits."""
+    case = "stack-message"
+    result = run_case(driver, module, policies.policy(case), case)
+    if result.stderr:
+        raise ValueError("unexpected benchmark diagnostics")
+    return result.stdout.partition("\n")[2]

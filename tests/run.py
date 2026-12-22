@@ -224,7 +224,8 @@ def require_rejection(messages, returncode, stderr, package_id, expected):
 
 
 def build_cdylib(project, source, toolchain, profile, *, edition="2021",
-                 dependency="pamlume", rejection=None, with_fixture=True):
+                 dependency="pamlume", rejection=None, with_fixture=True,
+                 dependency_root=ROOT):
     """Create a fresh consumer. The caller owns the directory and artifact lifetime."""
     project.mkdir()
     (project / "Cargo.toml").write_text(f"""\
@@ -241,7 +242,7 @@ path = "lib.rs"
 crate-type = ["cdylib"]
 
 [dependencies]
-{dependency} = {{ package = "pamlume", path = {json.dumps(str(ROOT))} }}
+{dependency} = {{ package = "pamlume", path = {json.dumps(str(dependency_root))} }}
 """)
     (project / "lib.rs").write_text("#![deny(warnings, unsafe_op_in_unsafe_fn)]\n" + source)
     if with_fixture:

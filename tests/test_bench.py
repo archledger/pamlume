@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Offline tests for the benchmark contract. No native execution."""
+
+import unittest
+
+import bench
+
+
+class ComparisonTests(unittest.TestCase):
+    def setUp(self):
+        self.series = {
+            "case": "prompt", "status": 6, "prompts": 512, "operations": 512,
+            "build_flags": ["--release"], "package_sha256": "a" * 64,
+            "resolution_ns": 1, "samples_ns": [5120] * 30,
+        }
+
+    def test_rejects_mismatched_workloads(self):
+        for field, value in (("status", 0), ("prompts", 511), ("case", "cached"),
+                             ("operations", 511), ("build_flags", []),
+                             ("package_sha256", "b" * 64), ("resolution_ns", 2)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                bench.compare(self.series, {**self.series, field: value})
+
+    def test_rejects_shared_invalid_workloads(self):
+        for change in ({"status": 0}, {"prompts": 0}, {"case": "unsupported"},
+                       {"samples_ns": [5120] * 29}, {"samples_ns": [5120] * 29 + [1]}):
+            bad = {**self.series, **change}
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                bench.compare(bad, bad)
+
+    def test_paired_changes_and_nearest_rank_tail(self):
+        # Medians differ, but the median paired change is zero.
+        old = {**self.series, "samples_ns": [5120] * 16 + [10240] * 14}
+        new = {**self.series, "samples_ns": [10240] * 2 + [5120] * 14
+               + [10240] * 12 + [15360, 20480]}
+        result = bench.compare(old, new)
+        self.assertEqual(result["median_ns"], 20)
+        self.assertEqual(result["p95_ns"], 30)
+        self.assertEqual(result["median_change_pct"], 100)
+        self.assertEqual(result["paired_median_pct"], 0)
+        self.assertEqual(result["paired_interval_pct"], [0, 0])
+
+    def test_rejects_unexpected_output(self):
+        output = ("resolution 1\nload 1 0 0 300\ndispatch 8192 6 0 400\n"
+                  "cached 8192 6 0 500\nsilent 8192 9 0 600\nprompt 512 6 512 700\n"
+                  "stack 8 6 8 800\n")
+        self.assertEqual(bench.parse(output)["prompt"]["elapsed_ns"], 700)
+        for bad in (output + "extra\n", output.replace("512 6 512", "512 6 511"),
+                    output.replace("8 6 8", "8 0 8"), output.replace("cached", "silent"),
+                    output.replace("300", "1"), output.replace("resolution 1", "resolution 0")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                bench.parse(bad)
+
+    def test_balances_all_positions(self):
+        orders = list(bench.orders())
+        self.assertEqual(len(orders), 30)
+        for position in zip(*orders, strict=True):
+            for label in ("release", "candidate", "c"):
+                self.assertEqual(position.count(label), 10)
+
+    def test_requires_guest_opt_in(self):
+        with self.assertRaises(PermissionError):
+            bench.require_guest({})
+
+    def test_flags_only_increases_above_review_thresholds(self):
+        candidate = {"load": {"median_change_pct": 10}, "cached": {"median_change_pct": -20}}
+        self.assertEqual(bench.review_cases(candidate, 5), [])
+        candidate["load"]["median_change_pct"] = 10.001
+        self.assertEqual(bench.review_cases(candidate, 5.001), ["load", "stripped_bytes"])
