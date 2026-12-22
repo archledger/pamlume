@@ -381,6 +381,7 @@ exceptions, allocation aborts, aborting builds and panics during unwinding.
 bytes including the terminating NUL. The API excludes binary messages,
 non-Linux PAM layouts, explicit password setters and split verification, safe typed
 data lookup, environment enumeration and application bindings.
+The [client design](docs/client-design.md) is a proposal only.
 The consumer controls authentication,
 fallback and lockout policy. See [SECURITY.md](SECURITY.md),
 [docs/provenance.md](docs/provenance.md) and the

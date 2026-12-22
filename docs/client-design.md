@@ -1,8 +1,8 @@
 # Should Pamlume own a Linux-PAM transaction?
 
-**Decision pending.** Keep Pamlume module-only. The proposed consumer is
-a Rust application that exercises a fixed private service in a disposable
-offline guest. It needs to distinguish account denial from authentication
+**Decision pending.** Keep Pamlume module-only. The proposed
+[Rust consumer](client-consumer.md) exercises a fixed private service in
+a disposable offline guest. It needs to distinguish account denial from authentication
 failure and learn what remains open when a later call fails. Use synthetic
 input only. Nothing here grants access, runs a login, changes process
 credentials or qualifies a deployment.
