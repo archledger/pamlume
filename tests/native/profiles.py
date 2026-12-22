@@ -17,7 +17,10 @@ from . import policies
 DIRECTORY = Path(__file__).resolve().with_name("profiles")
 DEFAULT = "arch-x86_64-gnu"
 # Pin the complete reviewed file, including field types, paths, inventory and order.
-APPROVED = {DEFAULT: "5ca55ae8716741fc3817fcfe19ecfd944cfab2e6583e128f01a6ee23221aec18"}
+APPROVED = {
+    DEFAULT: "5ca55ae8716741fc3817fcfe19ecfd944cfab2e6583e128f01a6ee23221aec18",
+    "arch-1.7.4-x86_64-gnu": "277d752b2ff58ae8cb8d6b184c23348f00ef871f91869c17dbfb20766607af7c",
+}
 
 
 def trusted_file(name, expected):
@@ -51,6 +54,10 @@ class RuntimeProfile:
     link_inputs: MappingProxyType
     runtime: MappingProxyType
     policies: MappingProxyType
+
+    def __post_init__(self):
+        if self.loader not in self.runtime:
+            raise ValueError("missing runtime loader")
 
     def check_elf(self, path, *, executable=False, required=()):
         """Check identity and loader inputs without running the object."""

@@ -82,9 +82,8 @@ jobs:
           cargo test --release --locked --offline
 
       - name: Harness script syntax check
-        # tests/test_runner.py exercises tests/native/isolate.py's pinned Arch
-        # qualification RUNTIME paths (/usr/lib/libc.so.6, libpam.so.0, etc.)
-        # and runs on the qualification host rather than ubuntu-24.04.
+        # test_runner.py requires the selected offline guest's pinned tools,
+        # package inventory and runtime files.
         run: >-
           python3 -B -c 'import ast, glob;
           [ast.parse(open(p, encoding="utf-8").read(), filename=p)
