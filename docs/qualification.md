@@ -149,10 +149,14 @@ for the scope of historical evidence.
 Reopen a [Jammy or Noble exclusion](evidence.md#ubuntu-lts-package-review)
 only for a specific vendor build with documented cleanup fixes.
 
-1. Verify the Ubuntu archive signatures on the Updates and Security
-   `InRelease` files. Follow SHA-256 from the `main` Sources and amd64
-   Packages indexes to the matching `pam` source files, `libpam0g`,
-   development headers, modules and runtime inputs.
+1. [Verify the Ubuntu archive signatures](https://documentation.ubuntu.com/security/software-integrity/archive-verification/)
+   on the base release, Updates and Security `InRelease` files. Check
+   the SHA-256 of each `main/binary-amd64/Packages.xz` index and the
+   Updates and Security `main/source/Sources.xz` indexes against the
+   corresponding signed file. Use those indexes to verify the matching
+   `pam` source files, `libpam0g`, development headers, modules and
+   runtime inputs. Both reviewed builds used the base release index
+   for the unchanged `libcap-ng0` and `libcrypt1` packages.
 2. Replay `debian/patches/series` in order. Check `debian/rules` for
    build-time patches, including Jammy's `debian/patches-applied/series`.
    Compare patch order and binary digest with the Launchpad build log.
