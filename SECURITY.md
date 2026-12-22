@@ -11,6 +11,10 @@ Installation and hardware trials with Irlume cover only the Arch and
 Fedora families. See the [support table](docs/support.md#v010) for
 exact versions and exclusions.
 
+Follow the [release and recovery procedure](docs/releasing.md) before
+changing a pin. Verify signatures and reviewer approvals independently.
+A matching receipt alone establishes neither origin nor deployment safety.
+
 [Development guest profiles](tests/native/profiles/) are for isolated
 module testing. Keep pre-release and historical package sets offline.
 A passing guest test applies only to the tested source, package set

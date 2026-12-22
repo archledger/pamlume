@@ -1,0 +1,257 @@
+# Release checks and rollback
+
+Pamlume uses exact GitHub commits, with `publish = false`. This procedure
+does not authorize a release, consumer change, installation or device trial.
+Keep the [support table](support.md) scoped to the recorded builds.
+
+## Freeze the inputs
+
+Use a trusted, clean, full-history Pamlume checkout at the proposed final
+commit. Keep the Git configuration, index and files static. Include untracked files in the cleanliness check.
+Inspect ignored inputs separately. Record the repository, branch, version, commit, tree,
+lockfile hash and signer. From that checkout, with an isolated keyring
+containing independently trusted public keys, check the candidate and the
+v0.1.0 rollback point. Compare **both** signing fingerprints with the
+authorized fingerprints before using either revision.
+
+```sh
+set -eu
+git verify-commit HEAD
+git rev-parse HEAD 'HEAD^{tree}'
+git verify-tag refs/tags/v0.1.0
+test "$(git rev-parse refs/tags/v0.1.0)" = 328fc71c3bdbb8dadd44b8d6baba80874e6f175b
+test "$(git rev-parse 'refs/tags/v0.1.0^{commit}')" = 8982f74df8257ec09bfb69dad43fed0da1899627
+```
+
+Preserve the signed tag, Git history, toolchains, verified guest inputs,
+consumer source, manifests, locks, clean source caches and signed installed
+packages with independent backups. Keep sanitized evidence outside Git.
+Record image and file hashes, exact tools, commands, exit codes, counts,
+failures, reviewers and exclusions. Repeat on **each new commit**, even a
+squash with the same tree. Stop on stale, missing or mixed evidence.
+
+## Compare the public interface
+
+Compare v0.1.0 and two consecutive candidates using the same compiler,
+target and features. Save rustdoc declarations, methods, variants, trait
+implementations and macro expansion checks. Compare default builds first.
+Check the optional client separately between candidates that include it.
+
+- The default interface retains the four service traits, six callback
+  signatures, flags, statuses, errors, arguments and `export_module!`.
+  Recheck generated exports and ABI, including the new type assertions.
+  Keep using the macro instead of its hidden `__private` helpers.
+- `UserSource` and `DisplaySink` delegate to existing `Context` operations.
+  New `Context::prompt` and `converse` use `Echo`, `PromptOutcome`, `Reply`,
+  `Message`, `Replies` and `ConversationError`. Check [reply ownership](ownership.md).
+  A batch needs null display replies even where the legacy `info` and
+  `error` helpers accept strings. Recheck allocation and cleanup obligations.
+- `Context::password` adds `PasswordAccess`, `OldPassword`, `NewPassword`
+  and `PasswordError`. Respect the [phase limits](../README.md#password-changes).
+  Existing token methods remain authentication-only. The optional
+  [client module](client-consumer.md) is absent from v0.1.0.
+
+[Cargo's compatibility rules](https://doc.rust-lang.org/cargo/reference/semver.html)
+treat new inherent methods as potentially breaking. They can shadow
+extension methods. New names can conflict with glob imports. Use explicit
+imports and fully qualified trait calls. Check changed bounds, lifetimes,
+unsafe preconditions and behavior even when signatures match. Record every
+break, replacement, version decision and migration. Keep pre-1.0 pins exact.
+An additive inventory alone cannot establish compatibility.
+
+## Apply the six gates
+
+Record a disposition and evidence for each gate. A missing required case
+stays open. Use only synthetic inputs in disposable offline guests for
+native tests. Keep live policy and credentials out of the lab.
+
+1. **Design.** Review all six callbacks against Linux-PAM, including flags,
+   status conversion, item lifetimes, silent and pending input, panic paths,
+   replacement and teardown. Keep access decisions in the consumer.
+2. **Library.** Run [common checks](../README.md#reproducing-the-checks),
+   [CI checks](../.github/workflows/ci.yml), [module matrix](qualification.md)
+   and [client checks](client-consumer.md#reproducing-the-checks) where
+   applicable. Cover Rust 1.88.0 and stable, debug and release, consumer
+   editions 2021 and 2024, all 15 group sets, renamed imports, negative
+   fixtures, loaded object identity, concurrency and output privacy.
+3. **Consumer.** Compare two isolated copies of signed Irlume v0.19.0
+   (`91e5346396db82354e63d35207b537bc5b234a45`), first confirming its
+   v0.1.0 pin. Vary only the Pamlume source and necessary lock resolution.
+   Run wrapper, shared-greeter, workspace and packaging checks. Compare
+   grant, refusal, cancellation, password fallback, credential delivery,
+   sessions, both intentional aborts, prompts, retries and lockouts.
+4. **Independent acceptance.** Resolve all findings and require independent
+   review of API, ABI, failure handling, provenance, advisories and evidence,
+   plus all applicable hosted checks on the exact revision. With separate
+   approval, exercise installed upgrade, rollback, re-upgrade and removal
+   in full OS guests before hardware trials.
+5. **Hardware.** Require explicit approval of devices, build, recovery access
+   and rollback. Compare login, unlock, unavailable-device fallback and
+   timings. Verify recovery and restore the baseline. Retain no personal data.
+6. **Migration.** After the previous gates pass, review a separate consumer
+   change covering pin, locks, source and license policy, Nix hashes,
+   packaging, decision record and recovery. Require explicit rollout approval.
+   Preserve the historical pam_sm_rust fallback at
+   `5cd182d42076bd4fd0a8c4367f042c6d641a2457` for its original integration.
+
+Before 1.0, obtain separate authorization for an external assessment of
+unsafe ownership, ABI contracts, panic handling and cleanup. Require its
+completion, resolution and independent retest of actionable findings and
+two independent readers each completing the [consumer exercise](getting-started.md)
+within 15 minutes. Record outstanding checks explicitly.
+
+## Rehearse the library rollback
+
+Use the [reference guest](qualification.md) for `arch-x86_64-gnu` with
+Python 3.11+, full Git including `git-upload-pack` on the system path,
+`/bin/sh`, both installed toolchains, a visible hypervisor CPU flag and
+loopback only. As the unprivileged checkout owner, start in the candidate
+root under a private trusted parent with all output names unused.
+
+```sh
+set -euC
+python3 -B tests/rollback.py --toolchain 1.88.0 --output ../msrv > ../msrv.json
+python3 -B tests/rollback.py --toolchain stable --output ../stable > ../stable.json
+```
+
+Keep each stdout file with its corresponding directory. Discard incomplete
+results. Compare the reported pins and hashes independently. Archive bytes
+can differ by toolchain even with identical locks. The [rehearsal](../tests/rollback.py)
+uses fresh detached clones, Cargo homes and targets for v0.1.0, candidate
+and restored v0.1.0. It checks [package](https://doc.rust-lang.org/cargo/commands/cargo-package.html)
+inputs, VCS metadata, selected normalized manifest fields and path resolution.
+Restoration reuses the previous probe lock and requires identical pin, lock
+and regenerated archive. The locked offline status probe builds from the
+checkout. Packaging uses `--no-verify`. This does not test an extracted
+archive, remote Git resolution, installed PAM, other profiles or the client.
+
+## Assemble a receipt
+
+Use a separate directory per commit, compiler, profile and feature set.
+Start with the two retained files from that exact rehearsal. Never relabel
+a default Arch run for another scope. Leave scopes without a matching
+rollback exercise open. Use regular nonempty files without symlinks or
+hard links. Write UTF-8 JSON objects of at most 1 MiB each with unique
+keys and exactly the fields below. Hash final bytes, including whitespace,
+with SHA-256 in lowercase hex.
+
+1. Build `scope` from the nine rehearsal fields below plus `limitations`.
+   Exclude the raw `result` and `candidate_package_sha256` from `scope`.
+   - `commit`, `tree` and `predecessor` are full lowercase Git IDs for
+     HEAD, its tree and the distinct verified ancestor commit.
+   - `rustc` is the numeric release string (e.g. `"1.88.0"`, minimum
+     1.88.0, three components without leading zeroes).
+   - `profile_id` and `profile_sha256` identify the exact approved
+     [profile](../tests/native/profiles.py) including target and packages.
+     `features` accepts `[]` for approved profiles or `["client"]` only
+     for `arch-x86_64-gnu`.
+   - `package_sha256` hashes `predecessor.crate`. `lock_sha256` hashes
+     `predecessor.lock`, the distinct synthetic consumer lock. A path
+     lock alone cannot identify a revision.
+   - `limitations` states exclusions and untested behavior.
+2. Write `tests.json`, `compatibility.json`, `rollback.json` and `review.json`
+   from the actual results. Each needs `kind` (filename without `.json`),
+   the entire identical `scope`, `result` equal to `"pass"` and a `summary`
+   pointing to retained evidence. Use printable nonblank single-line
+   strings for summaries and limitations. Review also requires `reviewer`
+   matching `[A-Za-z0-9][A-Za-z0-9_.-]*`, `independent` set to boolean
+   `true` and `disposition` equal to `"approve"`. Never manufacture a pass.
+3. Write `receipt.json` with `schema` equal to `"pamlume-qualification-v1"`,
+   the same `scope` and `evidence` mapping all four report filenames to
+   their digests. See the [synthetic example](../tests/test_release.py).
+   From the candidate root, compute the digests before writing each receipt.
+
+```sh
+set -eu
+for dir in ../msrv ../stable
+do
+    (cd "$dir" && sha256sum tests.json compatibility.json rollback.json review.json)
+done
+```
+
+After writing the receipts, run the checker from the same candidate root.
+
+```sh
+set -eu
+parent=$(cd .. && pwd -P)
+python3 -B tests/check_release.py "$parent/msrv/receipt.json"
+python3 -B tests/check_release.py "$parent/stable/receipt.json"
+```
+
+Exit status 0 indicates internal consistency against the clean checkout and
+approved profile bytes. Independently verify the runtime, artifact origin,
+report substance, reviewer identity, independence, approvals, signatures
+and matrix coverage. Sign and retain a manifest covering the receipts and
+underlying evidence. Digests alone cannot authenticate any of these claims.
+
+## Publish only with separate approval
+
+After approval for the exact version and commit, verify the signed annotated
+tag with [git verify-tag](https://git-scm.com/docs/git-verify-tag) as above.
+Record its object ID, signer and peeled commit. Require the reviewed HEAD.
+Never retarget a published tag. Build [rustdoc](https://doc.rust-lang.org/cargo/commands/cargo-doc.html)
+from that checkout in the offline guest using separate fresh target
+directories for default and client where applicable. For example, from
+the approved checkout root with unused sibling paths and default features,
+require the signed tag for the reviewed Cargo version.
+
+```sh
+set -eu
+tag=$(python3 -B -c 'import tomllib; print("v" + tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+git verify-tag "refs/tags/$tag"
+test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$(git rev-parse HEAD)"
+RUSTDOCFLAGS="-D warnings -D missing_docs" cargo +1.88.0 doc \
+    --no-deps --locked --offline --target-dir ../default
+tar -czf "../pamlume-$tag-default-doc.tar.gz" -C ../default doc
+```
+
+For client docs add `--features client` and change both the target path and
+archive label from `default` to `client`. Check the tag against the approved
+version and open the extracted `doc/pamlume/index.html` offline. Attach versioned docs, sanitized release
+evidence, migration notes, a SHA-256 manifest and its detached signature
+to the [GitHub Release](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases).
+Download all assets anew. In the download directory check the exact asset
+list and run `gpg --verify SHA256SUMS.asc SHA256SUMS` with the isolated
+keyring. Match the trusted signing fingerprint, then run `sha256sum -c SHA256SUMS`.
+Compare bytes with the retained originals and verify the public tag again.
+Repeat the [fresh consumer build](getting-started.md) with the approved
+tag and full commit in the [Git dependency](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#specifying-dependencies-from-git-repositories).
+Confirm the resolved Git source and commit in the lock, exports and tests.
+
+## Recover after failure
+
+Stop promotion, identify the affected revision and direct users to the
+previous verified pin. For a failed download use an independently retained,
+signature-checked copy. Request approval for a corrected version.
+
+For an authorized library restore, recover the complete known-good consumer
+source, manifest and its own lock together. Restore its verified Cargo cache
+and toolchain. For the [session demo](getting-started.md), verify the v0.1.0
+tag as above and confirm both manifest and lock name the full commit.
+In a fresh offline guest start in a private directory holding a verified
+`session_demo` source backup (including `Cargo.lock`, excluding build
+outputs) and a clean saved `cargo-home/git` cache. Both destination paths must be unused.
+
+```sh
+set -eu
+mkdir restored
+cp -R session_demo/. restored/
+cp -R cargo-home restored-cache
+export CARGO_HOME="$PWD/restored-cache"
+cd restored
+cargo +1.88.0 build --release --locked --offline
+cargo +1.88.0 test --lib --locked --offline
+```
+
+Repeat the demo's exact export comparison. Never regenerate a missing lock
+or substitute the probe lock. If restoration fails, keep the candidate out
+of use and recover from the independent verified backup. If none verifies,
+stop and escalate to the maintainer.
+
+A source revert leaves installed modules and running processes unchanged.
+Under separate authorization use the integration's tested recovery access
+and procedure to restore its signed package set, policy and service state.
+Verify package integrity, restart affected processes as planned and recheck
+fallback and recovery access before closing the recovery session. On failure
+retain that access, halt rollout and use the approved system backup or
+escalate to the operator.
