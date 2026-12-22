@@ -18,6 +18,7 @@ CHECK(pam_setcred, operation);
 CHECK(pam_open_session, operation);
 CHECK(pam_close_session, operation);
 CHECK(pam_end, operation);
+_Static_assert(PAM_MAX_RESP_SIZE == 512, "response limit");
 
 extern void client_init(const char *name);
 

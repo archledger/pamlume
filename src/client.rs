@@ -111,7 +111,7 @@ pub enum Cause {
     Cancelled,
     /// Callback fault, refused interaction or unmatched wait.
     Conversation,
-    /// The conversation destructor unwound.
+    /// The conversation destructor unwound or the handler was retained during a panic.
     Disposal,
 }
 

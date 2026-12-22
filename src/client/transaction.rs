@@ -85,6 +85,12 @@ pub struct Transaction<C: Conversation + 'static> {
     _permit: Permit,
 }
 
+const DISPOSAL_FAILURE: Failure = Failure {
+    step: Step::Dispose,
+    cause: Cause::Disposal,
+    native: None,
+};
+
 fn dispose(value: impl Sized) -> Outcome {
     if std::thread::panicking() {
         std::mem::forget(value);
@@ -97,11 +103,7 @@ fn dispose(value: impl Sized) -> Outcome {
     {
         Outcome::Success
     } else {
-        Outcome::Failed(Failure {
-            step: Step::Dispose,
-            cause: Cause::Disposal,
-            native: None,
-        })
+        Outcome::Failed(DISPOSAL_FAILURE)
     }
 }
 
@@ -230,9 +232,12 @@ impl<C: Conversation + 'static> Transaction<C> {
         } else {
             Outcome::Retained
         };
-        if let Outcome::Failed(failure) = self.cleanup.dispose {
-            self.primary.get_or_insert(failure);
-        }
+        let failure = match self.cleanup.dispose {
+            Outcome::Failed(failure) => failure,
+            Outcome::Retained => DISPOSAL_FAILURE,
+            _ => return,
+        };
+        self.primary.get_or_insert(failure);
     }
 
     fn result(&self) -> Result<(), ClientError> {
@@ -461,7 +466,9 @@ impl<C: Conversation + 'static> Transaction<C> {
     ///
     /// # Errors
     /// Finishing before approval counts as cancellation. Any earlier failure
-    /// or failed cleanup also yields an error.
+    /// or failed cleanup also yields an error. During an outer unwind the
+    /// handler is retained to avoid running its destructor. If no earlier
+    /// step failed, this reports [`Cause::Disposal`] at [`Step::Dispose`].
     pub fn finish(self) -> Result<(), ClientError> {
         let cancelled = !matches!(
             self.phase,

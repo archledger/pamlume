@@ -780,6 +780,47 @@ fn panic_during_disposal_and_drop_during_unwind() {
 }
 
 #[test]
+fn explicit_finish_during_unwind_reports_retention() {
+    struct Guard<'a> {
+        tx: Option<Transaction<Handler>>,
+        result: &'a mut Option<Result<(), ClientError>>,
+    }
+
+    impl Drop for Guard<'_> {
+        fn drop(&mut self) {
+            if let Some(tx) = self.tx.take() {
+                *self.result = Some(tx.finish());
+            }
+        }
+    }
+
+    let mut result = None;
+    let unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _guard = Guard {
+            tx: Some(established(Script::default())),
+            result: &mut result,
+        };
+        panic!("outer");
+    }));
+    assert!(unwind.is_err());
+    let error = result.expect("guard called finish").unwrap_err();
+    assert_eq!(error.primary.step, Step::Dispose);
+    assert_eq!(error.primary.cause, Cause::Disposal);
+    assert_eq!(error.primary.native, None);
+    assert_eq!(error.cleanup.delete, Outcome::Success);
+    assert_eq!(error.cleanup.end, Outcome::Success);
+    assert_eq!(error.cleanup.dispose, Outcome::Retained);
+    trace(&[
+        Start,
+        Auth(0),
+        Check(0),
+        SetCred(2),
+        SetCred(4),
+        End(SUCCESS),
+    ]);
+}
+
+#[test]
 fn masked_fault_during_start_ends_once_without_interaction() {
     let err = start(Script {
         prompt_on: Some(Start),
