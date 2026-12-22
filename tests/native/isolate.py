@@ -94,8 +94,8 @@ def sandbox(profile):
         "--cap-drop", "ALL", "--die-with-parent", "--new-session", "--clearenv",
         "--chdir", "/", "--proc", "/proc", "--tmpfs", "/dev", "--tmpfs", "/tmp",
     ]
-    for dest, checksum in profile.runtime.items():
-        command.extend(["--ro-bind", profiles.trusted_file(dest, checksum), dest])
+    for dest in profile.runtime:
+        command.extend(["--ro-bind", profile.runtime_file(dest), dest])
     return command
 
 

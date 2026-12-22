@@ -79,6 +79,7 @@ class RunnerTests(unittest.TestCase):
         guests = {
             "arch-x86_64-gnu": ("pam", "1.7.3-1", "x86_64", "/usr/lib"),
             "arch-1.7.4-x86_64-gnu": ("pam", "1.7.4-1", "x86_64", "/usr/lib"),
+            "debian-forky-aarch64-gnu": ("libpam0g", "1.7.0-8", "aarch64", "/usr/lib/aarch64-linux-gnu"),
         }
         self.assertEqual(run.profiles.APPROVED.keys(), guests.keys())
         for name, (package, version, arch, directory) in guests.items():
@@ -90,6 +91,8 @@ class RunnerTests(unittest.TestCase):
                 loader = {"x86_64": "/lib64/ld-linux-x86-64.so.2",
                           "aarch64": "/lib/ld-linux-aarch64.so.1"}[arch]
                 self.assertEqual(profile.loader, loader)
+                if package == "libpam0g":
+                    self.assertEqual(profile.loader_source, f"{directory}/{Path(loader).name}")
                 libraries = ["libc.so.6", "libgcc_s.so.1", "libpam.so.0", "libaudit.so.1",
                              "libcap-ng.so.0", "libmd.so.0"]
                 self.assertCountEqual(profile.runtime, [loader, *(f"{directory}/{lib}" for lib in libraries)])
@@ -127,6 +130,9 @@ class RunnerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "loader"):
             replace(GUEST, runtime=without_loader)
 
+        with self.assertRaisesRegex(ValueError, "loader source"):
+            replace(GUEST, loader_source="/wrong").runtime_file(GUEST.loader)
+
         resolve = Path.resolve
 
         def missing(path, *args, **kwargs):
@@ -154,7 +160,7 @@ class RunnerTests(unittest.TestCase):
 
         def different_packages(*args):
             result = run.version(*args)
-            return result + "-changed" if args[0] == "pacman" else result
+            return result + "-changed" if args[0] in ("pacman", "dpkg-query") else result
 
         with self.assertRaisesRegex(ValueError, "headers"):
             GUEST.validate(different_headers)

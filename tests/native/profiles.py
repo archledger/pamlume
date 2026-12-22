@@ -20,14 +20,19 @@ DEFAULT = "arch-x86_64-gnu"
 APPROVED = {
     DEFAULT: "5ca55ae8716741fc3817fcfe19ecfd944cfab2e6583e128f01a6ee23221aec18",
     "arch-1.7.4-x86_64-gnu": "277d752b2ff58ae8cb8d6b184c23348f00ef871f91869c17dbfb20766607af7c",
+    "debian-forky-aarch64-gnu": "431673f8bed47a3d0c058628bb662e7f832e5433cbb6b3ae1fe8852965901a3f",
 }
 
 
-def trusted_file(name, expected):
+def trusted_file(name, expected, *, source=None):
     path = Path(name).resolve(strict=True)
-    if path.parent != Path(name).parent.resolve(strict=True) or not path.is_file():
+    directory = Path(name).parent.resolve(strict=True)
+    # A multiarch interpreter may link into a different, explicitly pinned directory.
+    if source is not None and path != Path(source):
+        raise ValueError("unexpected loader source")
+    if (source is None and path.parent != directory) or not path.is_file():
         raise ValueError(f"expected regular file: {name}")
-    for part in (path, *path.parents):
+    for part in {path, *path.parents, directory, *directory.parents}:
         info = part.stat()
         if info.st_uid or info.st_mode & 0o022:
             raise PermissionError(f"untrusted system path: {part}")
@@ -54,10 +59,15 @@ class RuntimeProfile:
     link_inputs: MappingProxyType
     runtime: MappingProxyType
     policies: MappingProxyType
+    loader_source: str | None = None
 
     def __post_init__(self):
         if self.loader not in self.runtime:
             raise ValueError("missing runtime loader")
+
+    def runtime_file(self, name):
+        source = self.loader_source if name == self.loader else None
+        return trusted_file(name, self.runtime[name], source=source)
 
     def check_elf(self, path, *, executable=False, required=()):
         """Check identity and loader inputs without running the object."""
@@ -94,9 +104,11 @@ class RuntimeProfile:
                 raise PermissionError(f"tool is not executable: {name}")
         if str(Path(sys.executable).resolve()) not in self.tools:
             raise ValueError("unexpected Python interpreter")
-        for files in (self.headers, self.link_inputs, self.runtime):
+        for files in (self.headers, self.link_inputs):
             for name, checksum in files.items():
                 trusted_file(name, checksum)
+        for name in self.runtime:
+            self.runtime_file(name)
         if version("cc", "-dumpmachine") != self.cc_target:
             raise ValueError("unexpected C compiler target")
         # Check what the compiler selects, including earlier include/search paths.
@@ -111,7 +123,11 @@ class RuntimeProfile:
                 selected = Path(version("cc", f"-print-file-name={path.name}"))
                 if not selected.is_absolute() or selected.resolve(strict=True) != path.resolve(strict=True):
                     raise ValueError(f"unexpected linker input: {name}")
-        packages = version("pacman", "-Q", *self.packages).splitlines()
+        if "/usr/bin/dpkg-query" in self.tools:
+            packages = sorted(version("dpkg-query", "-W", "-f=${Package} ${Version}\n",
+                                      *self.packages).splitlines())
+        else:
+            packages = version("pacman", "-Q", *self.packages).splitlines()
         if (packages != [f"{k} {v}" for k, v in self.packages.items()]
                 or version("pkg-config", "--modversion", "pam") != self.pam_version):
             raise ValueError("unexpected native package set")
