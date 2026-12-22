@@ -205,12 +205,15 @@ pub(super) unsafe extern "C" fn callback<C: Conversation>(
     out: *mut *mut Response,
     data: *mut c_void,
 ) -> c_int {
-    let data = data.cast::<State<C>>();
-    if !valid(data) {
+    let Some(data) = NonNull::new(data.cast::<State<C>>()) else {
+        return Status::CONV_ERR.code();
+    };
+    if !data.is_aligned() {
         return Status::CONV_ERR.code();
     }
-    // SAFETY: The private descriptor points to stable, shared callback state.
-    let state = unsafe { &*data };
+    // SAFETY: The private descriptor keeps the aligned, initialized state
+    // live and shared for the duration of this synchronous callback.
+    let state = unsafe { data.as_ref() };
     let Some(step) = state.enabled.take() else {
         state.reject(Cause::Conversation);
         return Status::CONV_ERR.code();
@@ -382,13 +385,21 @@ mod tests {
         Reply::Answers(vec![vec![], vec![0xff; 511]])
     }
 
+    fn placeholder() -> Response {
+        Response {
+            response: ptr::null_mut(),
+            code: -1,
+        }
+    }
+
     fn invoke<C: Conversation>(
         state: &State<C>,
         input: &[native::Message],
         expected: Status,
     ) -> *mut native::Response {
         let mut vector: Vec<_> = input.iter().map(ptr::from_ref).collect();
-        let sentinel = ptr::dangling_mut();
+        let mut storage = placeholder();
+        let sentinel = ptr::from_mut(&mut storage);
         let mut out = sentinel;
         // SAFETY: All pointers refer to synchronous, stable, disjoint test
         // storage. The descriptor accesses state only through shared borrows.
@@ -403,10 +414,11 @@ mod tests {
         assert_eq!(result, expected.code());
         if expected == Status::SUCCESS {
             assert!(!out.is_null() && out != sentinel);
+            out
         } else {
             assert_eq!(out, sentinel);
+            ptr::null_mut()
         }
-        out
     }
     fn run(input: &[native::Message], reply: Reply, status: Status) -> *mut native::Response {
         let state = State::new(Handler(Some(reply)));
@@ -504,7 +516,8 @@ mod tests {
         };
         let mut vector = [ptr::from_ref(&message); 2];
         let input = vector.as_mut_ptr();
-        let sentinel = ptr::dangling_mut::<Response>();
+        let mut storage = placeholder();
+        let sentinel = ptr::from_mut(&mut storage);
         let mut slots = [sentinel; 2];
         let out = slots.as_mut_ptr();
         let state = State::new(Handler(Some(Reply::Cancel)));

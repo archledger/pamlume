@@ -420,7 +420,11 @@ fn prompt(descriptor: Descriptor) -> c_int {
         .as_ptr(),
     };
     let mut input = ptr::from_ref(&message);
-    let sentinel = ptr::dangling_mut::<PamResponse>();
+    let mut storage = PamResponse {
+        resp: ptr::null_mut(),
+        code: -1,
+    };
+    let sentinel = ptr::from_mut(&mut storage);
     let mut output = sentinel;
     // SAFETY: Synchronous use of the still-live descriptor. Both slots are
     // disjoint, the sole message and NUL-terminated text outlive this call.
