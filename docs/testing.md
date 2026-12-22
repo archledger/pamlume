@@ -5,13 +5,15 @@ name. The module passes its borrowed `Context`. A test can pass a script
 instead. Use `DisplaySink` separately for code that sends notices or errors.
 
 For a downstream integration test, copy `tests/support/script.rs` from the
-same revision into your project's `tests/support/` directory. The script
-uses only Pamlume and the standard library. Each instance consumes one
+same revision into your project's `tests/support/` directory. Save the
+example below as `tests/downstream.rs` and run `cargo test --test downstream`.
+
+The script uses only Pamlume and the standard library. Each instance consumes one
 queue in order. It checks the operation, display style and optional prompt,
 discards submitted message text, and never logs arguments. Supply only
 synthetic inputs. Call `finish()` to catch any unused steps.
 
-```rust
+```rust,test_harness
 mod script {
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/script.rs"));
 }
@@ -27,23 +29,26 @@ fn decide(source: &mut impl UserSource) -> Status {
     }
 }
 
-let mut user = Script::new([
-    Step::User(None, Ok(UserAcquisition::Pending)),
-    Step::User(None, Ok(UserAcquisition::Name(c"sample".to_owned()))),
-]);
-assert_eq!(decide(&mut user), Status::INCOMPLETE);
-assert_eq!(user.calls(), 1);
-// The application explicitly resumes the same operation.
-assert_eq!(decide(&mut user), Status::PERM_DENIED);
-user.finish();
+#[test]
+fn pending_input_requires_explicit_resumption() {
+    let mut user = Script::new([
+        Step::User(None, Ok(UserAcquisition::Pending)),
+        Step::User(None, Ok(UserAcquisition::Name(c"sample".to_owned()))),
+    ]);
+    assert_eq!(decide(&mut user), Status::INCOMPLETE);
+    assert_eq!(user.calls(), 1);
+    // The application explicitly resumes the same operation.
+    assert_eq!(decide(&mut user), Status::PERM_DENIED);
+    user.finish();
 
-let mut notices = Script::new([
-    Step::Info(Ok(MessageOutcome::Silent)),
-    Step::Error(Ok(MessageOutcome::Accepted)),
-]);
-assert_eq!(notices.info(c"Checking"), Ok(MessageOutcome::Silent));
-assert_eq!(notices.error(c"Denied"), Ok(MessageOutcome::Accepted));
-notices.finish();
+    let mut notices = Script::new([
+        Step::Info(Ok(MessageOutcome::Silent)),
+        Step::Error(Ok(MessageOutcome::Accepted)),
+    ]);
+    assert_eq!(notices.info(c"Checking"), Ok(MessageOutcome::Silent));
+    assert_eq!(notices.error(c"Denied"), Ok(MessageOutcome::Accepted));
+    notices.finish();
+}
 ```
 
 A name alone never grants access. An empty name is present. A silent
