@@ -11,10 +11,11 @@ use std::slice;
 
 mod data;
 mod environment;
-#[cfg(test)]
+mod prompt;
 mod reply;
 mod token;
 pub use environment::EnvError;
+pub use prompt::{Echo, PromptOutcome, Reply};
 pub use token::{AuthToken, TokenAcquisition, TokenError};
 
 pub(crate) enum Callback {
@@ -24,7 +25,7 @@ pub(crate) enum Callback {
 
 /// Exclusive access to the application's PAM transaction for one callback.
 ///
-/// Only [`Self::acquire_user`] and [`Self::acquire_token`] can prompt.
+/// [`Self::prompt`], [`Self::acquire_user`] and [`Self::acquire_token`] can prompt.
 /// Snapshots and token borrows preserve empty strings and non-UTF-8 bytes.
 /// Optional items yield `None` only for null.
 pub struct Context<'call> {

@@ -4,8 +4,8 @@
 
 use pamlume::{
     Account, AccountFlags, Arguments, AuthFlags, AuthToken, Authentication, Context, DisplaySink,
-    EnvError, Error, MessageOutcome, Password, PasswordFlags, Session, SessionFlags, Status,
-    TokenAcquisition, TokenError, UserAcquisition, UserSource,
+    Echo, EnvError, Error, MessageOutcome, Password, PasswordFlags, PromptOutcome, Session,
+    SessionFlags, Status, TokenAcquisition, TokenError, UserAcquisition, UserSource,
 };
 
 mod fixture;

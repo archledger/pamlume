@@ -11,8 +11,9 @@ allocation. A null pointer carries no bytes and cannot become an owned reply.
 | Successful direct conversation | The calling module owns the entire response array and each allocated string. Guard the array before inspecting even the first element. Release all strings and the array even if a later entry is rejected. |
 | Copies made by a consumer | The consumer must protect and dispose of them. A scoped reader cannot prevent copying. |
 
-The owned-string guard is currently test-only. Neither single input prompts
-nor direct batch conversations are public operations here.
+`Context::prompt` uses the owned-string guard for both echo styles. Its
+scoped `Reply` borrows the bytes during one reader call. No reply is
+cached as a password. Direct batch conversations remain outside this API.
 
 ## Trusted application contract
 

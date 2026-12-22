@@ -36,7 +36,7 @@
 //! hooks. Keep prompts, assignment inputs and conversation allocations
 //! independent of items that may be overwritten or freed. Leave disposal of
 //! PAM's token to PAM. Callers must protect their own inputs and any copies
-//! they make of [`AuthToken::expose_bytes`].
+//! they make of [`AuthToken::expose_bytes`] or [`Reply::expose_bytes`].
 //!
 //! [`Context::set_data`] and [`Context::with_data`] are unsafe. A data name
 //! carries no type information. Before even a lookup expected to miss, prove
@@ -52,17 +52,19 @@
 //! Pamlume cannot detect the attempt or pin the module.
 //!
 //! [`Context::acquire_user`], [`Context::acquire_token`],
-//! [`Context::info`] and [`Context::error`] can
+//! [`Context::prompt`], [`Context::info`] and [`Context::error`] can
 //! invoke the application's conversation. Keep its function and data valid
 //! through the transaction. Never re-enter the handle, modify or retain
 //! borrowed messages, or unwind across the C boundary. On success supply a
-//! `free`-compatible response array with one entry per message and zero
-//! response codes. Each reply must be a writable, `free`-compatible,
-//! NUL-terminated string, except that a display-only entry may have a null
-//! reply. If the conversation fails or remains pending, including when a
-//! display-only message yields `PAM_CONV_AGAIN`, clean up any partial response
-//! and return no response array. Libpam handles cleanup of transferred
-//! responses. Pamlume retains none.
+//! contiguous, initialized response array with one entry per message and
+//! zero response codes. Supply each input reply as a separate writable
+//! C string, readable through the first NUL within a single allocation of
+//! at most `isize::MAX` bytes. Display replies may be null. Transfer only
+//! disjoint allocation bases compatible with C `free` and relinquish all
+//! access. On failure or pending input, clean up any partial response and
+//! return no array. Linux-PAM releases the array. For [`Context::prompt`],
+//! Pamlume takes ownership of the successful reply string and releases
+//! it after the reader. Linux-PAM manages the other responses.
 //!
 //! # Dispatch failures
 //!
@@ -97,8 +99,8 @@ mod native;
 mod status;
 
 pub use context::{
-    Arguments, AuthToken, Context, EnvError, MessageOutcome, TokenAcquisition, TokenError,
-    UserAcquisition,
+    Arguments, AuthToken, Context, Echo, EnvError, MessageOutcome, PromptOutcome, Reply,
+    TokenAcquisition, TokenError, UserAcquisition,
 };
 pub use flags::{
     AccountFlags, AuthFlags, CredentialFlags, CredentialOperation, PasswordFlags, PasswordPhase,

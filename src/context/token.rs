@@ -279,7 +279,7 @@ mod tests {
         assert!(bytes == value.to_bytes_with_nul());
         // SAFETY: Only the synthetic owner disposes of the still-live buffer.
         unsafe { native::release(ptr) };
-        assert_eq!(probe::counts(), (1, 0));
+        assert_eq!(probe::finish(), (1, 0));
     }
 
     #[test]

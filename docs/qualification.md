@@ -98,7 +98,7 @@ Conversation layouts are test-only mirrors of
 [the C structs](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/include/security/_pam_types.h).
 No conversation API or ownership guarantee follows from agreement.
 
-Require zero exit status, 62 compile cases and 26 native cases, including
+Require zero exit status, 81 compile cases and 28 native cases, including
 all expected rejections, symbol sets, direct calls and private services.
 Compare the default and explicit runs against the previous runner on the
 same fixture sources and guest. Match statuses, calls, prompts, ordering

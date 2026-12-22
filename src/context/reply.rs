@@ -5,7 +5,7 @@ use std::ffi::{c_char, CStr};
 use std::ptr::NonNull;
 
 // NonNull keeps this owner thread-bound. No Clone, Copy or formatting.
-struct OwnedReply {
+pub(super) struct OwnedReply {
     base: NonNull<c_char>,
     len: usize,
 }
@@ -15,13 +15,13 @@ impl OwnedReply {
     /// Transfer exclusive ownership of a live, writable C allocation whose
     /// base can be passed to free. It must satisfy CStr::from_ptr through
     /// the first NUL, with no aliases used until release.
-    unsafe fn new(base: NonNull<c_char>) -> Self {
+    pub(super) unsafe fn new(base: NonNull<c_char>) -> Self {
         // SAFETY: The caller guarantees a readable, terminated string.
         let len = unsafe { CStr::from_ptr(base.as_ptr()) }.to_bytes().len();
         Self { base, len }
     }
 
-    fn read<R>(self, reader: impl FnOnce(&[u8]) -> R) -> R {
+    pub(super) fn read<R>(self, reader: impl FnOnce(&[u8]) -> R) -> R {
         // SAFETY: The original bytes remain live and immutable throughout
         // the scoped reader. Its return value cannot borrow them.
         let bytes = unsafe { std::slice::from_raw_parts(self.base.as_ptr().cast(), self.len) };
@@ -62,7 +62,7 @@ mod tests {
             bytes == b"\xffprobe"
         });
         assert!(matched);
-        assert_eq!(probe::counts(), (1, 1));
+        assert_eq!(probe::finish(), (1, 1));
     }
 
     #[test]
@@ -75,12 +75,12 @@ mod tests {
             });
         });
         assert_eq!(result.unwrap_err().downcast_ref::<&str>(), Some(&"reader"));
-        assert_eq!(probe::counts(), (1, 1));
+        assert_eq!(probe::finish(), (1, 1));
     }
 
     #[test]
     fn empty_reply() {
         assert!(synthetic(c"").read(|bytes| bytes.is_empty()));
-        assert_eq!(probe::counts(), (1, 1));
+        assert_eq!(probe::finish(), (1, 1));
     }
 }

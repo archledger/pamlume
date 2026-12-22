@@ -111,7 +111,7 @@ shows how the helper releases the array and handles the string according
 to whether the caller provided an output slot. Its status alone cannot
 repair a conversation that violates the failure contract.
 
-The test-only guard relies on the preconditions of
+The owned reply guard relies on the preconditions of
 [`CStr::from_ptr`](https://doc.rust-lang.org/std/ffi/struct.CStr.html#method.from_ptr),
 [Rust volatile writes](https://doc.rust-lang.org/std/ptr/fn.write_volatile.html)
 and [C allocation and release](https://man7.org/linux/man-pages/man3/free.3.html).

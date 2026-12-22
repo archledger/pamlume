@@ -148,7 +148,7 @@ def require_rejection(messages, returncode, stderr, package_id, expected):
         if diag["level"] == "failure-note":
             continue
         if (event["package_id"] != package_id or event["target"]["name"] != TARGET
-                or diag["level"] != "error" or (diag["code"] or {}).get("code") != code):
+                or diag["level"] != "error" or (code != "prompt" and (diag["code"] or {}).get("code") != code)):
             raise ValueError(f"unexpected diagnostic: {diag['message']}")
         errors.append(diag)
 
@@ -157,6 +157,21 @@ def require_rejection(messages, returncode, stderr, package_id, expected):
         summary += "s"
     if returncode != 101 or stderr.strip() not in ("", summary):
         raise ValueError(f"unexpected Cargo failure ({returncode}): {stderr}")
+
+    if code == "prompt":
+        site, expected_errors = items
+        remaining = expected_errors.copy()
+        for error in errors:
+            actual = ((error["code"] or {}).get("code"), error["message"])
+            if (actual not in remaining or not any(
+                    line["text"].strip().endswith(site) for span in error["spans"]
+                    if span.get("is_primary") and span.get("file_name") == "lib.rs"
+                    for line in span["text"])):
+                raise ValueError(f"unexpected prompt diagnostic: {actual}")
+            remaining.remove(actual)
+        if remaining:
+            raise ValueError(f"missing prompt diagnostics: {remaining}")
+        return
 
     if code in ("E0133", "E0428"):
         # Each affected function must have its own diagnostic.
@@ -311,6 +326,28 @@ def negative_cases():
     yield "safe raw calls", "unsafe {", "{", "E0133", BRIDGES
 
 
+def prompt_rejections():
+    site = "check_reply::<pamlume::Reply<'_>>();"
+    for trait, message in {
+        "Clone": "the trait bound `pamlume::Reply<'_>: Clone` is not satisfied",
+        "Copy": "the trait bound `pamlume::Reply<'_>: Copy` is not satisfied",
+        "Send": "`*const ()` cannot be sent between threads safely",
+        "Sync": "`*const ()` cannot be shared between threads safely",
+        "Debug": "`pamlume::Reply<'_>` doesn't implement `Debug`",
+        "Display": "`pamlume::Reply<'_>` doesn't implement `std::fmt::Display`",
+    }.items():
+        bound = f"std::fmt::{trait}" if trait in ("Debug", "Display") else trait
+        yield trait, "T: Sized", "T: " + bound, site, [("E0277", message)]
+    reader = "|reply| reply.expose_bytes().len()"
+    lifetime = (None, "lifetime may not live long enough")
+    yield "escape", reader, "|reply| reply", "|reply| reply);", [lifetime]
+    yield "bytes", reader, "|reply| reply.expose_bytes()", "|reply| reply.expose_bytes());", [
+        lifetime, ("E0515", "cannot return value referencing function parameter `reply`")]
+    yield "overlap", reader, "|_| ctx.service()", "|_| ctx.service());", [
+        ("E0501", "cannot borrow `*ctx` as mutable because previous closure requires unique access"),
+        ("E0500", "closure requires unique access to `*ctx` but it is already borrowed")]
+
+
 def compile_cases():
     cases = []
 
@@ -347,8 +384,17 @@ def compile_cases():
             raise ValueError(f"{name}: expected one edit site for {before!r}")
         add(f"rejected {name}", control.replace(before, after), None, rejection=(code, items))
 
-    # 30 group sets, 8 examples, 2 renamed, README, control and 20 rejections.
-    if len(cases) != 62:
+    add("negative control 2024", control, ENTRIES["Authentication"] + ENTRIES["Session"],
+        edition="2024")
+    for edition in ("2021", "2024"):
+        for name, before, after, site, errors in prompt_rejections():
+            if control.count(before) != 1:
+                raise ValueError(f"{name}: expected one edit site for {before!r}")
+            add(f"rejected prompt {name} {edition}", control.replace(before, after), None,
+                edition=edition, rejection=("prompt", (site, errors)))
+
+    # 30 group sets, 8 examples, 2 renamed, README, 2 controls and 38 rejections.
+    if len(cases) != 81:
         raise ValueError("incomplete consumer selection")
     return cases
 

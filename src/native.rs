@@ -15,6 +15,8 @@ pub(crate) enum StringItem {
     XDisplay = 11,
 }
 
+pub(crate) const PAM_PROMPT_ECHO_OFF: c_int = 1;
+pub(crate) const PAM_PROMPT_ECHO_ON: c_int = 2;
 pub(crate) const PAM_AUTHTOK: c_int = 6;
 
 #[link(name = "pam")]
@@ -87,8 +89,10 @@ unsafe extern "C" {
 
     /// # Safety
     /// `pamh` must be live and exclusive with a valid application conversation.
-    /// Use a display-only style, null `response` and a fixed `%s` format with
-    /// one `const char *`. Both strings must stay readable and immutable until return.
+    /// Use a null response for display or a writable pointer slot for input.
+    /// A successful non-null input transfers a unique writable C string to
+    /// the caller for disposal with free. Ignore output on failure. Use a
+    /// fixed %s format with one const char pointer. Keep both strings stable.
     pub(crate) fn pam_prompt(
         pamh: *mut c_void,
         style: c_int,
@@ -107,11 +111,11 @@ unsafe extern "C" {
 /// # Safety
 /// Transfer the uniquely owned base of a live C allocation to free.
 /// A tracked test buffer must still cover its initialized extent.
-#[cfg(test)]
 pub(crate) unsafe fn release(ptr: std::ptr::NonNull<c_char>) {
     unsafe extern "C" {
         fn free(ptr: *mut c_void);
     }
+    #[cfg(test)]
     // SAFETY: The caller preserves the tracked extent until release.
     if !unsafe { probe::before_free(ptr) } {
         return;
@@ -144,6 +148,8 @@ pub(crate) mod probe {
     }
 
     pub(crate) fn allocate(value: &CStr) -> NonNull<c_char> {
+        // Never silently replace a stale observation if malloc reuses the address.
+        assert!(TRACKED.get().is_none());
         let bytes = value.to_bytes_with_nul();
         let size = bytes.len();
         // SAFETY: Include one initialized sentinel beyond the terminator.
@@ -166,6 +172,12 @@ pub(crate) mod probe {
     // Counts releases and fully cleared buffers with an intact sentinel.
     pub(crate) fn counts() -> (usize, usize) {
         let state = TRACKED.get().unwrap();
+        (state.releases, state.cleared)
+    }
+
+    // End observation before any other allocation can reuse the address.
+    pub(crate) fn finish() -> (usize, usize) {
+        let state = TRACKED.take().unwrap();
         (state.releases, state.cleared)
     }
 

@@ -40,3 +40,9 @@ pub fn raw() {
         __private::change_token::<Probe>(null_mut(), 0, 0, null_mut());
     }
 }
+
+pub fn prompt_control(ctx: &mut Context<'_>) {
+    fn check_reply<T: Sized>() {}
+    check_reply::<pamlume::Reply<'_>>();
+    let _ = ctx.prompt(pamlume::Echo::Off, c"", |reply| reply.expose_bytes().len());
+}

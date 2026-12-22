@@ -15,14 +15,11 @@ use flags::{
     AccountFlags, AuthFlags, CredentialFlags, CredentialOperation, PasswordFlags, PasswordPhase,
     SessionFlags,
 };
-use native::{MessageStyle, StringItem, PAM_AUTHTOK};
+use native::{MessageStyle, StringItem, PAM_AUTHTOK, PAM_PROMPT_ECHO_OFF, PAM_PROMPT_ECHO_ON};
 use status::Status;
 
-// Conversation and prompt constants are test-only. The remaining values
-// come from the actual declarations used by Context.
+// Only the direct conversation item is still test-only.
 const PAM_CONV: c_int = 5;
-const PAM_PROMPT_ECHO_OFF: c_int = 1;
-const PAM_PROMPT_ECHO_ON: c_int = 2;
 const ITEMS: [c_int; 7] = [
     StringItem::Service as c_int,
     StringItem::User as c_int,
@@ -76,6 +73,7 @@ fn require_helpers() {
             black_box(pointer);
         }};
     }
+    black_box(native::release as unsafe fn(std::ptr::NonNull<c_char>));
     helper!(
         pam_get_data,
         unsafe extern "C" fn(*const c_void, *const c_char, *mut *const c_void) -> c_int

@@ -51,6 +51,34 @@ fn acquire(ctx: &mut Context<'_>, selector: i32) -> Status {
     status
 }
 
+fn input(ctx: &mut Context<'_>, selector: i32) -> Status {
+    use super::{Echo, PromptOutcome};
+    let (echo, text, expected) = match selector {
+        500 => (Echo::Off, c"\xfe%s %%", c"\xffhidden-marker"),
+        501 => (Echo::On, c"100% %s", c"\xffvisible-marker"),
+        502 => (Echo::Off, c"", c""),
+        _ => return Status::SERVICE_ERR,
+    };
+    let mut reads = 0;
+    let result = ctx.prompt(echo, text, |reply| {
+        reads += 1;
+        reply.expose_bytes() == expected.to_bytes()
+    });
+    if ctx.with_cached_token(|_| ()) != Ok(None) {
+        return Status::SERVICE_ERR;
+    }
+    match (result, reads) {
+        (Ok(PromptOutcome::Reply(true)), 1) => Status::PERM_DENIED,
+        (Ok(PromptOutcome::Silent), 0) => Status::AUTHINFO_UNAVAIL,
+        (Ok(PromptOutcome::Pending), 0) => Status::INCOMPLETE,
+        (Err(Error::InvalidOutput), 0) => Status::SYSTEM_ERR,
+        (Err(Error::Pam(Status::CONV_ERR)), 0) => Status::CONV_ERR,
+        (Err(Error::Pam(Status::INCOMPLETE)), 0) => Status::AUTH_ERR,
+        (Err(Error::UnknownStatus(99)), 0) => Status::BUF_ERR,
+        _ => Status::SERVICE_ERR,
+    }
+}
+
 fn display(ctx: &mut Context<'_>, selector: i32) -> Status {
     let result = match selector {
         200 => {
@@ -328,6 +356,11 @@ pub(super) fn event(
     } else if service.as_deref() == Ok(c"stack-message") {
         match op {
             0 => display(ctx, action),
+            _ => Status::SERVICE_ERR,
+        }
+    } else if service.as_deref() == Ok(c"stack-prompt") {
+        match op {
+            0 => input(ctx, action),
             _ => Status::SERVICE_ERR,
         }
     } else if first || service.as_deref() == Ok(c"stack-token") {
