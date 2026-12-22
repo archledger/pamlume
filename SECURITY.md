@@ -11,6 +11,14 @@ Installation and hardware trials with Irlume cover only the Arch and
 Fedora families. See the [support table](docs/support.md#v010) for
 exact versions and exclusions.
 
+[Development guest profiles](tests/native/profiles/) are for isolated
+module testing. Keep pre-release and historical package sets offline.
+A passing guest test applies only to the tested source, package set
+and operations. It gives no deployment approval or assurance of vendor
+security support. Recheck vendor advisories and retest changed builds
+before relying on them. Emulation cannot establish native performance
+or physical-device behavior.
+
 ## Trust boundaries and caller obligations
 
 Pamlume wraps selected Linux-PAM C entry points and items. It makes no
