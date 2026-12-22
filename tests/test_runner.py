@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import errno
 import io
 import json
 import os
@@ -85,7 +86,7 @@ class RunnerTests(unittest.TestCase):
             "ubuntu-26.10-x86_64-gnu": ("libpam0g", "1.7.0-5ubuntu4", "x86_64", "/usr/lib/x86_64-linux-gnu"),
             "fedora-44-x86_64-gnu": ("pam-libs", "1.7.2-1.fc44", "x86_64", "/usr/lib64"),
         }
-        self.assertEqual(run.profiles.APPROVED.keys(), guests.keys())
+        self.assertEqual(run.profiles.APPROVED.keys(), guests.keys() | {"alpine-x86_64-musl"})
         for name, (package, version, arch, directory) in guests.items():
             with self.subTest(name=name):
                 profile = run.profiles.load_profile(name)
@@ -102,6 +103,26 @@ class RunnerTests(unittest.TestCase):
                 if package == "pam-libs":
                     libraries.append("libeconf.so.0")
                 self.assertCountEqual(profile.runtime, [loader, *(f"{directory}/{lib}" for lib in libraries)])
+
+    def test_profile_inventory_alpine(self):
+        profile = run.profiles.load_profile("alpine-x86_64-musl")
+        self.assertEqual(profile.packages["linux-pam"], "1.7.3-r0")
+        self.assertEqual(profile.packages["musl"], "1.2.6-r7")
+        self.assertEqual(profile.target, "x86_64-unknown-linux-musl")
+        self.assertEqual(profile.machine, 62)
+        self.assertEqual(profile.loader, "/lib/ld-musl-x86_64.so.1")
+        self.assertCountEqual(profile.runtime, [
+            profile.loader, "/lib/libc.musl-x86_64.so.1", "/usr/lib/libgcc_s.so.1",
+            "/usr/lib/libpam.so.0", "/usr/lib/libmd.so.0",
+        ])
+        self.assertEqual(profile.runtime[profile.loader], profile.runtime["/lib/libc.musl-x86_64.so.1"])
+        self.assertEqual(profile.link_inputs["/usr/lib/libc.so"], profile.runtime[profile.loader])
+
+    def test_alpine_rejects_gnu_version(self):
+        profile = run.profiles.load_profile("alpine-x86_64-musl")
+        with patch.object(os, "confstr", return_value="glibc 2.44"):
+            with self.assertRaisesRegex(ValueError, "C runtime mismatch"):
+                profile.validate(run.version)
 
     def test_profile_inventory_dpkg_architecture(self):
         for name, arch, other in (
@@ -131,6 +152,21 @@ class RunnerTests(unittest.TestCase):
         fedora = run.profiles.load_profile("fedora-44-x86_64-gnu")
         with patch.object(Path, "read_text", return_value="0"), self.assertRaisesRegex(ValueError, "SELinux"):
             fedora.validate(run.version)
+
+    def test_glibc_profile_requires_gnu_version(self):
+        profile = run.profiles.load_profile("arch-x86_64-gnu")
+        for failure in (ValueError(), OSError(errno.EINVAL, "unsupported")):
+            with patch.object(os, "confstr", side_effect=failure):
+                with self.assertRaisesRegex(ValueError, "C runtime mismatch"):
+                    profile.validate(run.version)
+
+    def test_shared_object_requires_dynamic_libc(self):
+        with TemporaryDirectory() as scratch:
+            library = Path(scratch) / "empty.so"
+            subprocess.run(["cc", "-nostdlib", "-shared", "-x", "c", "/dev/null", "-o", library],
+                           check=True, timeout=30, env=run.BUILD_ENV)
+            with self.assertRaisesRegex(ValueError, "dependencies"):
+                GUEST.check_elf(library)
 
     def test_default_profile_preserves_isolation(self):
         args = parse_args(["direct", "--toolchain", "stable", "--profile", "debug"])
@@ -199,7 +235,7 @@ class RunnerTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "headers"):
             GUEST.validate(different_headers)
-        if GUEST.rpm_inventory_sha256:
+        if GUEST.inventory_sha256:
             read = Path.read_bytes
 
             def changed_inventory(path):
@@ -207,6 +243,10 @@ class RunnerTests(unittest.TestCase):
 
             with patch.object(Path, "read_bytes", changed_inventory), self.assertRaisesRegex(ValueError, "digest"):
                 GUEST.validate(run.version)
+            packages = dict(GUEST.packages)
+            packages[next(iter(packages))] += "-changed"
+            with self.assertRaisesRegex(ValueError, "package set"):
+                replace(GUEST, packages=packages).validate_packages(run.version)
         else:
             with self.assertRaisesRegex(ValueError, "package set"):
                 GUEST.validate(different_packages)
@@ -300,6 +340,7 @@ class RunnerTests(unittest.TestCase):
             home.mkdir()
             (home / "config.toml").write_text('[profile.dev]\ndebug-assertions = false\n')
             source = '#[cfg(not(debug_assertions))] compile_error!("expected debug profile");\n'
+            source += '#[cfg(target_feature = "crt-static")] compile_error!("expected dynamic libc");\n'
             for name, overrides in [
                 ("compiler", {"RUSTC": str(fake)}),
                 ("wrappers", {"RUSTC_WRAPPER": str(fake), "RUSTC_WORKSPACE_WRAPPER": str(fake),
@@ -312,7 +353,8 @@ class RunnerTests(unittest.TestCase):
                             "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER": str(fake)}),
             ]:
                 with self.subTest(name=name), patch.dict(os.environ, overrides):
-                    path = run.build_cdylib(root / name, source, TEST_TOOLCHAIN, "debug")
+                    path = run.build_cdylib(root / name, source, TEST_TOOLCHAIN, "debug",
+                                            rustflags=GUEST.rustflags)
                     self.assertTrue(path.is_file())
                     self.assertFalse(marker.exists())
 
@@ -335,7 +377,7 @@ class RunnerTests(unittest.TestCase):
             root = Path(scratch)
             (root / "sha2.h").write_text('#error "unexpected header override"\n')
             with patch.dict(os.environ, {"CPATH": scratch, "C_INCLUDE_PATH": scratch}):
-                self.assertTrue(run.build_driver(root).is_file())
+                self.assertTrue(run.build_driver(root, GUEST).is_file())
             for name in ("cc", "git", "pkg-config", "pkgconf"):
                 fake = root / name
                 fake.write_text("#!/bin/sh\necho wrong-tool\n")
@@ -346,7 +388,7 @@ class RunnerTests(unittest.TestCase):
                 self.assertRegex(run.revision()["revision"], r"^[a-f0-9]{40}$")
                 fresh = root / "fresh"
                 fresh.mkdir()
-                self.assertTrue(run.build_driver(fresh).is_file())
+                self.assertTrue(run.build_driver(fresh, GUEST).is_file())
 
     def test_artifact_identity(self):
         with TemporaryDirectory() as scratch:
@@ -910,6 +952,18 @@ time.sleep(6)
         loaded, handles = policies.check_stack(case, digest, head + rows, "")
         self.assertEqual(loaded, digest)
         self.assertEqual(set(handles), {"1", "2", "3"})
+        middle = "resident after pair\n"
+        end = "resident after fresh\n"
+        fresh = "".join(three)
+        resident = concurrent + middle + fresh + end
+        policies.check_stack(case, digest, head + resident, "", musl=True)
+        with self.assertRaises(ValueError):
+            policies.check_stack(case, digest, head + resident, "")
+        for bad in (rows, rows + middle + end, middle + rows + end,
+                    resident.replace(end, ""), resident.replace(middle, middle * 2),
+                    resident.replace("3 drops 1 1 1", "3 drops 1 1 0")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                policies.check_stack(case, digest, head + bad, "", musl=True)
         for line in one + two + three:
             for replacement in ("", line + line, "4" + line[1:]):
                 with self.subTest(line=line, replacement=replacement), self.assertRaises(ValueError):

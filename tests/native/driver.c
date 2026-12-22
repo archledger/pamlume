@@ -216,6 +216,23 @@ static void resolve(void *handle, bool session)
     }
 }
 
+#ifdef PAMLUME_MUSL
+// Probe only after pam_end. Never keep an extra reference across a transaction.
+static void check_resident(void)
+{
+    void *module = dlopen(MODULE, RTLD_NOLOAD | RTLD_NOW);
+    void *pam = dlopen("libpam.so.0", RTLD_NOLOAD | RTLD_NOW);
+    assert(module && pam);
+    resolve(module, false);
+    const char *symbols[] = {"malloc", "calloc", "free", "pam_start_confdir"};
+    for (size_t i = 0; i < LENGTH(symbols); ++i) {
+        void *address = dlsym(RTLD_DEFAULT, symbols[i]);
+        assert(address && dlsym(module, symbols[i]) == address && dlsym(pam, symbols[i]) == address);
+    }
+    assert(dlclose(pam) == 0 && dlclose(module) == 0);
+}
+#endif
+
 enum { PANIC = -1, PANIC_DROP = -2, DISCONNECTED = -3, CHECK_TOKEN = 400 };
 static _Thread_local int script = DISCONNECTED;
 static _Thread_local int calls, prompts;
@@ -672,6 +689,11 @@ int main(int argc, char **argv)
             prompt_stack(name);
         } else if (!strcmp(name, "stack-parallel") || !strcmp(name, "stack-env") ||
                    !strcmp(name, "stack-data")) {
+#ifdef PAMLUME_MUSL
+            if (!strcmp(name, "stack-data")) {
+                assert(!dlopen(MODULE, RTLD_NOLOAD | RTLD_NOW) && dlerror());
+            }
+#endif
             pthread_t thread;
             assert(pthread_barrier_init(&rendezvous, NULL, 2) == 0);
             assert(pthread_create(&thread, NULL, stack, &second) == 0);
@@ -679,11 +701,19 @@ int main(int argc, char **argv)
             assert(pthread_join(thread, NULL) == 0);
             assert(pthread_barrier_destroy(&rendezvous) == 0);
             if (data_case) {
+#ifdef PAMLUME_MUSL
+                check_resident();
+                puts("resident after pair");
+#endif
                 // Fresh transaction after both ended, same key and last user as handle 1.
                 struct transaction third = {name, 3};
                 calls = returns = 0;
                 memset(drops, 0, sizeof(drops));
                 stack(&third);
+#ifdef PAMLUME_MUSL
+                check_resident();
+                puts("resident after fresh");
+#endif
             }
         } else {
             stack(&first);

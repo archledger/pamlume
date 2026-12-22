@@ -64,6 +64,11 @@ static void check_warning(int receiver, bool expected)
         const size_t suffix_len = sizeof(suffix) - 1;
         ssize_t n = recv(receiver, packet, sizeof(packet), flags);
         assert(n >= 0 && (size_t)n <= sizeof(packet));
+#ifdef PAMLUME_MUSL
+        // musl's vsyslog appends a newline to this datagram.
+        assert(n && packet[n - 1] == '\n');
+        --n;
+#endif
         assert((size_t)n >= sizeof(priority) - 1 + suffix_len);
         assert(!memcmp(packet, priority, sizeof(priority) - 1));
         assert(!memcmp(packet + n - suffix_len, suffix, suffix_len));

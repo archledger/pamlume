@@ -1261,3 +1261,72 @@ Consumer source, tests and the repository's v0.1.0 pin stayed unchanged.
 All native tests used synthetic inputs and private policies in disposable
 offline guests. These results cover no installation, hardware or release
 qualification.
+
+## Alpine 3.25 x86-64
+
+The preliminary guest used an Alpine userspace in a diskless, offline
+x86-64 KVM guest with kernel `7.3.9-arch1-1`. The runner used an
+unprivileged account, synthetic inputs and per-case Bubblewrap namespaces.
+The [profile](../tests/native/profiles/alpine-x86_64-musl.json) SHA-256 is
+`430e6c2e10b7b1bdbb9063c5740206ac1c24e07b0a46f04f2417dd4a4b931666`.
+Alpine Python recognizes `CS_GNU_LIBC_VERSION`, but musl returns
+`EINVAL`. The runner rejects both the default and explicit Arch profile
+before any fixture loads. It also rejects an unknown profile ID.
+
+### Loader and transaction checks
+
+The [musl loader](https://wiki.musl-libc.org/functional-differences-from-glibc.html)
+keeps a loaded library resident across `dlclose`. The Alpine driver
+checks that `RTLD_NOLOAD` cannot open the fixture before the first
+`stack-data` transaction. After both concurrent handles finish
+[`pam_end`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_end.c#L27-L40),
+the same lookup must succeed. The driver verifies all six symbols
+against the mounted file and compares the addresses of `malloc`,
+`calloc`, `free` and `pam_start_confdir` across the fixture, libpam and
+the process. It closes both probe handles before the independent third
+transaction and repeats the checks after silent cleanup.
+
+The [drop counts](#transaction-cleanup-checks) test replacements and
+final cleanup even when the code stays mapped. The [conversation cases](#module-conversations)
+exercise disposal of C allocations. These observations cover a fresh
+transaction on the same resident module. They establish neither a clean
+unload nor safe handler replacement during a transaction.
+
+The first [warning check](#2026-12-21-literal-warnings) rejected the
+glibc packet expectation. On Alpine,
+[`vsyslog`](https://github.com/ifduyue/musl/blob/v1.2.6/src/misc/syslog.c)
+adds a newline. The driver requires that byte after the complete literal
+suffix on musl only. The priority, packet count and size limits stay
+the same.
+
+### Package review on 2026-12-22
+
+The [signed inputs](qualification.md#alpine-325-inventory) include
+[linux-pam 1.7.3-r0](https://pkgs.alpinelinux.org/package/v3.25/main/x86_64/linux-pam)
+and musl 1.2.6-r7. The [PAM recipe](https://github.com/alpinelinux/aports/blob/bb820a40fff5138bf6fe1e0d366635a82aab18ee/main/linux-pam/APKBUILD)
+uses upstream 1.7.3 without source patches. The APK SHA-256 was
+`b2cae213679e24f7488b8b06ba883ed63d52ac116a56fac26e98eaaeac0f4d7e`.
+
+- The [Alpine tracker](https://security.alpinelinux.org/srcpkg/linux-pam)
+  lists CVE-2024-22365 under both resolved and unresolved records across
+  branches. The recipe records a fix at `1.6.0-r0`. This build also follows
+  the [1.7.1 fixes](https://github.com/linux-pam/linux-pam/releases/tag/v1.7.1)
+  for CVE-2024-10963 and CVE-2025-6020.
+- The [1.7.4 release notes](https://github.com/linux-pam/linux-pam/releases/tag/v1.7.4)
+  tie CVE-2026-137898 to libeconf without a configured vendor directory.
+  The recipe lists no libeconf build dependency. The selected
+  `libpam.so.0` imports no econf symbols and needs only musl. Recheck
+  that condition for any rebuilt library.
+- [GHSA-wf43-3v2m-pjqx](https://github.com/linux-pam/linux-pam/security/advisories/GHSA-wf43-3v2m-pjqx)
+  includes 1.7.3 in the affected range for `pam_setquota`.
+  [GHSA-xffv-9hp2-9526](https://github.com/linux-pam/linux-pam/security/advisories/GHSA-xffv-9hp2-9526)
+  names 1.7.3 and Alpine 3.24.4. Applicability to 3.25's `pam_wheel`
+  remains unresolved. Neither module was staged.
+- The [musl recipe](https://github.com/alpinelinux/aports/blob/68e3a21a1aa6cc7d2b493f6dcf2e3489d85bccac/main/musl/APKBUILD)
+  includes fixes for CVE-2026-6042, CVE-2026-40200 and CVE-2026-107891.
+  [Alpine](https://security.alpinelinux.org/srcpkg/musl) lists all three
+  as resolved.
+
+The [RustSec index](https://github.com/RustSec/advisory-db/tree/29d9e4e844651b31bd6068413007e75158cdb6e4)
+lists RUSTSEC-2025-0173 for `pam-bindings`. Pamlume has zero Cargo
+dependencies. These checks cover the named records only.

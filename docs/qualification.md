@@ -75,13 +75,21 @@ inventory describes the test inputs, including unpacked packages.
   [Fedora 44 updates](https://discussion.fedoraproject.org/t/fedora-linux-43-has-reached-end-of-life/210034)
   are expected until about one month after Fedora 46. Updated packages
   require separate verification.
+- Alpine 3.25 uses the [verified APK inventory](#alpine-325-inventory),
+  `pkgconf` and native `x86_64-unknown-linux-musl` toolchains. The runner
+  selects [dynamic libc](https://doc.rust-lang.org/reference/linkage.html#static-and-dynamic-c-runtimes)
+  with `-Ctarget-feature=-crt-static` for the Rust probe and consumers.
+  Require `/lib/ld-musl-x86_64.so.1` as the interpreter and as the target
+  of `/usr/lib/libc.so`. Both native fixtures must depend on
+  `libc.musl-x86_64.so.1` and `libpam.so.0`. Reject the default and
+  explicit Arch profiles before loading a fixture.
 
 ## What must match
 
 The runner trusts the reviewed checkout, offline guest image, package
 inventory and preinstalled Rust toolchains. It records the compiler versions
 and checks the Rust host, C compiler target, machine, word size, byte order,
-glibc, package versions, tool and header hashes, linker inputs, and the
+C runtime, package versions, tool and header hashes, linker inputs, and the
 exact interpreter and shared libraries mounted by Bubblewrap. The profile
 pins private policy text. The synthetic driver independently checks the
 mounted policy and isolation before loading the fixture. Each case sees
@@ -182,3 +190,43 @@ Write UTF-8 bytes using `json.dumps(records, indent=2, sort_keys=True) + "\n"`.
 Check the result against `rpm_inventory_sha256` in the
 [profile](../tests/native/profiles/fedora-44-x86_64-gnu.json). Record
 a new guest separately if any signed input has changed.
+
+## Alpine 3.25 inventory
+
+Use the [main x86-64 index](https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/APKINDEX.tar.gz)
+snapshot `v3.25.1-109-g0a6c89a0bf3`, SHA-256
+`3abe66149e35440c8f2a01d006fc62a423dfacbb19c46ac6f0c3c7951a1a1333`.
+Verify the index and each APK with the
+[Alpine signing key](https://alpinelinux.org/keys/alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub)
+whose SHA-256 is `207e4696d3c05f7cb05966aee557307151f1f00217af4143c1bcaf33b8df733f`.
+Check the control checksum, package identity, size and signed payload
+digest. The [branch lifetime](https://alpinelinux.org/releases/) does
+not guarantee that the CDN still serves this snapshot.
+
+```text
+binutils brotli-libs bubblewrap busybox c-ares ca-certificates-bundle
+gcc git gmp isl26 jansson libatomic libbz2 libcap2 libcrypto3 libcurl
+libexpat libffi libgcc libgcc-static libgomp libidn2 libmd libmd-dev
+libncursesw libpanelw libpsl libssl3 libstdc++ libunistring linux-headers
+linux-pam linux-pam-dev mpc1 mpdecimal mpfr4 musl musl-dev
+ncurses-terminfo-base nghttp2-libs pcre2 pkgconf python3 readline
+skalibs-libs sqlite-libs utmps-libs xz-libs zlib zstd-libs
+```
+
+Key `/usr/share/guest-packages.json` by package name (`P`). For each of
+these 50 inputs, use the following fields.
+
+| Fields | Source |
+| --- | --- |
+| `Version`, `IndexArchitecture`, `License`, `SourceCommit`, `ControlChecksum` | APKINDEX `V`, `A`, `L`, `c`, `C` |
+| `Dependencies` | Split `D` on whitespace, preserving order, or use an empty list |
+| `Architecture`, `DataSHA256` | Signed `.PKGINFO` fields `arch` and `datahash` |
+| `URL`, `SHA256` | Index directory URL plus `P-V.apk`, digest of the entire APK |
+| `IndexDescription`, `IndexSHA256` | Trimmed `DESCRIPTION` and compressed index digest |
+| `Signer`, `KeySHA256` | Public key filename and digest |
+
+Use lowercase hexadecimal SHA-256 values. Write UTF-8 bytes with
+`json.dumps(records, indent=2, sort_keys=True) + "\n"` and compare with
+`apk_inventory_sha256` in the [profile](../tests/native/profiles/alpine-x86_64-musl.json).
+Stage only the `libpam*` libraries from `linux-pam`. Exclude vendor
+policies, helpers and modules. Keep package metadata outside the sandbox.

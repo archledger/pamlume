@@ -38,6 +38,10 @@ DRIVER_FLAGS = (
 )
 
 
+def driver_flags(runtime):
+    return (*DRIVER_FLAGS, "-DPAMLUME_MUSL") if runtime.musl else DRIVER_FLAGS
+
+
 def require_cases(expected, observed):
     if not expected or len(set(expected)) != len(expected) or sorted(expected) != sorted(observed):
         raise ValueError(f"expected {expected}, observed {observed}")
@@ -95,14 +99,14 @@ def environment(args):
     info = {**revision(), "rustc": rust, "cargo": version(cargo, "-V"),
             "build_environment": BUILD_ENV, "target": runtime.target,
             "profile_id": runtime.name,
-            "rustflags": [], "cargo_config": "private home, no ancestor config",
+            "rustflags": list(runtime.rustflags), "cargo_config": "private home, no ancestor config",
             "profile": args.profile, "features": [], "command": args.command,
             "toolchain": args.toolchain, "build": "--locked --offline --message-format=json --quiet"}
     if args.profile == "release":
         info["build"] += " --release"
     if args.command != "compile":
         info.update(packages=packages, cc=version("cc", "--version").splitlines()[0],
-                    cflags=DRIVER_FLAGS, libraries=["pam", "dl", "md"],
+                    cflags=driver_flags(runtime), libraries=["pam", "dl", "md"],
                     profile_sha256=profiles.APPROVED[runtime.name],
                     headers={Path(p).name: value for p, value in runtime.headers.items()},
                     runtime=dict(runtime.runtime), tools=dict(runtime.tools))
@@ -239,7 +243,7 @@ def require_rejection(messages, returncode, stderr, package_id, expected):
 
 def build_cdylib(project, source, toolchain, profile, *, edition="2021",
                  dependency="pamlume", rejection=None, with_fixture=True,
-                 dependency_root=ROOT):
+                 dependency_root=ROOT, rustflags=()):
     """Create a fresh consumer. The caller owns the directory and artifact lifetime."""
     project.mkdir()
     (project / "Cargo.toml").write_text(f"""\
@@ -265,6 +269,8 @@ crate-type = ["cdylib"]
     target_dir = project.resolve() / "target"
     cargo_bin, rustc = rust_tools(toolchain)
     env = cargo_environment(project, rustc)
+    if rustflags:
+        env["RUSTFLAGS"] = " ".join(rustflags)
 
     def cargo(*args, check=True):
         return subprocess.run(
@@ -444,14 +450,15 @@ def compile_cases():
     return cases
 
 
-def compile_suite(toolchain, profile):
+def compile_suite(toolchain, profile, runtime):
     cases = compile_cases()
     expected = [name for name, *_ in cases]
     print(f"compile expected {len(expected)}: {json.dumps(expected)}", flush=True)
     observed = []
     for name, source, symbols, options in cases:
         with TemporaryDirectory(prefix="pamlume-") as scratch:
-            path = build_cdylib(Path(scratch) / TARGET, source, toolchain, profile, **options)
+            path = build_cdylib(Path(scratch) / TARGET, source, toolchain, profile,
+                                rustflags=runtime.rustflags, **options)
             if symbols:
                 module = isolate.inspect_module(path, symbols)
                 print(f"artifact: {name} sha256={module.digest}")
@@ -498,10 +505,10 @@ def check_direct(case, output, stderr):
         raise ValueError(f"{case}: unexpected diagnostics")
 
 
-def build_driver(root):
+def build_driver(root, runtime):
     driver = root / "driver"
     source = ROOT / "tests" / "native" / "driver.c"
-    subprocess.run(["cc", *DRIVER_FLAGS, source.name,
+    subprocess.run(["cc", *driver_flags(runtime), source.name,
                     "-o", driver.resolve(), "-lpam", "-ldl", "-lmd"],
                    cwd=source.parent, env=BUILD_ENV, check=True, timeout=30)
     return driver
@@ -513,18 +520,20 @@ def password_reference(root, runtime):
     subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wshadow",
                     "-UNDEBUG", "-fPIC", "-shared", "-DPASSWORD_REFERENCE", "-x", "c",
                     source, "-o", module, "-lpam"], env=BUILD_ENV, check=True, timeout=30)
-    runtime.check_elf(module, required=("libc.so.6", "libpam.so.0"))
+    runtime.check_elf(module, required=("libpam.so.0",))
     reference = isolate.inspect_module(module, ENTRIES["Password"])
     print(f"artifact: password reference sha256={reference.digest}", flush=True)
     return reference
 
 
-def native_module(root, toolchain, profile, session):
+def native_module(root, toolchain, profile, session, runtime):
     if session:
         path = build_cdylib(root / "session", (CONSUMERS / "session.rs").read_text(),
-                            toolchain, profile, edition="2024", dependency="renamed")
+                            toolchain, profile, edition="2024", dependency="renamed",
+                            rustflags=runtime.rustflags)
         return isolate.inspect_module(path, ENTRIES["Session"])
-    path = build_cdylib(root / "all", module_source(ENTRIES), toolchain, profile)
+    path = build_cdylib(root / "all", module_source(ENTRIES), toolchain, profile,
+                        rustflags=runtime.rustflags)
     return isolate.inspect_module(path, ALL_ENTRIES)
 
 
@@ -540,10 +549,10 @@ def check_abi(root, toolchain, runtime):
     _, rustc = rust_tools(toolchain)
     subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                     source / "abi.c", "-o", c], env=BUILD_ENV, check=True, timeout=30)
-    subprocess.run([rustc, "--edition=2021", "-Dwarnings", source / "abi.rs", "-o", rust],
+    subprocess.run([rustc, *runtime.rustflags, "--edition=2021", "-Dwarnings", source / "abi.rs", "-o", rust],
                    env=BUILD_ENV, check=True, timeout=60)
-    runtime.check_elf(c, executable=True, required=("libc.so.6",))
-    runtime.check_elf(rust, executable=True, required=("libc.so.6", "libpam.so.0"))
+    runtime.check_elf(c, executable=True)
+    runtime.check_elf(rust, executable=True, required=("libpam.so.0",))
     output = isolate.run_probe(c, runtime)
     compare_abi(output, isolate.run_probe(rust, runtime))
     print("ABI: " + json.dumps(output.splitlines()), flush=True)
@@ -564,13 +573,13 @@ def native_suite(toolchain, profile, command, runtime):
     with TemporaryDirectory(prefix="pamlume-") as scratch:
         root = Path(scratch)
         check_abi(root, toolchain, runtime)
-        driver = build_driver(root)
-        runtime.check_elf(driver, executable=True, required=("libc.so.6", "libpam.so.0", "libmd.so.0"))
+        driver = build_driver(root, runtime)
+        runtime.check_elf(driver, executable=True, required=("libpam.so.0", "libmd.so.0"))
         print(f"artifact: driver sha256={isolate.digest(driver)}")
         reference = password_reference(root, runtime) if stack else None
         for session in (False, True):
-            module = native_module(root, toolchain, profile, session)
-            runtime.check_elf(module.path, required=("libc.so.6", "libpam.so.0"))
+            module = native_module(root, toolchain, profile, session, runtime)
+            runtime.check_elf(module.path, required=("libpam.so.0",))
             label = "renamed Session 2024" if session else "all groups 2021"
             print(f"artifact: native {label} sha256={module.digest}", flush=True)
             cases = direct_cases(session) if direct else ()
@@ -584,7 +593,8 @@ def native_suite(toolchain, profile, command, runtime):
                 result = isolate.run_case(driver, module, policy, case, runtime)
                 identity, _, output = result.stdout.partition("\n")
                 if is_stack:
-                    policies.check_stack(case, module.digest, result.stdout, result.stderr)
+                    policies.check_stack(case, module.digest, result.stdout, result.stderr,
+                                         musl=runtime.musl)
                     if case in ("stack-password", "stack-authtok"):
                         control = isolate.run_case(driver, reference, policy, case, runtime)
                         policies.check_stack(case, reference.digest, control.stdout, control.stderr)
@@ -617,9 +627,10 @@ if __name__ == "__main__":
     args = parse_args()
     info = environment(args)
     print("environment: " + json.dumps(info, sort_keys=True), flush=True)
+    runtime = profiles.load_profile(args.profile_id)
     if args.command in ("compile", "all"):
-        compile_suite(args.toolchain, args.profile)
+        compile_suite(args.toolchain, args.profile, runtime)
     if args.command != "compile":
-        native_suite(args.toolchain, args.profile, args.command, profiles.load_profile(args.profile_id))
+        native_suite(args.toolchain, args.profile, args.command, runtime)
     if environment(args) != info:
         raise ValueError("environment or revision changed during the run")

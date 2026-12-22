@@ -75,3 +75,13 @@ and [transaction cleanup checks at `22cfc1f`](https://github.com/archledger/paml
 The second run repeated the compile inventory only on x86-64. The
 separate Arch x86-64 lifetime check adds no builds to the final-dispatch
 exception. The v0.1.0 support table remains unchanged.
+
+## Alpine development profile
+
+The [Alpine 3.25 x86-64 profile](../tests/native/profiles/alpine-x86_64-musl.json)
+pins Linux-PAM `1.7.3-r0` and musl `1.2.6-r7`. The full guest matrix
+against a signed revision is pending.
+Only dynamically linked modules with a fixed service are in scope.
+The [residency checks](evidence.md#alpine-325-x86-64) do not extend the
+glibc final-dispatch exception. Retest changed libraries, toolchains
+and operations independently.
