@@ -15,7 +15,7 @@ dependencies and upstream references; it does not constitute legal clearance.
 
 - **Crate license:** `GPL-3.0-or-later` (full text in [COPYING](../COPYING)).
 - **Rust dependencies:** None (`std` only). `Cargo.lock` contains only the
-  local `pamlume 0.1.0` package.
+  local `pamlume` package.
 - **Native runtime dependencies:** A compiled `cdylib` using `pamlume` on
   Linux x86-64 glibc links dynamically against the target system's C runtime
   and `libpam.so.0` (observed `DT_NEEDED`: `ld-linux-x86-64.so.2`,
@@ -26,13 +26,48 @@ dependencies and upstream references; it does not constitute legal clearance.
   carry separate notices) and offers a three-condition BSD-style notice or,
   alternatively, unversioned GNU General Public License terms; it states
   neither an SPDX identifier nor a linking exception.
-- **Test-only harness prerequisites:** The disposable VM harness uses `libmd`
+- **Test tooling:** The dependency policy check uses Git and Python 3.11 or
+  newer. The disposable VM harness uses `libmd`
   (solely for in-guest SHA-256 verification of staged test artifacts),
   Bubblewrap, Python 3, a C11 compiler/driver, `readelf` and `pkgconf`. None
   of these test tools are runtime dependencies of `pamlume`. During offline
   VM qualification, the target runtime libraries (`libpam.so.0`, glibc and
   loader) are staged from signed distribution packages rather than installed
   on the host.
+
+## Cargo and GitHub distribution checks
+
+Pamlume is distributed through GitHub. Keep `[package] publish = false` to
+disable Cargo registry publication. Downstream projects can still use an
+exact Git commit, and `cargo package` can still assemble a local archive.
+[Cargo manifest reference](https://doc.rust-lang.org/cargo/reference/manifest.html#the-publish-field)
+
+From a Git checkout, run `python3 -B tests/policy.py` and
+`python3 -B -m unittest discover -s tests -p 'test_policy.py'`. The check reads
+tracked manifests, Cargo configuration and the lockfile before invoking Cargo.
+It rejects dependency declarations even when a feature or target is inactive,
+and rejects config patches, path overrides and config includes. Offline
+metadata with all features enabled corroborates the result by requiring one
+local package and zero dependency edges. The check applies to Pamlume's own
+checkout. A downstream project lives outside that tree and may pin Pamlume as a
+dependency.
+[Cargo configuration reference](https://doc.rust-lang.org/cargo/reference/config.html),
+[Cargo metadata reference](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html)
+
+CI runs these checks on Rust 1.88.0 and stable. It builds with an empty Cargo
+home and a fresh target directory, lists the archive contents with
+`cargo package --list --locked --offline` and creates a local archive.
+The archive check uses `--no-verify`. Native runtime qualification follows
+the separate [guest procedure](evidence.md).
+[Cargo package reference](https://doc.rust-lang.org/cargo/commands/cargo-package.html)
+
+Review workflow changes and any actions or scripts they call for registry
+publishing, write permissions and credentials, full-length action SHA pins,
+and undeclared downloads. Keep the actionlint and zizmor checks enabled. The
+policy's text scan flags common literal registry commands, actions and tokens.
+Computed commands and behavior delegated to scripts or reusable workflows
+require review.
+[GitHub Actions secure use reference](https://docs.github.com/en/actions/reference/security/secure-use)
 
 ## Upstream Linux-PAM interface audit (`v1.7.0` through `v1.7.4`)
 

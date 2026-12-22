@@ -1,11 +1,14 @@
 # Pamlume
 
 Pamlume lets a Rust `cdylib` implement selected Linux-PAM service groups.
-Pamlume `0.1.0` is distributed via GitHub as an exact-commit dependency (no
-crates.io publication). See [SECURITY.md](SECURITY.md) and
-[docs/evidence.md](docs/evidence.md) for the qualified Linux-PAM `1.7.x`
-platforms, installation and hardware acceptance evidence, and excluded
-Linux-PAM `< 1.7.0` builds.
+Use a full commit pin from GitHub. Start with the
+[standalone build and synthetic test](docs/getting-started.md), or
+[migrate an existing module](docs/migration.md).
+
+Pamlume v0.1.0 has runtime evidence for four x86-64 glibc builds.
+Installation and hardware trials with Irlume cover only the Arch and
+Fedora families. See the [support table](docs/support.md#v010) for
+exact versions and exclusions.
 
 ## Writing a module
 
@@ -31,6 +34,12 @@ impl Session for Refuse {
 
 export_module!(Refuse: Session);
 ```
+
+Build all four examples with `cargo build --examples --locked --offline`.
+Each produces a separate `cdylib` that reports failure or defers.
+See [session](examples/session.rs), [account](examples/account.rs),
+[authentication and credentials](examples/authentication.rs) and
+[password phases](examples/password.rs). Never install or load these examples.
 
 | Trait and method | Export | Input |
 | --- | --- | --- |
@@ -262,10 +271,8 @@ The sole exception to fixed service requires all the safeguards above and
 the following proof from the application and every handler. Pamlume provides
 no service setter, global registry or automatic pinning.
 
-1. Use only one of the exact qualified x86-64 glibc Linux-PAM 1.7.x runtime
-   builds: Arch (`1.7.3-1`, glibc `2.44+r95+ga19add984c22-1`), Fedora 44
-   (`1.7.2-2.fc44`, glibc `2.43-9.fc44.x86_64`), Debian testing (`1.7.0-8`,
-   glibc `2.43-7`) or Ubuntu 26.10 (`1.7.0-5ubuntu4`, glibc `2.44-1ubuntu2.1`).
+1. Use only one of the four exact Runtime PAM and Runtime glibc pairs in
+   the [v0.1.0 table](docs/support.md#v010).
    Verify the loaded module's identity and ELF `DF_1_NODELETE` flag. Prove
    residency for the entire interval above independently of PAM's handler
    references, including every dependency.
@@ -336,7 +343,7 @@ safe typed data lookup, environment enumeration and application
 bindings. Pamlume delegates authentication, fallback and lockout policy to
 its consumer; see [SECURITY.md](SECURITY.md),
 [docs/provenance.md](docs/provenance.md) and the
-[evidence and limitations](docs/evidence.md) for qualified platforms and
+[evidence and limitations](docs/evidence.md) for platform details and
 remaining boundaries.
 
 ## Reproducing the checks
@@ -375,7 +382,8 @@ python3 -B tests/run.py all --toolchain "$T" --profile release
 options separately. Keep successful output outside Git with the tested
 revision. A partial log or dirty checkout cannot certify a clean revision.
 The runner builds temporary consumers in editions 2021 and 2024, including
-a renamed dependency, and removes the temporary projects when it exits.
+all 15 nonempty group sets, each standalone example and a renamed
+dependency. It removes the temporary projects when it exits.
 It gives each project a fresh Cargo home, ignores inherited compiler,
 profile, target and header overrides, and rejects Cargo config files in
 the generated project's directory or any parent. Choose a scratch directory

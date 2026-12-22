@@ -4,8 +4,10 @@
 
 //! Service groups and callback inputs for Linux-PAM modules.
 //!
-//! This provisional API targets isolated tests on x86-64 Linux with glibc
-//! and Linux-PAM 1.7.3. It has no production qualification.
+//! Pamlume v0.1.0 has runtime evidence for four x86-64 glibc builds.
+//! Installation and hardware trials with Irlume cover only the Arch and
+//! Fedora families. See the [support table](#v010) for
+//! exact versions and exclusions.
 //!
 //! Implement every method of each chosen group: [`Authentication`], [`Account`],
 //! [`Session`] or [`Password`]. Calls can repeat and groups can run in any order.
@@ -82,6 +84,8 @@
 //!
 //! Recovery excludes invalid pointers, foreign exceptions, aborts (including
 //! allocation aborts and `panic = "abort"`) and panics during active unwinding.
+
+#![doc = include_str!("../docs/support.md")]
 
 mod context;
 mod dispatch;

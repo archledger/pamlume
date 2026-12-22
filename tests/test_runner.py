@@ -2,9 +2,11 @@
 
 import io
 import os
+import re
 import subprocess
 import sys
 import time
+import tomllib
 import unittest
 from contextlib import redirect_stderr
 from dataclasses import replace
@@ -37,6 +39,53 @@ class RunnerTests(unittest.TestCase):
         ]:
             with self.subTest(argv=invalid), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 parse_args(invalid)
+
+    def test_examples_are_standalone(self):
+        names = {"account", "authentication", "session", "password"}
+        files = {p.stem: p for p in (run.ROOT / "examples").glob("*.rs")}
+        self.assertEqual(files.keys(), names)
+        manifest = tomllib.loads((run.ROOT / "Cargo.toml").read_text())
+        self.assertCountEqual([(item["name"], item["crate-type"]) for item in manifest["example"]],
+                              [(name, ["cdylib"]) for name in names])
+        cases = run.compile_cases()
+        for name, path in files.items():
+            example = path.read_text()
+            builds = [(opts["edition"], opts["with_fixture"], symbols)
+                      for _, source, symbols, opts in cases if source == example]
+            self.assertCountEqual(builds, [(edition, False, run.ENTRIES[name.title()])
+                                           for edition in ("2021", "2024")])
+
+    def test_exact_exports_for_every_group_set(self):
+        groups = {
+            "Authentication": ("pam_sm_authenticate", "pam_sm_setcred"),
+            "Account": ("pam_sm_acct_mgmt",),
+            "Session": ("pam_sm_open_session", "pam_sm_close_session"),
+            "Password": ("pam_sm_chauthtok",),
+        }
+        cases = run.compile_cases()
+        self.assertEqual(len(cases), 62)
+        names = [name for name, *_ in cases]
+        for required in ("README Session", "rejected missing close_session",
+                         "rejected missing set_credentials", "renamed Session 2021",
+                         "renamed Session 2024"):
+            self.assertIn(required, names)
+        for edition in ("2021", "2024"):
+            seen = []
+            for _, source, symbols, opts in cases:
+                if opts.get("edition", "2021") != edition:
+                    continue
+                selection = re.search(r"^pamlume::export_module!\(Probe: (.+)\);$", source, re.M)
+                if selection:
+                    chosen = selection[1].split(", ")
+                    self.assertCountEqual(symbols, [s for g in chosen for s in groups[g]])
+                    seen.append(frozenset(chosen))
+            self.assertEqual(len(seen), 15)
+            self.assertEqual(len(set(seen)), 15)
+
+    def test_missing_compile_case(self):
+        with patch.object(run, "negative_cases", return_value=list(run.negative_cases())[1:]):
+            with self.assertRaisesRegex(ValueError, "incomplete consumer selection"):
+                run.compile_cases()
 
     def test_case_coverage(self):
         expected = ["stack-repeat", "stack-session"]
