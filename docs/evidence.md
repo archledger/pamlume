@@ -331,8 +331,8 @@ runtime), glibc 2.44+r95+ga19add984c22-1, `libmd` 1.3.0-1 (`sha2.h`,
 `libcap-ng` 1.0-1, Bubblewrap 0.13.1-1, Python 3.14.10-1 and `pkgconf`
 3.0.11-1. Use `pacman`, `pkg-config`, `cc`, `readelf`, Git and the Rust
 tools in the README. The C11 driver needs pthreads, libpam, libdl and
-libmd. The runtime file list in `tests/native/isolate.py` is specific to
-this image. Require unprivileged user, PID, mount, IPC and network
+libmd. The [reference runtime file list](../tests/native/profiles/arch-x86_64-gnu.json)
+is specific to this image. Require unprivileged user, PID, mount, IPC and network
 namespaces, private procfs, tmpfs and read-only mounts. There is no
 privileged or host fallback.
 
@@ -949,3 +949,129 @@ stacks). Automated matrices and owner-attended desktop lock/login trials
 confirmed matching fallback timing, live face grants, live TPM keyring reseal,
 zero SELinux AVC denials, zero coredumps, verified dual recovery access, and
 clean rollback back to the signed baseline release on both hosts.
+
+## Development guest matrix
+
+On 2026-12-22, the module runner used the [offline guest procedure](qualification.md)
+on clean checkouts of the revisions below. Each row links the exact
+package and file inventory and lists the number of runner tests per
+compiler. The [release support record](support.md#v010) remains separate.
+
+| Guest profile | PAM | glibc | Source | Runner tests |
+| --- | --- | --- | --- | ---: |
+| [`arch-x86_64-gnu`](../tests/native/profiles/arch-x86_64-gnu.json) | `1.7.3-1` | `2.44+r95+ga19add984c22-1` | [`b73d62a`](https://github.com/archledger/pamlume/commit/b73d62a9907ec855ef63f725fa299621856f3628) | 41 |
+| [`arch-1.7.4-x86_64-gnu`](../tests/native/profiles/arch-1.7.4-x86_64-gnu.json) | `1.7.4-1` | `2.44+r95+ga19add984c22-1` | [`bb9c1e0`](https://github.com/archledger/pamlume/commit/bb9c1e04647ef29be597889f46cd902e2796a910) | 40 |
+| [`debian-forky-x86_64-gnu`](../tests/native/profiles/debian-forky-x86_64-gnu.json) | `1.7.0-8` | `2.43-9` | [`978e8bc`](https://github.com/archledger/pamlume/commit/978e8bcfd38fd1763bbbb72ca882e61b89841067) | 40 |
+| [`debian-forky-aarch64-gnu`](../tests/native/profiles/debian-forky-aarch64-gnu.json) | `1.7.0-8` | `2.43-9` | [`5f1b082`](https://github.com/archledger/pamlume/commit/5f1b082b8db9365fa28a410f336cf60adf3db014) | 40 |
+| [`ubuntu-26.10-x86_64-gnu`](../tests/native/profiles/ubuntu-26.10-x86_64-gnu.json) | `1.7.0-5ubuntu4` | `2.44-1ubuntu2.2` | [`7794678`](https://github.com/archledger/pamlume/commit/7794678d3b95e93d687601d0c9000c76d5bd8660) | 40 |
+| [`fedora-44-x86_64-gnu`](../tests/native/profiles/fedora-44-x86_64-gnu.json) | `1.7.2-1.fc44` | `2.43-2.fc44` | [`19e6b37`](https://github.com/archledger/pamlume/commit/19e6b37b4e168189bbf3f452fe472c59f83d1c88) | 41 |
+
+All 24 combinations passed across the six guest profiles, Rust 1.88.0
+and stable 1.100.1, and debug and release builds. No optional features
+were enabled. The Arch reference passed with both default and explicit
+selection. Each other guest required its own explicit ID. After changes
+to loader validation, Arch 1.7.4 passed again at `b73d62a` with 41 runner
+tests per compiler. The count of 24 excludes these repeat runs.
+
+- Arch, Debian x86-64 and Ubuntu ran in x86-64 KVM guests with kernel
+  `7.3.9-arch1-1`. The Debian and Ubuntu images used their own unpacked
+  vendor userlands. The Arch 1.7.4 test replaced the signed PAM package
+  in the reference image. See the [Arch testing package](https://archlinux.org/packages/core-testing/x86_64/pam/),
+  [Debian Forky package](https://packages.debian.org/forky/libpam0g)
+  and [Ubuntu package](https://packages.ubuntu.com/stonking/libpam0g).
+- Fedora used a disposable Fedora Cloud 44-1.7 UEFI KVM guest with kernel
+  `6.19.10-300.fc44.x86_64` and SELinux enforcing before and after the run.
+  The [GA package](https://packages.fedoraproject.org/pkgs/pam/pam/fedora-44.html)
+  came from the verified offline RPM payload. Updated Fedora builds such
+  as `1.7.2-2.fc44` need their own runs for these operations.
+- Debian ARM64 used the matching Forky userland and kernel
+  `7.3.9+deb14-arm64`. QEMU 11.1.4 emulated a Cortex-A76 on the
+  `virt` machine using TCG inside an x86-64 KVM guest. The Rust and C
+  tools, loader, probes and modules ran inside the ARM64 system.
+  This gives no native ARM timing or hardware evidence.
+
+### Preflight and controls
+
+Both Rust [1.88.0](https://github.com/rust-lang/rust/blob/1.88.0/src/doc/rustc/src/platform-support.md)
+and [1.100.1](https://github.com/rust-lang/rust/blob/1.100.1/src/doc/rustc/src/platform-support.md)
+list `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu` as Tier 1
+with host tools. Before registration, the ARM64 guest built the C
+driver with GCC and release consumers with each Rust toolchain at
+[`27d423c`](https://github.com/archledger/pamlume/commit/27d423c0b28f66dc30896193de142df0c3ec7875).
+The full module exported six callbacks and the renamed session consumer
+exported exactly two. The driver and consumers all had ELF machine 183
+(AArch64). These were build-only checks.
+
+Before any fixture ran, the
+[previous profile registry](https://github.com/archledger/pamlume/commit/eb55908d672cccc59c10194b12157e128d65c0ea)
+rejected an unknown ID and the default Arch profile on all five new
+images. Arch 1.7.4 and Ubuntu failed the file digest check. Debian on
+both CPUs and Fedora failed the architecture or C runtime check. The
+runner tests also reject a wrong ELF machine, a missing loader, a
+changed runtime digest and discrepancies in the observed headers or
+package inventory.
+
+### Operations and limits
+
+Each compiler and build combination passed 62 compile cases
+and 26 native cases. The compile lane checked exact symbols before
+native execution, including all 15 nonempty group selections in both
+consumer editions (2021 and 2024). It required the expected diagnostics
+for 20 intentional rejections.
+
+| Cases | Observed behavior |
+| --- | --- |
+| 10 direct | All six callbacks, flags, error results, byte arguments, ordinary unwind and panic during payload disposal, subsequent independent calls and the renamed session pair |
+| 16 private services | Authentication, credential establishment and deletion, account checks, session open and close, password preliminary and update order, early stop, required, sufficient and optional rules |
+| Within the private services | Missing, empty and non-UTF-8 items, pending username acquisition and resumption, display and warning formats, token access, prompt counts, independent concurrent handles, environment and transaction data |
+
+The [C driver](../tests/native/driver.c) checked the private policy,
+namespace isolation and loaded object identity. Username acquisition
+alone never granted access. In `stack-data`, the
+[fixture](../tests/consumers/fixture.rs) observed zero drops of the
+old value before replacement and one drop when replacement returned.
+The new value remained live. The driver checked `pam_end` and direct
+`dlclose` results. This does not count final drops or demonstrate immediate
+[unmapping](https://man7.org/linux/man-pages/man3/dlopen.3.html).
+It cannot establish eligibility for
+[final-dispatch storage](../README.md#final-dispatch-only).
+
+The [C](../tests/native/abi.c) and [Rust](../tests/native/abi.rs)
+probes agreed within each guest on 53 observations. Only
+`char_signed` differed across CPUs, from 1 on x86-64 to 0 on ARM64,
+as expected from [AAPCS64](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst)
+and Rust's platform definition of `c_char`
+([1.88.0](https://github.com/rust-lang/rust/blob/1.88.0/library/core/src/ffi/primitives.rs),
+[1.100.1](https://github.com/rust-lang/rust/blob/1.100.1/library/core/src/ffi/primitives.rs)).
+The ten declarations in [native.rs](../src/native.rs) matched the
+reviewed vendor headers. The message cases exercised `pam_prompt` and
+`pam_syslog` with a fixed `%s` format. Pointer size and alignment were
+8 bytes. The conversation structures occupied 16 bytes with fields
+at offsets 0 and 8. No binding change was needed.
+
+To reproduce the ABI comparison, hash the UTF-8 bytes of Python
+`json.dumps(rows)` for the array printed after `ABI: `. Changing only
+the x86-64 signedness observation reproduced the ARM64 digest.
+
+| Observations | SHA-256 |
+| --- | --- |
+| x86-64 ABI | `1584f7637ac0c3ca4ee16381b31418cc1f1aab48fb340a6232ffc40be15e54ff` |
+| ARM64 ABI | `b586aa6db2bc46ac7c89ccb373c47115e83e78008f2aefa55f9f63246a64d464` |
+| Native traces | `e00c8366827f2332b17754b0a19bbd696dd43db5529f6f734059b94afc5a2153` |
+
+For the traces, group the output lines after each `ok: identity`
+record by case and then by handle number as a string, removing the
+handle prefix. Use `direct`
+as the key for direct calls. Keep line order within each list and omit
+identity and artifact lines. Hash `json.dumps(records, sort_keys=True)`
+as UTF-8. All traces matched the original Arch reference.
+For each run the checker rejected the actual `stack-user` transcript
+when the expected pending status on handle 6 changed from 31 to 6.
+It accepted the same transcript again after restoration.
+
+These are synthetic module tests. The application role, installation,
+upgrade, rollback and device behavior remain pending for these revisions.
+Repeat the matrix when conversation, token or password operations change.
+Before 1.0, require runtime evidence for the candidate on a current
+x86-64 glibc build and at least one ARM64 glibc build. A native ARM64
+guest is required for native performance or hardware claims.
