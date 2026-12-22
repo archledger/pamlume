@@ -1261,3 +1261,141 @@ Consumer source, tests and the repository's v0.1.0 pin stayed unchanged.
 All native tests used synthetic inputs and private policies in disposable
 offline guests. These results cover no installation, hardware or release
 qualification.
+
+## Alpine 3.25 x86-64
+
+On 2026-12-22 UTC, signed revision [`adb7c55`](https://github.com/archledger/pamlume/commit/adb7c55c9c8c676889b7e0eaeff05358554c7e2c)
+passed four runs in disposable offline x86-64 KVM guests. Alpine 3.25
+and Arch (default and explicit `arch-x86_64-gnu`) used kernel
+`7.3.9-arch1-1`. Fedora 44 GA used UEFI, kernel `6.19.10-300.fc44.x86_64`
+and enforcing SELinux. Each run used the [pinned inventories](https://github.com/archledger/pamlume/tree/adb7c55c9c8c676889b7e0eaeff05358554c7e2c/tests/native/profiles),
+an unprivileged account, synthetic inputs and private policies.
+
+Each run passed 50 runner tests per compiler (Rust 1.88.0 and stable
+1.100.1). All 16 debug and release builds passed 133 compile cases
+and 31 native cases. All 54 ABI rows and the normalized traces matched
+the [M5 x86-64 results](#password-and-transaction-data-results).
+On Alpine, the checker verified the two musl residency markers
+separately before omitting them from the trace comparison. These
+fixed-service module results cover no vendor modules, application API,
+installation, hardware or release.
+
+The [Alpine profile](../tests/native/profiles/alpine-x86_64-musl.json) SHA-256 is
+`430e6c2e10b7b1bdbb9063c5740206ac1c24e07b0a46f04f2417dd4a4b931666`.
+Alpine Python recognizes `CS_GNU_LIBC_VERSION`, but musl returns
+`EINVAL`. Before any fixture loaded, Alpine rejected the default and
+explicit Arch profiles and an unknown profile ID. Arch rejected the
+Alpine profile.
+
+### Loader and transaction checks
+
+The [musl loader](https://wiki.musl-libc.org/functional-differences-from-glibc.html)
+keeps a loaded library resident across `dlclose`. The Alpine driver
+checks that `RTLD_NOLOAD` cannot open the fixture before the first
+`stack-data` transaction. After both concurrent handles finish
+[`pam_end`](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_end.c#L27-L40),
+the same lookup must succeed. The driver verifies all six symbols
+against the mounted file and compares the addresses of `malloc`,
+`calloc`, `free` and `pam_start_confdir` across the fixture, libpam and
+the process. It closes both probe handles before the independent third
+transaction and repeats the checks after silent cleanup.
+
+The [drop counts](#transaction-cleanup-checks) test replacements and
+final cleanup even when the code stays mapped. The [conversation cases](#module-conversations)
+exercise disposal of C allocations. These observations cover a fresh
+transaction on the same resident module. They establish neither a clean
+unload nor safe handler replacement during a transaction.
+
+The first [warning check](#2026-12-21-literal-warnings) rejected the
+glibc packet expectation. On Alpine,
+[`vsyslog`](https://github.com/ifduyue/musl/blob/v1.2.6/src/misc/syslog.c)
+adds a newline. The driver requires that byte after the complete literal
+suffix on musl only. The priority, packet count and size limits stay
+the same.
+
+### Package review on 2026-12-22
+
+The [signed inputs](qualification.md#alpine-325-inventory) include
+[linux-pam 1.7.3-r0](https://pkgs.alpinelinux.org/package/v3.25/main/x86_64/linux-pam)
+and musl 1.2.6-r7. The [PAM recipe](https://github.com/alpinelinux/aports/blob/bb820a40fff5138bf6fe1e0d366635a82aab18ee/main/linux-pam/APKBUILD)
+uses upstream 1.7.3 without source patches. The APK SHA-256 was
+`b2cae213679e24f7488b8b06ba883ed63d52ac116a56fac26e98eaaeac0f4d7e`.
+
+- The [Alpine tracker](https://security.alpinelinux.org/srcpkg/linux-pam)
+  lists CVE-2024-22365 under both resolved and unresolved records across
+  branches. The recipe records a fix at `1.6.0-r0`. This build also follows
+  the [1.7.1 fixes](https://github.com/linux-pam/linux-pam/releases/tag/v1.7.1)
+  for CVE-2024-10963 and CVE-2025-6020.
+- The [1.7.4 release notes](https://github.com/linux-pam/linux-pam/releases/tag/v1.7.4)
+  tie CVE-2026-137898 to libeconf without a configured vendor directory.
+  The recipe lists no libeconf build dependency. The selected
+  `libpam.so.0` imports no econf symbols and needs only musl. Recheck
+  that condition for any rebuilt library.
+- [GHSA-wf43-3v2m-pjqx](https://github.com/linux-pam/linux-pam/security/advisories/GHSA-wf43-3v2m-pjqx)
+  includes 1.7.3 in the affected range for `pam_setquota`.
+  [GHSA-xffv-9hp2-9526](https://github.com/linux-pam/linux-pam/security/advisories/GHSA-xffv-9hp2-9526)
+  names 1.7.3 and Alpine 3.24.4. Applicability to 3.25's `pam_wheel`
+  remains unresolved. Neither module was staged.
+- The [musl recipe](https://github.com/alpinelinux/aports/blob/68e3a21a1aa6cc7d2b493f6dcf2e3489d85bccac/main/musl/APKBUILD)
+  includes fixes for CVE-2026-6042, CVE-2026-40200 and CVE-2026-107891.
+  [Alpine](https://security.alpinelinux.org/srcpkg/musl) lists all three
+  as resolved.
+
+The [RustSec index](https://github.com/RustSec/advisory-db/tree/29d9e4e844651b31bd6068413007e75158cdb6e4)
+lists RUSTSEC-2025-0173 for `pam-bindings`. Pamlume has zero Cargo
+dependencies. These checks cover the named records only.
+
+## Ubuntu LTS package review
+
+On 2026-12-22 UTC, the signed Updates and Security indexes for each
+release listed the same amd64 build as in the [earlier lifecycle checks](provenance.md#excluded-ubuntu-lts-builds-verified-2026-12-21-utc).
+Archive SHA-256 checks covered the `pam` source and binary packages.
+The replayed patch order and `libpam0g` package digest matched each
+Launchpad build log. Neither release had a replacement to run in a guest.
+
+| Build | `pam` and `libpam0g` | Staged `libc6` | `libpam0g` deb SHA-256 |
+| --- | --- | --- | --- |
+| [22.04 Jammy](https://launchpad.net/~ubuntu-security-proposed/+archive/ubuntu/ppa/+build/33548493) | `1.4.0-11ubuntu2.8` | `2.35-0ubuntu3.19` | `faaf4b6d1bfb33a7fc4e195448439c202869d67c8de17c4ecd29b7719e0ac4d6` |
+| [24.04 Noble](https://launchpad.net/~ubuntu-security-proposed/+archive/ubuntu/ppa/+build/33548500) | `1.5.3-5ubuntu5.7` | `2.39-0ubuntu8.13` | `1d7f54e77f0455ab5e607cd5e78b576801d8efdc66115e02cf3c6e708d093667` |
+
+- **Jammy remains excluded.** After three source patches and 53
+  build-time patches, `libpam/pam_start.c` line 85 duplicates `confdir`.
+  `pam_end.c` never releases it. Lines 142–150 of `pam_start.c` discard
+  the handle on initialization failure without releasing either
+  `confdir` or partially initialized handlers. Require both upstream
+  fixes for [normal teardown](https://github.com/linux-pam/linux-pam/commit/50ab1eda259ff039922b2774895f09bf0a57e078)
+  and [failed initialization](https://github.com/linux-pam/linux-pam/commit/4e8af9027dab25ebff3fa1b6e5542640611778c9)
+  or vendor equivalents, including `confdir` cleanup on failure.
+- **Noble remains excluded.** After 51 source patches, `libpam/pam_end.c`
+  lines 60–61 clear and free `confdir`, matching `50ab1eda`. Lines 144–153
+  of `pam_start.c` also free it on initialization failure but omit
+  `_pam_free_handlers`. Require `4e8af902` or equivalent and retain
+  both directory cleanup paths.
+
+In both builds, `_pam_free_handlers` in `libpam/pam_handlers.c`
+(Jammy line 433, Noble line 412) runs before a fresh allocation.
+A later configuration read failure can return `PAM_ABORT` with that
+allocation still live. The latest changelog entries address
+`pam_faillock` (LP #2164901) and leave these paths unchanged.
+Apply the [retest procedure](qualification.md#rechecking-ubuntu-lts-builds)
+to each successor independently.
+
+### Ubuntu advisory scope
+
+Ubuntu records the following dispositions for the named advisories.
+
+| Advisory | Jammy | Noble |
+| --- | --- | --- |
+| [CVE-2026-137898](https://ubuntu.com/security/cves/CVE-2026-137898.json) | Unaffected, built without libeconf | Unaffected, built without libeconf |
+| [CVE-2024-10963](https://ubuntu.com/security/cves/CVE-2024-10963.json) | Unaffected | Fixed in `1.5.3-5ubuntu5.5` via the optional `nodns` setting |
+| [CVE-2025-6020](https://ubuntu.com/security/CVE-2025-6020) | Fixed in `1.4.0-11ubuntu2.6` | Fixed in `1.5.3-5ubuntu5.4` |
+| [CVE-2026-54411](https://ubuntu.com/security/notices/USN-8601-1) | Fixed in `1.4.0-11ubuntu2.7` | Fixed in `1.5.3-5ubuntu5.6` |
+
+Both `libpam-modules` packages ship `pam_setquota` and `pam_wheel`.
+The [setquota advisory](https://github.com/linux-pam/linux-pam/security/advisories/GHSA-wf43-3v2m-pjqx)
+covers both upstream versions. The [wheel report](https://github.com/linux-pam/linux-pam/security/advisories/GHSA-xffv-9hp2-9526)
+describes Alpine 3.24.4 and Linux-PAM 1.7.3. Both Ubuntu builds apply
+`036_pam_wheel_getlogin_considered_harmful` and use `getuid()` for
+lookup. Ubuntu applicability remains unresolved for both advisories.
+Neither upstream record listed a CVE at review. This package review
+exercised no vendor modules and covers only the named advisories.

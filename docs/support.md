@@ -75,3 +75,24 @@ and [transaction cleanup checks at `22cfc1f`](https://github.com/archledger/paml
 The second run repeated the compile inventory only on x86-64. The
 separate Arch x86-64 lifetime check adds no builds to the final-dispatch
 exception. The v0.1.0 support table remains unchanged.
+
+## Alpine development profile
+
+**Module level — Runtime tested.** On 2026-12-22, the
+[Alpine 3.25 x86-64 profile](https://github.com/archledger/pamlume/blob/adb7c55c9c8c676889b7e0eaeff05358554c7e2c/tests/native/profiles/alpine-x86_64-musl.json)
+passed with Linux-PAM `1.7.3-r0` and musl `1.2.6-r7` at `adb7c55`.
+The guest results in `docs/evidence.md` under “Alpine 3.25 x86-64” cover
+dynamically linked modules with a fixed service only. The glibc
+final-dispatch exception excludes musl. Retest changed libraries,
+toolchains and operations independently.
+
+## Ubuntu LTS development decisions
+
+**Module level — Excluded.** On 2026-12-22, the review of Ubuntu
+22.04 (`1.4.0-11ubuntu2.8`) confirmed that normal teardown leaks the
+allocated copy of the configuration directory path. Both that build
+and Ubuntu 24.04 (`1.5.3-5ubuntu5.7`) omit handler cleanup on failed
+initialization. See “Ubuntu LTS package review” in `docs/evidence.md`
+for the amd64 builds and retest criteria. The nearest Ubuntu runtime
+evidence is the 26.10 x86-64 profile at `7794678` above. Neither decision
+changes v0.1.0.

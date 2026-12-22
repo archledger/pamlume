@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Repository-owned Linux-PAM guest profiles. No runtime discovery or fallback."""
 
+import errno
 import hashlib
 import json
 import os
@@ -19,6 +20,7 @@ DEFAULT = "arch-x86_64-gnu"
 # Pin the complete reviewed file, including field types, paths, inventory and order.
 APPROVED = {
     DEFAULT: "505ed2a1df58ca10a61623391d1f6e6275c2216ecfa94a9ba7a97c72beedf83f",
+    "alpine-x86_64-musl": "430e6c2e10b7b1bdbb9063c5740206ac1c24e07b0a46f04f2417dd4a4b931666",
     "arch-1.7.4-x86_64-gnu": "2285da8c84bd3fc905ba98daa7fa15c365c35506552a75c4d7a7be67504dcffa",
     "debian-forky-aarch64-gnu": "d6813d7a7813a9deb13e89c2f9787499892660457de9f5dbb492a8588b9c4eab",
     "debian-forky-x86_64-gnu": "a70b61654252662a0fab8d2e59561b7cae5017d0ce7c653d02d00e443638f26b",
@@ -64,6 +66,19 @@ class RuntimeProfile:
     policies: MappingProxyType
     loader_source: str | None = None
     rpm_inventory_sha256: str | None = None
+    apk_inventory_sha256: str | None = None
+
+    @property
+    def inventory_sha256(self):
+        return self.rpm_inventory_sha256 or self.apk_inventory_sha256
+
+    @property
+    def musl(self):
+        return self.target == "x86_64-unknown-linux-musl"
+
+    @property
+    def rustflags(self):
+        return ("-Ctarget-feature=-crt-static",) if self.musl else ()
 
     @property
     def pkg_config(self):
@@ -97,17 +112,31 @@ class RuntimeProfile:
             raise ValueError(f"wrong ELF interpreter: {path.name}")
         needed = re.findall(r"\(NEEDED\)\s+Shared library: \[([^\]]+)\]", output)
         allowed = {Path(name).name for name in self.runtime}
+        libc = "libc.musl-x86_64.so.1" if self.musl else "libc.so.6"
         if (result.stderr or output.count("(NEEDED)") != len(needed)
-                or not set(required) <= set(needed) <= allowed
+                or not {libc, *required} <= set(needed) <= allowed
                 or "(RPATH)" in output or "(RUNPATH)" in output):
             raise ValueError(f"unexpected ELF dependencies: {path.name}")
 
     def validate(self, version):
         if self.rpm_inventory_sha256 and Path("/sys/fs/selinux/enforce").read_text() != "1":
             raise ValueError("Fedora guest requires enforcing SELinux")
+        # A missing GNU query is insufficient to identify musl. Verify the
+        # packaged loader, compiler inputs and APK inventory below as well.
+        try:
+            gnu = os.confstr("CS_GNU_LIBC_VERSION")
+        except ValueError:
+            gnu = None  # Python does not know the GNU name.
+        except OSError as error:
+            if error.errno != errno.EINVAL:
+                raise
+            gnu = None  # Alpine Python knows the name, musl rejects the query.
+        if self.musl:
+            matches = gnu is None and self.libc == "musl " + self.packages["musl"]
+        else:
+            matches = gnu == self.libc
         if (os.uname().machine != self.architecture or sys.byteorder != self.endian
-                or sys.maxsize.bit_length() + 1 != self.elf_class
-                or os.confstr("CS_GNU_LIBC_VERSION") != self.libc):
+                or sys.maxsize.bit_length() + 1 != self.elf_class or not matches):
             raise ValueError("guest architecture or C runtime mismatch")
         for name, checksum in self.tools.items():
             if not os.access(trusted_file(name, checksum), os.X_OK):
@@ -116,7 +145,9 @@ class RuntimeProfile:
             raise ValueError("unexpected Python interpreter")
         for files in (self.headers, self.link_inputs):
             for name, checksum in files.items():
-                trusted_file(name, checksum)
+                # Alpine's libc linker name points directly at its runtime loader.
+                source = self.loader if self.musl and name == "/usr/lib/libc.so" else None
+                trusted_file(name, checksum, source=source)
         for name in self.runtime:
             self.runtime_file(name)
         if version("cc", "-dumpmachine") != self.cc_target:
@@ -137,9 +168,9 @@ class RuntimeProfile:
 
     def validate_packages(self, version):
         prefix = ""
-        if self.rpm_inventory_sha256:
-            # Offline Fedora media contain the verified RPM inventory without an installed database.
-            path = trusted_file("/usr/share/guest-packages.json", self.rpm_inventory_sha256)
+        if self.inventory_sha256:
+            # Unpacked Fedora and Alpine images have no installed package database.
+            path = trusted_file("/usr/share/guest-packages.json", self.inventory_sha256)
             inventory = json.loads(path.read_bytes(), object_pairs_hook=unique_fields)
             packages = [f"{name} {inventory[name]['Version']}" for name in self.packages]
         elif "/usr/bin/dpkg-query" in self.tools:

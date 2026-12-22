@@ -65,6 +65,20 @@ libraries, package installation and physical devices. Review the
 [native evidence](docs/evidence.md) and [advisory mapping](docs/provenance.md)
 for the packages and module behavior you rely on.
 
+On [Alpine 3.25](docs/evidence.md#alpine-325-x86-64), closing a module
+handle does not clear its static storage. Keep transaction data on the
+original handle and its service fixed through cleanup. The glibc
+final-dispatch exception excludes musl. The isolated test image omits
+vendor modules, including `pam_wheel` and `pam_setquota`. Review those
+modules separately before considering any system stack.
+
+The [Ubuntu LTS review](docs/evidence.md#ubuntu-lts-package-review)
+keeps the listed 22.04 and 24.04 builds excluded for incomplete
+cleanup. Check the [vendor dispositions](docs/evidence.md#ubuntu-advisory-scope)
+and actual module configuration, including Noble's optional `nodns`
+setting. Pamlume's empty Cargo dependency graph gives no assurance
+about system libraries or vendor modules.
+
 ## Reporting a vulnerability
 
 Report suspected vulnerabilities privately through GitHub Private Vulnerability

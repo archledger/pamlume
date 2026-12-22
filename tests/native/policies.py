@@ -178,13 +178,19 @@ EXPECTED = {
 }
 
 
-def check_stack(case, selected_digest, stdout, stderr):
+def check_stack(case, selected_digest, stdout, stderr, *, musl=False):
     header, _, rows = stdout.partition("\n")
     match = re.fullmatch(r"identity (\S+) ([a-f0-9]{64}) \d+:[1-9]\d* \d+", header)
     if case not in EXPECTED or not match or match[1] != case or match[2] != selected_digest:
         raise ValueError(f"{case}: missing or incorrect stack identity")
     if stderr or not rows.endswith("\n"):
         raise ValueError(f"{case}: unexpected diagnostics or truncated report")
+    if case == "stack-data" and musl:
+        fresh = "".join(f"3 {row}\n" for row in EXPECTED[case]["3"])
+        suffix = "resident after pair\n" + fresh + "resident after fresh\n"
+        if not rows.endswith(suffix):
+            raise ValueError("missing or misplaced musl residency checks")
+        rows = rows.removesuffix(suffix) + fresh
     handles = {}
     for line in rows[:-1].split("\n"):
         handle, _, row = line.partition(" ")
