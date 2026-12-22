@@ -72,6 +72,13 @@ final-dispatch exception excludes musl. The isolated test image omits
 vendor modules, including `pam_wheel` and `pam_setquota`. Review those
 modules separately before considering any system stack.
 
+The [Ubuntu LTS review](docs/evidence.md#ubuntu-lts-package-review)
+keeps the listed 22.04 and 24.04 builds excluded for incomplete
+cleanup. Check the [vendor dispositions](docs/evidence.md#ubuntu-advisory-scope)
+and actual module configuration, including Noble's optional `nodns`
+setting. Pamlume's empty Cargo dependency graph gives no assurance
+about system libraries or vendor modules.
+
 ## Reporting a vulnerability
 
 Report suspected vulnerabilities privately through GitHub Private Vulnerability

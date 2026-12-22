@@ -144,6 +144,28 @@ each consumer, package set and operation. A successful load cannot establish
 module lifetime through final dispatch. See the [release record](support.md)
 for the scope of historical evidence.
 
+## Rechecking Ubuntu LTS builds
+
+Reopen a [Jammy or Noble exclusion](evidence.md#ubuntu-lts-package-review)
+only for a specific vendor build with documented cleanup fixes.
+
+1. Verify the Ubuntu archive signatures on the Updates and Security
+   `InRelease` files. Follow SHA-256 from the `main` Sources and amd64
+   Packages indexes to the matching `pam` source files, `libpam0g`,
+   development headers, modules and runtime inputs.
+2. Replay `debian/patches/series` in order. Check `debian/rules` for
+   build-time patches, including Jammy's `debian/patches-applied/series`.
+   Compare patch order and binary digest with the Launchpad build log.
+   Inspect both cleanup paths and recheck vendor advisories and the
+   [Linux-PAM 1.7.0 minimum](provenance.md#excluded-ubuntu-lts-builds-verified-2026-12-21-utc).
+   Keep builds requiring local patches or special cleanup rules excluded.
+3. In a disposable offline guest, use a private configuration directory
+   and leak checks. Force initialization failure after handler allocation,
+   verify normal teardown and repeat transactions in one process.
+   Require all three to release their allocations. Before changing
+   support, run the full matrix on the exact new profile, including
+   [profile rejection checks](#adding-a-profile).
+
 ## Fedora 44 inventory
 
 The input file `/usr/share/guest-packages.json` records the 107 verified
