@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Regression checks for Pamlume's source distribution policy."""
 
+import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -143,6 +145,34 @@ class PolicyTests(unittest.TestCase):
             "git": "https://github.com/archledger/pamlume",
             "rev": "8982f74df8257ec09bfb69dad43fed0da1899627",
         }})
+
+    def test_testing_guide_runs_as_a_downstream_test(self):
+        root = Path(__file__).resolve().parents[1]
+        guide = (root / "docs/testing.md").read_text()
+        source, = re.findall(r"^```rust,test_harness\n(.*?)^```$", guide, re.M | re.S)
+        for edition in ("2021", "2024"):
+            with self.subTest(edition=edition), TemporaryDirectory() as tmp:
+                project = Path(tmp)
+                write(project, "Cargo.toml", f"""[workspace]
+[package]
+name = "consumer"
+version = "0.1.0"
+edition = "{edition}"
+publish = false
+[dependencies]
+pamlume = {{ path = {json.dumps(str(root))} }}
+""")
+                write(project, "tests/downstream.rs", source)
+                script = "tests/support/script.rs"
+                write(project, script, (root / script).read_text())
+                env = dict(os.environ, CARGO_HOME=str(project / "cargo-home"),
+                           CARGO_TARGET_DIR=str(project / "target"), CARGO_TERM_COLOR="never")
+                result = subprocess.run(
+                    ["cargo", "test", "--offline", "--test", "downstream"],
+                    cwd=project, env=env, text=True, capture_output=True, timeout=60,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                self.assertIn("test result: ok. 1 passed; 0 failed; 0 ignored", result.stdout)
 
     def test_rejects_policy_drift(self) -> None:
         cases = (

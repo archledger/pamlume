@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Run one synthetic case under the pinned x86-64 Linux sandbox."""
+"""Run one synthetic case under the selected Linux guest profile."""
 
 import hashlib
 import os
@@ -12,17 +12,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import policies
+from . import policies, profiles
 
 
 BWRAP = Path("/usr/bin/bwrap")
 STREAM_LIMIT = 16384
-# Interpreter and DT_NEEDED closure on the qualification image.
-RUNTIME = (
-    "/lib64/ld-linux-x86-64.so.2", "/usr/lib/libc.so.6", "/usr/lib/libgcc_s.so.1",
-    "/usr/lib/libpam.so.0", "/usr/lib/libaudit.so.1", "/usr/lib/libcap-ng.so.0",
-    "/usr/lib/libmd.so.0",
-)
 
 
 @dataclass(frozen=True)
@@ -92,7 +86,32 @@ def bounded_run(command, fds, timeout):
     return result
 
 
-def run_case(driver, module, policy, case) -> subprocess.CompletedProcess:
+def sandbox(profile):
+    if not os.getuid() or not os.geteuid():
+        raise PermissionError("native tests require an unprivileged user")
+    command = [
+        BWRAP, "--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-net",
+        "--cap-drop", "ALL", "--die-with-parent", "--new-session", "--clearenv",
+        "--chdir", "/", "--proc", "/proc", "--tmpfs", "/dev", "--tmpfs", "/tmp",
+    ]
+    for dest in profile.runtime:
+        command.extend(["--ro-bind", profile.runtime_file(dest), dest])
+    return command
+
+
+def run_probe(path, profile):
+    command = sandbox(profile)
+    with path.open("rb") as file:
+        fd = file.fileno()
+        command.extend(["--perms", "0500", "--ro-bind-data", str(fd), "/probe",
+                        "--remount-ro", "/", "--", "/probe"])
+        result = bounded_run(command, [fd], timeout=30)
+    if result.stderr:
+        raise ValueError("unexpected ABI diagnostics")
+    return result.stdout
+
+
+def run_case(driver, module, policy, case, profile=None) -> subprocess.CompletedProcess:
     if not os.getuid() or not os.geteuid():
         raise PermissionError("native tests require an unprivileged user")
     if not re.fullmatch(r"[a-z0-9_-]+", case) or not policy:
@@ -102,6 +121,10 @@ def run_case(driver, module, policy, case) -> subprocess.CompletedProcess:
         if policy != policies.policy(case):
             raise ValueError("unexpected stack policy")
         service_name = case
+    if profile is None:
+        profile = profiles.load_profile(profiles.DEFAULT)
+    if profile.policies.get(service_name) != policy:
+        raise ValueError("unexpected private policy")
     with TemporaryDirectory(prefix="pamlume-case-") as scratch, ExitStack() as files:
         root = Path(scratch)
         staged = root / "fixture.so"
@@ -115,16 +138,7 @@ def run_case(driver, module, policy, case) -> subprocess.CompletedProcess:
         invocation = time.monotonic_ns()
         proof = root / "proof"
         proof.write_text(f"{ids}\n{module.digest}\n{digest(service)}\n{invocation}\n")
-        command = [
-            BWRAP, "--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-net",
-            "--cap-drop", "ALL", "--die-with-parent", "--new-session", "--clearenv",
-            "--chdir", "/", "--proc", "/proc", "--tmpfs", "/dev", "--tmpfs", "/tmp",
-        ]
-        for dest in RUNTIME:
-            src = Path(dest).resolve(strict=True)
-            if not src.is_file() or src.stat().st_uid or src.stat().st_mode & 0o022:
-                raise PermissionError(f"untrusted runtime file: {src}")
-            command.extend(["--ro-bind", src, dest])
+        command = sandbox(profile)
         # Bubblewrap copies these into private read-only mounts before exec.
         fds = []
         for path, dest in [(driver, "/driver"), (staged, "/fixture.so"),
@@ -139,3 +153,12 @@ def run_case(driver, module, policy, case) -> subprocess.CompletedProcess:
         if not re.fullmatch(rf"identity {case} {module.digest} \d+:[1-9]\d* {invocation}", identity):
             raise ValueError(f"{case}: missing or incorrect loaded object identity")
         return result
+
+
+def run_benchmark(driver, module):
+    """Reuse the checked single-rule authentication service and output limits."""
+    case = "stack-message"
+    result = run_case(driver, module, policies.policy(case), case)
+    if result.stderr:
+        raise ValueError("unexpected benchmark diagnostics")
+    return result.stdout.partition("\n")[2]

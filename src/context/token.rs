@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::{Callback, Context};
+use crate::native::PAM_AUTHTOK;
 use crate::{native, Error, Status};
 use std::ffi::{c_int, c_void, CStr};
 use std::marker::PhantomData;
 use std::mem::MaybeUninit;
 use std::ptr;
-
-const PAM_AUTHTOK: c_int = 6;
 
 /// A view of the current PAM token for one reader invocation.
 ///

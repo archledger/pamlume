@@ -1,0 +1,67 @@
+# Test policy without a PAM transaction
+
+Take a `&mut impl UserSource` in the function that decides how to handle a
+name. The module passes its borrowed `Context`. A test can pass a script
+instead. Use `DisplaySink` separately for code that sends notices or errors.
+
+For a downstream integration test, pin the Pamlume GitHub dependency's
+`rev` to a full commit hash that includes `UserSource`, `DisplaySink` and
+`tests/support/script.rs`. The v0.1.0 pin in [Getting started](https://github.com/archledger/pamlume/blob/c3116d54087756558454dd00f1dbd55b85ea58c1/docs/getting-started.md)
+predates all three. Copy `tests/support/script.rs` from that same pinned
+commit into your project's `tests/support/` directory. Save the example
+below as `tests/downstream.rs` and run `cargo test --test downstream`.
+
+The script uses only Pamlume and the standard library. Each instance consumes one
+queue in order. It checks the operation, display style and optional prompt,
+discards submitted message text, and never logs arguments. Supply only
+synthetic inputs. Call `finish()` to catch any unused steps.
+
+```rust,test_harness
+mod script {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/script.rs"));
+}
+use pamlume::{DisplaySink, MessageOutcome, Status, UserAcquisition, UserSource};
+use script::{Script, Step};
+
+fn decide(source: &mut impl UserSource) -> Status {
+    match source.acquire_user(None) {
+        Ok(UserAcquisition::Silent) => Status::AUTHINFO_UNAVAIL,
+        Ok(UserAcquisition::Pending) => Status::INCOMPLETE,
+        Ok(UserAcquisition::Name(_)) => Status::PERM_DENIED,
+        Err(_) => Status::SERVICE_ERR,
+    }
+}
+
+#[test]
+fn pending_input_requires_explicit_resumption() {
+    let mut user = Script::new([
+        Step::User(None, Ok(UserAcquisition::Pending)),
+        Step::User(None, Ok(UserAcquisition::Name(c"sample".to_owned()))),
+    ]);
+    assert_eq!(decide(&mut user), Status::INCOMPLETE);
+    assert_eq!(user.calls(), 1);
+    // The application explicitly resumes the same operation.
+    assert_eq!(decide(&mut user), Status::PERM_DENIED);
+    user.finish();
+
+    let mut notices = Script::new([
+        Step::Info(Ok(MessageOutcome::Silent)),
+        Step::Error(Ok(MessageOutcome::Accepted)),
+    ]);
+    assert_eq!(notices.info(c"Checking"), Ok(MessageOutcome::Silent));
+    assert_eq!(notices.error(c"Denied"), Ok(MessageOutcome::Accepted));
+    notices.finish();
+}
+```
+
+A name alone never grants access. An empty name is present. A silent
+cache miss returns `Silent` without prompting. Defer pending input only
+when the operation can safely resume on the same handle with the same
+flags and prompt.
+
+The script counts method calls and tests policy logic only. Linking tests
+still requires the system Linux-PAM development library and C runtime.
+Run `cargo test --locked --offline --test interaction` in Pamlume to test
+the same decision function used in the private guest stack. Only that
+stack verifies actual prompt counts, cache state and callback behavior.
+Run native fixtures exclusively in a disposable offline VM.

@@ -33,3 +33,33 @@ include 22.04 (`1.4.0-11ubuntu2.8`, missing the cleanup fixes in
 `50ab1eda` and `4e8af902`) and 24.04 (`1.5.3-5ubuntu5.7`, missing
 `4e8af902`). Source comparisons through v1.7.4 do not extend the runtime
 matrix. Evaluate each consumer and its native dependencies separately.
+
+## Development runner
+
+**Module level — Runtime tested.** On 2026-12-22, each profile passed
+debug and release builds with Rust 1.88.0 and 1.100.1 using synthetic
+inputs in disposable offline guests. Each link
+pins the package and file inventory at the indicated source revision.
+The results cover only the operations in `docs/evidence.md` under
+“Development guest matrix”. They leave the v0.1.0 table unchanged.
+
+- [Arch Linux x86-64](https://github.com/archledger/pamlume/blob/b73d62a9907ec855ef63f725fa299621856f3628/tests/native/profiles/arch-x86_64-gnu.json)
+  used PAM `1.7.3-1` and glibc `2.44+r95+ga19add984c22-1` at `b73d62a`.
+- [Arch core-testing x86-64](https://github.com/archledger/pamlume/blob/bb9c1e04647ef29be597889f46cd902e2796a910/tests/native/profiles/arch-1.7.4-x86_64-gnu.json)
+  used PAM `1.7.4-1` and glibc `2.44+r95+ga19add984c22-1` at `bb9c1e0`
+  and again at [`b73d62a`](https://github.com/archledger/pamlume/commit/b73d62a9907ec855ef63f725fa299621856f3628).
+- [Debian testing x86-64](https://github.com/archledger/pamlume/blob/978e8bcfd38fd1763bbbb72ca882e61b89841067/tests/native/profiles/debian-forky-x86_64-gnu.json)
+  used PAM `1.7.0-8` and glibc `2.43-9` at `978e8bc`.
+- [Debian testing ARM64 (emulated)](https://github.com/archledger/pamlume/blob/5f1b082b8db9365fa28a410f336cf60adf3db014/tests/native/profiles/debian-forky-aarch64-gnu.json)
+  used PAM `1.7.0-8` and glibc `2.43-9` at `5f1b082`.
+- [Ubuntu 26.10 x86-64](https://github.com/archledger/pamlume/blob/7794678d3b95e93d687601d0c9000c76d5bd8660/tests/native/profiles/ubuntu-26.10-x86_64-gnu.json)
+  used PAM `1.7.0-5ubuntu4` and glibc `2.44-1ubuntu2.2` at `7794678`.
+- [Fedora 44 GA x86-64](https://github.com/archledger/pamlume/blob/19e6b37b4e168189bbf3f452fe472c59f83d1c88/tests/native/profiles/fedora-44-x86_64-gnu.json)
+  used PAM `1.7.2-1.fc44` and glibc `2.43-2.fc44` at `19e6b37`.
+
+The default remains `arch-x86_64-gnu`. Fedora ran with SELinux enforcing.
+The two Debian profiles use the same PAM and glibc package versions.
+The ARM64 guest ran under full-system emulation. Native ARM64 performance,
+physical devices, installation and the application-side API remain
+outside these results. Repeat the runtime matrix for changed inputs and
+new operations before extending these claims.

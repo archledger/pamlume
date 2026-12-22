@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import io
+import json
 import os
 import re
 import subprocess
@@ -11,6 +12,7 @@ import unittest
 from contextlib import redirect_stderr
 from dataclasses import replace
 from pathlib import Path
+from string import Template
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -21,6 +23,10 @@ from run import parse_args, require_rejection, select_cdylib
 
 # The matrix uses the default Rustup home for the minimum and a separate one for stable.
 TEST_TOOLCHAIN = "stable" if os.environ.get("RUSTUP_HOME") else "1.88.0"
+
+# Only this test suite reads the selector. The runner itself always needs --profile-id
+# to request a non-default guest.
+GUEST = run.profiles.load_profile(os.environ.get("PAMLUME_TEST_PROFILE_ID", run.profiles.DEFAULT))
 
 
 class RunnerTests(unittest.TestCase):
@@ -39,6 +45,183 @@ class RunnerTests(unittest.TestCase):
         ]:
             with self.subTest(argv=invalid), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 parse_args(invalid)
+
+    def test_profile_rejects_drift(self):
+        valid = ["all", "--toolchain", "stable", "--profile", "release", "--profile-id"]
+        name = "arch-x86_64-gnu"
+        self.assertEqual(parse_args([*valid, name]).profile, "release")
+        for bad in ("", "../" + name, "other", name + ".json", "/" + name):
+            with self.subTest(bad=bad), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                parse_args([*valid, bad])
+            with self.assertRaises(ValueError):
+                run.profiles.load_profile(bad)
+
+        original = (run.profiles.DIRECTORY / f"{name}.json").read_text()
+        with TemporaryDirectory() as scratch, patch.object(run.profiles, "DIRECTORY", Path(scratch)):
+            path = Path(scratch) / f"{name}.json"
+            with self.assertRaises(FileNotFoundError):
+                run.profiles.load_profile(name)
+            path.write_text(original)
+            self.assertEqual(run.profiles.load_profile(name).target, "x86_64-unknown-linux-gnu")
+            for field, value in [
+                ("extra", True), ("target", "aarch64-unknown-linux-gnu"), ("machine", 183),
+                ("endian", "big"), ("elf_class", True), ("loader", "/lib64/../tmp/ld.so"),
+                ("packages", {}), ("headers", {}), ("runtime", {"/": "0" * 64}),
+                ("tools", {}), ("policies", {}), ("libc", "musl"),
+            ]:
+                path.write_text(json.dumps({**json.loads(original), field: value}))
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    run.profiles.load_profile(name)
+            path.write_text(original.replace("{", '{"machine":62,', 1))
+            with self.assertRaises(ValueError):
+                run.profiles.load_profile(name)
+
+    def test_profile_inventory(self):
+        guests = {
+            "arch-x86_64-gnu": ("pam", "1.7.3-1", "x86_64", "/usr/lib"),
+            "arch-1.7.4-x86_64-gnu": ("pam", "1.7.4-1", "x86_64", "/usr/lib"),
+            "debian-forky-aarch64-gnu": ("libpam0g", "1.7.0-8", "aarch64", "/usr/lib/aarch64-linux-gnu"),
+            "debian-forky-x86_64-gnu": ("libpam0g", "1.7.0-8", "x86_64", "/usr/lib/x86_64-linux-gnu"),
+            "ubuntu-26.10-x86_64-gnu": ("libpam0g", "1.7.0-5ubuntu4", "x86_64", "/usr/lib/x86_64-linux-gnu"),
+            "fedora-44-x86_64-gnu": ("pam-libs", "1.7.2-1.fc44", "x86_64", "/usr/lib64"),
+        }
+        self.assertEqual(run.profiles.APPROVED.keys(), guests.keys())
+        for name, (package, version, arch, directory) in guests.items():
+            with self.subTest(name=name):
+                profile = run.profiles.load_profile(name)
+                self.assertEqual(profile.packages[package], version)
+                self.assertEqual(profile.target, f"{arch}-unknown-linux-gnu")
+                self.assertEqual(profile.machine, {"x86_64": 62, "aarch64": 183}[arch])
+                loader = {"x86_64": "/lib64/ld-linux-x86-64.so.2",
+                          "aarch64": "/lib/ld-linux-aarch64.so.1"}[arch]
+                self.assertEqual(profile.loader, loader)
+                if package == "libpam0g":
+                    self.assertEqual(profile.loader_source, f"{directory}/{Path(loader).name}")
+                libraries = ["libc.so.6", "libgcc_s.so.1", "libpam.so.0", "libaudit.so.1",
+                             "libcap-ng.so.0", "libmd.so.0"]
+                if package == "pam-libs":
+                    libraries.append("libeconf.so.0")
+                self.assertCountEqual(profile.runtime, [loader, *(f"{directory}/{lib}" for lib in libraries)])
+
+    def test_profile_inventory_dpkg_architecture(self):
+        for name, arch, other in (
+            ("debian-forky-aarch64-gnu", "arm64", "amd64"),
+            ("debian-forky-x86_64-gnu", "amd64", "arm64"),
+            ("ubuntu-26.10-x86_64-gnu", "amd64", "arm64"),
+        ):
+            profile = run.profiles.load_profile(name)
+
+            def query(tool, option, *args):
+                if tool == profile.pkg_config:
+                    return profile.pam_version
+                template = Template(args[0].removeprefix("-f="))
+                return "".join(template.substitute(Package=p, Version=profile.packages[p],
+                                                   Architecture=pam_arch if p == "libpam0g" else arch)
+                               for p in args[1:])
+
+            with self.subTest(name=name):
+                pam_arch = arch
+                self.assertEqual(profile.validate_packages(query),
+                                 [f"{p} {v}" for p, v in profile.packages.items()])
+                pam_arch = other
+                with self.assertRaisesRegex(ValueError, "package set"):
+                    profile.validate_packages(query)
+
+    def test_fedora_requires_enforcing(self):
+        fedora = run.profiles.load_profile("fedora-44-x86_64-gnu")
+        with patch.object(Path, "read_text", return_value="0"), self.assertRaisesRegex(ValueError, "SELinux"):
+            fedora.validate(run.version)
+
+    def test_default_profile_preserves_isolation(self):
+        args = parse_args(["direct", "--toolchain", "stable", "--profile", "debug"])
+        self.assertEqual(args.profile_id, "arch-x86_64-gnu")
+        command = isolate.sandbox(GUEST)
+        mounts = [command[i + 2] for i, arg in enumerate(command) if arg == "--ro-bind"]
+        self.assertCountEqual(mounts, GUEST.runtime)
+        for option in ("--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-net",
+                       "--cap-drop", "--clearenv", "--new-session", "--die-with-parent"):
+            self.assertIn(option, command)
+        self.assertNotIn("--bind", command)
+
+    def test_runtime_drift_before_launch(self):
+        with self.assertRaisesRegex(ValueError, "dependencies"):
+            GUEST.check_elf(Path("/usr/bin/cc"), executable=True, required=("libpam.so.0",))
+        with self.assertRaisesRegex(ValueError, "interpreter"):
+            wrong = replace(GUEST, loader="/wrong", runtime={**GUEST.runtime, "/wrong": "0" * 64})
+            wrong.check_elf(Path("/usr/bin/cc"), executable=True)
+
+    def test_wrong_elf_machine(self):
+        with TemporaryDirectory() as scratch:
+            path = Path(scratch) / "wrong-machine"
+            data = bytearray(Path("/usr/bin/cc").read_bytes())
+            data[18:20] = (183 if GUEST.machine == 62 else 62).to_bytes(2, "little")
+            path.write_bytes(data)
+            with self.assertRaisesRegex(ValueError, "ELF identity"):
+                GUEST.check_elf(path, executable=True)
+
+    def test_missing_loader(self):
+        without_loader = dict(GUEST.runtime)
+        del without_loader[GUEST.loader]
+        with self.assertRaisesRegex(ValueError, "loader"):
+            replace(GUEST, runtime=without_loader)
+
+        with self.assertRaisesRegex(ValueError, "loader source"):
+            replace(GUEST, loader_source="/wrong").runtime_file(GUEST.loader)
+
+        resolve = Path.resolve
+
+        def missing(path, *args, **kwargs):
+            if path == Path(GUEST.loader):
+                raise FileNotFoundError(GUEST.loader)
+            return resolve(path, *args, **kwargs)
+
+        with patch.object(Path, "resolve", missing), self.assertRaisesRegex(FileNotFoundError, GUEST.loader):
+            isolate.sandbox(GUEST)
+
+    def test_runtime_digest_mismatch(self):
+        library = next(Path(p) for p in GUEST.runtime if p.endswith("/libpam.so.0")).resolve(strict=True)
+        read = Path.read_bytes
+
+        def changed(path):
+            return read(path) + (b"changed" if path == library else b"")
+
+        with patch.object(Path, "read_bytes", changed), self.assertRaisesRegex(ValueError, "digest"):
+            isolate.sandbox(GUEST)
+
+    def test_observed_guest_drift(self):
+        def different_headers(*args):
+            result = run.version(*args)
+            return result + " /other/security/header.h" if "-M" in args else result
+
+        def different_packages(*args):
+            result = run.version(*args)
+            return result + "-changed" if args[0] in ("pacman", "dpkg-query") else result
+
+        with self.assertRaisesRegex(ValueError, "headers"):
+            GUEST.validate(different_headers)
+        if GUEST.rpm_inventory_sha256:
+            read = Path.read_bytes
+
+            def changed_inventory(path):
+                return b"{}" if path == Path("/usr/share/guest-packages.json") else read(path)
+
+            with patch.object(Path, "read_bytes", changed_inventory), self.assertRaisesRegex(ValueError, "digest"):
+                GUEST.validate(run.version)
+        else:
+            with self.assertRaisesRegex(ValueError, "package set"):
+                GUEST.validate(different_packages)
+
+    def test_abi_rejects_drift(self):
+        c = "int 4 4\n"
+        for rust in ("", "int 8 8\n", c + c):
+            with self.assertRaisesRegex(ValueError, "ABI"):
+                run.compare_abi(c, rust)
+
+    def test_rejects_substituted_direct_policy(self):
+        path = Path(__file__)
+        module = isolate.Module(path, isolate.digest(path))
+        with self.assertRaisesRegex(ValueError, "policy"):
+            isolate.run_case(path, module, "session required /other.so\n", "pam_sm_open_session", GUEST)
 
     def test_examples_are_standalone(self):
         names = {"account", "authentication", "session", "password"}
@@ -116,7 +299,8 @@ class RunnerTests(unittest.TestCase):
                 ("profile", {"CARGO_PROFILE_DEV_DEBUG_ASSERTIONS": "false"}),
                 ("home", {"CARGO_HOME": str(home)}),
                 ("target", {"CARGO_BUILD_TARGET": "invalid-target",
-                            "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER": str(fake)}),
+                            "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER": str(fake),
+                            "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER": str(fake)}),
             ]:
                 with self.subTest(name=name), patch.dict(os.environ, overrides):
                     path = run.build_cdylib(root / name, source, TEST_TOOLCHAIN, "debug")
@@ -143,13 +327,13 @@ class RunnerTests(unittest.TestCase):
             (root / "sha2.h").write_text('#error "unexpected header override"\n')
             with patch.dict(os.environ, {"CPATH": scratch, "C_INCLUDE_PATH": scratch}):
                 self.assertTrue(run.build_driver(root).is_file())
-            for name in ("cc", "git", "pkg-config"):
+            for name in ("cc", "git", "pkg-config", "pkgconf"):
                 fake = root / name
                 fake.write_text("#!/bin/sh\necho wrong-tool\n")
                 fake.chmod(0o700)
             with patch.dict(os.environ, {"PATH": scratch, "PKG_CONFIG_LIBDIR": scratch}):
                 self.assertNotEqual(run.version("cc", "--version"), "wrong-tool")
-                self.assertEqual(run.version("pkg-config", "--modversion", "pam"), "1.7.3")
+                self.assertEqual(run.version(GUEST.pkg_config, "--modversion", "pam"), GUEST.pam_version)
                 self.assertRegex(run.revision()["revision"], r"^[a-f0-9]{40}$")
                 fresh = root / "fresh"
                 fresh.mkdir()
@@ -397,7 +581,7 @@ time.sleep(6)
             failed.write_text("#!/bin/sh\nexit 41\n")
             failed.chmod(0o700)
             module = isolate.Module(driver, isolate.digest(driver))
-            args = (driver, module, run.DIRECT_POLICY, "pam_sm_open_session")
+            args = (driver, module, run.DIRECT_POLICY, "pam_sm_open_session", GUEST)
             with patch.object(isolate, "BWRAP", failed), self.assertRaises(subprocess.CalledProcessError) as error:
                 isolate.run_case(*args)
             self.assertEqual(error.exception.returncode, 41)
@@ -408,7 +592,7 @@ time.sleep(6)
             with patch.object(isolate, "bounded_run") as launch:
                 for policy, case in [("", "panic"), (run.DIRECT_POLICY, ""), (run.DIRECT_POLICY, "../other")]:
                     with self.assertRaises(ValueError):
-                        isolate.run_case(driver, module, policy, case)
+                        isolate.run_case(driver, module, policy, case, GUEST)
                 with self.assertRaises(FileNotFoundError):
                     isolate.run_case(root / "missing-driver", *args[1:])
                 launch.assert_not_called()
@@ -440,7 +624,7 @@ time.sleep(6)
             for bad in [replace(module, path=decoy), replace(module, digest="0" * 64)]:
                 with (patch.object(isolate, "bounded_run") as launch,
                       self.assertRaisesRegex(ValueError, "digest")):
-                    isolate.run_case(selected, bad, run.DIRECT_POLICY, "pam_sm_open_session")
+                    isolate.run_case(selected, bad, run.DIRECT_POLICY, "pam_sm_open_session", GUEST)
                 launch.assert_not_called()
             case = "pam_sm_open_session"
             with patch("time.monotonic_ns", return_value=99):
@@ -453,7 +637,7 @@ time.sleep(6)
                     with (self.subTest(identity=identity),
                           patch.object(isolate, "bounded_run", return_value=fake),
                           self.assertRaisesRegex(ValueError, "identity")):
-                        isolate.run_case(selected, module, run.DIRECT_POLICY, case)
+                        isolate.run_case(selected, module, run.DIRECT_POLICY, case, GUEST)
 
     def test_direct_matrix(self):
         entries = ("pam_sm_authenticate", "pam_sm_setcred", "pam_sm_acct_mgmt",
@@ -563,6 +747,10 @@ time.sleep(6)
 5 prompts 1
 6 event pam_sm_authenticate A 0 0 0 31
 6 result pam_authenticate 0 31
+10 event pam_sm_authenticate A 0 0 0 19
+10 result pam_authenticate 0 19
+10 visible 1
+10 prompts 1
 6 event pam_sm_authenticate A 0 0 0 6
 6 result pam_authenticate 0 6
 6 visible 1
@@ -587,7 +775,7 @@ time.sleep(6)
 """
         loaded, handles = policies.check_stack(case, digest, head + rows, "")
         self.assertEqual(loaded, digest)
-        self.assertEqual(len(handles), 9)
+        self.assertEqual(len(handles), 10)
         self.assertEqual(handles["6"][-2:], ["visible 1", "prompts 2"])
         with self.assertRaises(ValueError) as error:
             policies.check_stack(case, digest, head + rows + "9 unexpected-data\n", "")
@@ -602,9 +790,12 @@ time.sleep(6)
             ("1 prompts 0", "1 prompts 1"), ("2 visible 1", "2 visible 2"),
             ("6 prompts 2", "6 prompts 1"), ("6 visible 1", "6 visible 2"),
             ("8 prompts 1", "8 prompts 2"),
+            ("10 result pam_authenticate 0 19", "10 result pam_authenticate 0 99"),
             ("5 result pam_authenticate 0 19", "5 result pam_authenticate 0 6"),
-            ("6 result pam_authenticate 0 31\n6 event pam_sm_authenticate A 0 0 0 6",
-             "6 event pam_sm_authenticate A 0 0 0 6\n6 result pam_authenticate 0 31"),
+            ("6 result pam_authenticate 0 31\n10 event pam_sm_authenticate A 0 0 0 19",
+             "10 event pam_sm_authenticate A 0 0 0 19\n6 result pam_authenticate 0 31"),
+            ("6 event pam_sm_authenticate A 0 0 0 6\n6 result pam_authenticate 0 6",
+             "6 result pam_authenticate 0 6\n6 event pam_sm_authenticate A 0 0 0 6"),
             ("9 event pam_sm_chauthtok A 8192 2 0 6", "9 event pam_sm_chauthtok A 16384 1 0 6"),
             ("9 result pam_chauthtok 0 31",
              "9 result pam_chauthtok 0 31\n9 event pam_sm_chauthtok A 16384 1 0 0"),
@@ -810,7 +1001,7 @@ time.sleep(6)
                     (case, good + "\0"), (case, run.DIRECT_POLICY),
                 ]:
                     with self.subTest(case=name, content=content), self.assertRaises(ValueError):
-                        isolate.run_case(path, module, content, name)
+                        isolate.run_case(path, module, content, name, GUEST)
                 for name, exact in [("stack-token", token), ("stack-first", first)]:
                     for content in [
                         exact * 2, exact.rstrip(), exact + "auth include other\n",
@@ -819,7 +1010,7 @@ time.sleep(6)
                         exact.replace("\n", " extra\n"),
                     ]:
                         with self.subTest(case=name, content=content), self.assertRaises(ValueError):
-                            isolate.run_case(path, module, content, name)
+                            isolate.run_case(path, module, content, name, GUEST)
                 launch.assert_not_called()
             self.assertEqual(policies.policy(case), good)
             self.assertEqual(policies.policy("stack-user"), user)

@@ -10,7 +10,7 @@ from itertools import combinations
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from native import isolate, policies
+from native import isolate, policies, profiles
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -84,29 +84,27 @@ def revision():
 
 
 def environment(args):
+    runtime = profiles.load_profile(getattr(args, "profile_id", profiles.DEFAULT))
+    if args.command != "compile":
+        packages = runtime.validate(version)
     cargo, rustc = rust_tools(args.toolchain)
     rust = version(rustc, "-vV").splitlines()
-    if "host: x86_64-unknown-linux-gnu" not in rust:
+    if [line for line in rust if line.startswith("host:")] != [f"host: {runtime.target}"]:
         raise ValueError("unsupported Rust target")
     info = {**revision(), "rustc": rust, "cargo": version(cargo, "-V"),
-            "build_environment": BUILD_ENV, "target": "x86_64-unknown-linux-gnu",
+            "build_environment": BUILD_ENV, "target": runtime.target,
+            "profile_id": runtime.name,
             "rustflags": [], "cargo_config": "private home, no ancestor config",
             "profile": args.profile, "features": [], "command": args.command,
             "toolchain": args.toolchain, "build": "--locked --offline --message-format=json --quiet"}
     if args.profile == "release":
         info["build"] += " --release"
     if args.command != "compile":
-        packages = version("pacman", "-Q", "pam", "libmd", "glibc", "gcc", "gcc-libs",
-                           "bubblewrap", "binutils", "python", "audit", "libcap-ng").splitlines()
-        if "pam 1.7.3-1" not in packages or version("pkg-config", "--modversion", "pam") != "1.7.3":
-            raise ValueError("native tests require the pinned Linux-PAM 1.7.3 image")
-        headers = [Path("/usr/include/security") / name
-                   for name in ("pam_appl.h", "pam_modules.h", "pam_ext.h", "_pam_types.h")]
-        headers.append(Path("/usr/include/sha2.h"))
         info.update(packages=packages, cc=version("cc", "--version").splitlines()[0],
                     cflags=DRIVER_FLAGS, libraries=["pam", "dl", "md"],
-                    headers={p.name: isolate.digest(p) for p in headers},
-                    runtime={p: isolate.digest(Path(p)) for p in isolate.RUNTIME})
+                    profile_sha256=profiles.APPROVED[runtime.name],
+                    headers={Path(p).name: value for p, value in runtime.headers.items()},
+                    runtime=dict(runtime.runtime), tools=dict(runtime.tools))
     return info
 
 
@@ -224,7 +222,8 @@ def require_rejection(messages, returncode, stderr, package_id, expected):
 
 
 def build_cdylib(project, source, toolchain, profile, *, edition="2021",
-                 dependency="pamlume", rejection=None, with_fixture=True):
+                 dependency="pamlume", rejection=None, with_fixture=True,
+                 dependency_root=ROOT):
     """Create a fresh consumer. The caller owns the directory and artifact lifetime."""
     project.mkdir()
     (project / "Cargo.toml").write_text(f"""\
@@ -241,11 +240,12 @@ path = "lib.rs"
 crate-type = ["cdylib"]
 
 [dependencies]
-{dependency} = {{ package = "pamlume", path = {json.dumps(str(ROOT))} }}
+{dependency} = {{ package = "pamlume", path = {json.dumps(str(dependency_root))} }}
 """)
     (project / "lib.rs").write_text("#![deny(warnings, unsafe_op_in_unsafe_fn)]\n" + source)
     if with_fixture:
-        (project / "fixture.rs").write_bytes((CONSUMERS / "fixture.rs").read_bytes())
+        for name in ("fixture.rs", "decision.rs"):
+            (project / name).write_bytes((CONSUMERS / name).read_bytes())
     target_dir = project.resolve() / "target"
     cargo_bin, rustc = rust_tools(toolchain)
     env = cargo_environment(project, rustc)
@@ -425,7 +425,28 @@ def native_module(root, toolchain, profile, session):
     return isolate.inspect_module(path, ALL_ENTRIES)
 
 
-def native_suite(toolchain, profile, command):
+def compare_abi(c_output, rust_output):
+    if not c_output or c_output != rust_output:
+        raise ValueError("C and Rust ABI observations disagree")
+
+
+def check_abi(root, toolchain, runtime):
+    source = ROOT / "tests" / "native"
+    c = root / "abi-c"
+    rust = root / "abi-rust"
+    _, rustc = rust_tools(toolchain)
+    subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                    source / "abi.c", "-o", c], env=BUILD_ENV, check=True, timeout=30)
+    subprocess.run([rustc, "--edition=2021", "-Dwarnings", source / "abi.rs", "-o", rust],
+                   env=BUILD_ENV, check=True, timeout=60)
+    runtime.check_elf(c, executable=True, required=("libc.so.6",))
+    runtime.check_elf(rust, executable=True, required=("libc.so.6", "libpam.so.0"))
+    output = isolate.run_probe(c, runtime)
+    compare_abi(output, isolate.run_probe(rust, runtime))
+    print("ABI: " + json.dumps(output.splitlines()), flush=True)
+
+
+def native_suite(toolchain, profile, command, runtime):
     direct = command in ("all", "direct")
     stack = command in ("all", "stack")
     expected = []
@@ -439,10 +460,13 @@ def native_suite(toolchain, profile, command):
     observed = []
     with TemporaryDirectory(prefix="pamlume-") as scratch:
         root = Path(scratch)
+        check_abi(root, toolchain, runtime)
         driver = build_driver(root)
+        runtime.check_elf(driver, executable=True, required=("libc.so.6", "libpam.so.0", "libmd.so.0"))
         print(f"artifact: driver sha256={isolate.digest(driver)}")
         for session in (False, True):
             module = native_module(root, toolchain, profile, session)
+            runtime.check_elf(module.path, required=("libc.so.6", "libpam.so.0"))
             label = "renamed Session 2024" if session else "all groups 2021"
             print(f"artifact: native {label} sha256={module.digest}", flush=True)
             cases = direct_cases(session) if direct else ()
@@ -453,7 +477,7 @@ def native_suite(toolchain, profile, command):
             for case in cases:
                 is_stack = case in policies.CASES
                 policy = policies.policy(case) if is_stack else DIRECT_POLICY
-                result = isolate.run_case(driver, module, policy, case)
+                result = isolate.run_case(driver, module, policy, case, runtime)
                 identity, _, output = result.stdout.partition("\n")
                 if is_stack:
                     policies.check_stack(case, module.digest, result.stdout, result.stderr)
@@ -473,6 +497,7 @@ def parse_args(argv=None):
     parser.add_argument("command", choices=["compile", "direct", "stack", "all"])
     parser.add_argument("--toolchain", required=True)
     parser.add_argument("--profile", required=True, choices=["debug", "release"])
+    parser.add_argument("--profile-id", choices=profiles.APPROVED, default=profiles.DEFAULT)
     args = parser.parse_args(argv)
     if not args.toolchain.strip():
         parser.error("--toolchain cannot be empty")
@@ -486,6 +511,6 @@ if __name__ == "__main__":
     if args.command in ("compile", "all"):
         compile_suite(args.toolchain, args.profile)
     if args.command != "compile":
-        native_suite(args.toolchain, args.profile, args.command)
+        native_suite(args.toolchain, args.profile, args.command, profiles.load_profile(args.profile_id))
     if environment(args) != info:
         raise ValueError("environment or revision changed during the run")
