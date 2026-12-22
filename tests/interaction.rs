@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Exercise the private stack's consumer policy with synthetic inputs.
+
+use pamlume::{DisplaySink, Error, MessageOutcome, Status, UserAcquisition, UserSource};
+use UserAcquisition::{Name, Pending, Silent};
+
+#[path = "consumers/decision.rs"]
+mod decision;
+#[path = "support/script.rs"]
+mod script;
+use decision::decide;
+use script::{Script, Step};
+
+#[test]
+fn same_decision_for_script_and_guest() {
+    let prompt = Some(c"Probe %s: ");
+    let bytes = c"\xffprobe";
+    let mut first = Script::new([
+        Step::User(prompt, Ok(Silent)),
+        Step::User(prompt, Ok(Name(bytes.to_owned()))),
+    ]);
+    assert_eq!(decide(&mut first, prompt, bytes), Status::AUTHINFO_UNAVAIL);
+    // A silent cache miss did not trigger another operation.
+    assert_eq!(first.calls(), 1);
+    assert_eq!(decide(&mut first, prompt, bytes), Status::PERM_DENIED);
+    first.finish();
+
+    for (outcome, expected) in [
+        (Ok(Name(c"probe-user-42".to_owned())), Status::PERM_DENIED),
+        (Ok(Pending), Status::INCOMPLETE),
+        (Ok(Name(c"unexpected".to_owned())), Status::SERVICE_ERR),
+        (Err(Error::Pam(Status::CONV_ERR)), Status::CONV_ERR),
+        (Err(Error::UnknownStatus(99)), Status::SERVICE_ERR),
+        (Err(Error::Pam(Status::INCOMPLETE)), Status::SERVICE_ERR),
+    ] {
+        let mut source = Script::new([Step::User(None, outcome)]);
+        assert_eq!(decide(&mut source, None, c"probe-user-42"), expected);
+        source.finish();
+    }
+
+    let mut empty = Script::new([Step::User(Some(c""), Ok(Name(c"".to_owned())))]);
+    assert_eq!(decide(&mut empty, Some(c""), c""), Status::PERM_DENIED);
+    empty.finish();
+}
+
+#[test]
+fn deferral_is_explicit_and_transactions_are_independent() {
+    let prompt = Some(c"Probe %s: ");
+    let bytes = c"\xffprobe";
+    let mut waiting = Script::new([
+        Step::User(prompt, Ok(Pending)),
+        Step::User(prompt, Ok(Name(bytes.to_owned()))),
+    ]);
+    let mut other = Script::new([Step::User(None, Err(Error::Pam(Status::CONV_ERR)))]);
+
+    assert_eq!(decide(&mut waiting, prompt, bytes), Status::INCOMPLETE);
+    assert_eq!(decide(&mut other, None, c"probe-user-42"), Status::CONV_ERR);
+    other.finish();
+    assert_eq!(waiting.calls(), 1);
+    assert_eq!(decide(&mut waiting, prompt, bytes), Status::PERM_DENIED);
+    waiting.finish();
+}
+
+#[test]
+fn display_outcomes_are_independent() {
+    let mut sink = Script::new([
+        Step::Info(Ok(MessageOutcome::Pending)),
+        Step::Error(Err(Error::Pam(Status::CONV_ERR))),
+    ]);
+    assert_eq!(sink.info(c"notice"), Ok(MessageOutcome::Pending));
+    assert_eq!(sink.error(c"stop"), Err(Error::Pam(Status::CONV_ERR)));
+    assert_eq!(sink.calls(), 2);
+    sink.finish();
+}
+
+#[test]
+#[should_panic(expected = "unexpected operation")]
+fn rejects_wrong_style() {
+    let mut sink = Script::new([Step::Info(Ok(MessageOutcome::Accepted))]);
+    let _ = sink.error(c"stop");
+}
+
+#[test]
+#[should_panic(expected = "unexpected operation")]
+fn rejects_changed_prompt() {
+    let mut source = Script::new([Step::User(None, Ok(Pending))]);
+    let _ = source.acquire_user(Some(c""));
+}
+
+#[test]
+#[should_panic(expected = "extra operation")]
+fn rejects_repeated_calls() {
+    let mut source = Script::new([Step::User(None, Ok(Pending))]);
+    let _ = source.acquire_user(None);
+    let _ = source.acquire_user(None);
+}
+
+#[test]
+#[should_panic(expected = "missing operation")]
+fn rejects_missing_calls() {
+    Script::new([Step::User(None, Ok(Pending))]).finish();
+}

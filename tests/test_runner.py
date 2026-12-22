@@ -563,6 +563,10 @@ time.sleep(6)
 5 prompts 1
 6 event pam_sm_authenticate A 0 0 0 31
 6 result pam_authenticate 0 31
+10 event pam_sm_authenticate A 0 0 0 19
+10 result pam_authenticate 0 19
+10 visible 1
+10 prompts 1
 6 event pam_sm_authenticate A 0 0 0 6
 6 result pam_authenticate 0 6
 6 visible 1
@@ -587,7 +591,7 @@ time.sleep(6)
 """
         loaded, handles = policies.check_stack(case, digest, head + rows, "")
         self.assertEqual(loaded, digest)
-        self.assertEqual(len(handles), 9)
+        self.assertEqual(len(handles), 10)
         self.assertEqual(handles["6"][-2:], ["visible 1", "prompts 2"])
         with self.assertRaises(ValueError) as error:
             policies.check_stack(case, digest, head + rows + "9 unexpected-data\n", "")
@@ -602,9 +606,12 @@ time.sleep(6)
             ("1 prompts 0", "1 prompts 1"), ("2 visible 1", "2 visible 2"),
             ("6 prompts 2", "6 prompts 1"), ("6 visible 1", "6 visible 2"),
             ("8 prompts 1", "8 prompts 2"),
+            ("10 result pam_authenticate 0 19", "10 result pam_authenticate 0 99"),
             ("5 result pam_authenticate 0 19", "5 result pam_authenticate 0 6"),
-            ("6 result pam_authenticate 0 31\n6 event pam_sm_authenticate A 0 0 0 6",
-             "6 event pam_sm_authenticate A 0 0 0 6\n6 result pam_authenticate 0 31"),
+            ("6 result pam_authenticate 0 31\n10 event pam_sm_authenticate A 0 0 0 19",
+             "10 event pam_sm_authenticate A 0 0 0 19\n6 result pam_authenticate 0 31"),
+            ("6 event pam_sm_authenticate A 0 0 0 6\n6 result pam_authenticate 0 6",
+             "6 result pam_authenticate 0 6\n6 event pam_sm_authenticate A 0 0 0 6"),
             ("9 event pam_sm_chauthtok A 8192 2 0 6", "9 event pam_sm_chauthtok A 16384 1 0 6"),
             ("9 result pam_chauthtok 0 31",
              "9 result pam_chauthtok 0 31\n9 event pam_sm_chauthtok A 16384 1 0 0"),

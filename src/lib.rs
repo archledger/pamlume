@@ -86,10 +86,12 @@
 //! allocation aborts and `panic = "abort"`) and panics during active unwinding.
 
 #![doc = include_str!("../docs/support.md")]
+#![doc = include_str!("../docs/testing.md")]
 
 mod context;
 mod dispatch;
 mod flags;
+mod interaction;
 mod module;
 mod native;
 mod status;
@@ -102,6 +104,7 @@ pub use flags::{
     AccountFlags, AuthFlags, CredentialFlags, CredentialOperation, PasswordFlags, PasswordPhase,
     SessionFlags,
 };
+pub use interaction::{DisplaySink, UserSource};
 pub use module::{Account, Authentication, Password, Session};
 pub use status::{Error, Status};
 

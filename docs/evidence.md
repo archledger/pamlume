@@ -481,7 +481,7 @@ Who owns the reply, and what must happen before a module can resume?
   tracks whether the update phase was pending so it can skip preliminary
   on resume. Pamlume saves no execution state and cannot undo side effects.
 
-The private `stack-user` service specifies nine synthetic transactions:
+The private `stack-user` service now specifies ten synthetic transactions.
 
 | Handle | Required behavior |
 | --- | --- |
@@ -494,6 +494,12 @@ The private `stack-user` service specifies nine synthetic transactions:
 | 7 | End the handle while input is pending. |
 | 8 | Change the prompt on resume and require `PAM_ABORT` without another conversation. |
 | 9 | Suspend password update and resume only that phase. No token is involved. |
+| 10 | While 6 waits, return 99 from a separate conversation. Require `PAM_CONV_ERR` and no cached user. |
+
+[Linux-PAM 1.7.3](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_item.c)
+maps unknown conversation codes to `PAM_CONV_ERR` before returning from
+`pam_get_user`. The scripted tests also inject `Error::UnknownStatus`
+directly to cover a helper that returns an unknown code to Pamlume.
 
 The consumer compares each acquired name with the expected bytes and a
 fresh `cached_user()` snapshot. The driver also checks `PAM_USER` after
@@ -502,8 +508,8 @@ callback entry. Acquisition of a name yields `PAM_PERM_DENIED` in this
 fixture; only the password preliminary check returns success. `visible`
 counts simulated prompts shown to the user. The final `prompts` row counts
 conversation callback invocations, including delivery of a pending reply.
-The expected transcript has 17 events, 16 operations, 10 invocations and
-8 visible prompts. These are test expectations. Native confirmation requires
+The extended transcript expects 18 events, 17 operations, 11 invocations
+and 9 visible prompts. These are test expectations. Native confirmation requires
 the disposable VM and applies only to the tested operations and image.
 
 ## 2026-12-20: Display-only messages

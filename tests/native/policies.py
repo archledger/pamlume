@@ -101,6 +101,7 @@ EXPECTED = {
               "event pam_sm_chauthtok A 8192 2 0 31", "result pam_chauthtok 0 31",
               "event pam_sm_chauthtok A 8192 2 0 6", "result pam_chauthtok 0 6",
               "visible 1", "prompts 2"],
+        "10": [*operation("authenticate", 0, 19, user=0), "visible 1", "prompts 1"],
     },
     "stack-message": {
         "1": [*operation("authenticate", 32768, 9), *operation("authenticate", 0, 6),
@@ -136,7 +137,10 @@ def check_stack(case, selected_digest, stdout, stderr):
             raise ValueError(f"{case}: unexpected conversation transcript")
         return match[2], handles
     if case == "stack-user":
-        if handles != EXPECTED[case]:
+        # Transaction 10 must start and finish between deferral and resumption.
+        order = [line.partition(" ")[0] for line in rows.splitlines()]
+        pair = [handle for handle in order if handle in ("6", "10")]
+        if handles != EXPECTED[case] or pair != ["6"] * 2 + ["10"] * 4 + ["6"] * 4:
             raise ValueError(f"{case}: unexpected username acquisition transcript")
         return match[2], handles
     if case == "stack-env":

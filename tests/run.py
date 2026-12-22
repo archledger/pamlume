@@ -245,7 +245,8 @@ crate-type = ["cdylib"]
 """)
     (project / "lib.rs").write_text("#![deny(warnings, unsafe_op_in_unsafe_fn)]\n" + source)
     if with_fixture:
-        (project / "fixture.rs").write_bytes((CONSUMERS / "fixture.rs").read_bytes())
+        for name in ("fixture.rs", "decision.rs"):
+            (project / name).write_bytes((CONSUMERS / name).read_bytes())
     target_dir = project.resolve() / "target"
     cargo_bin, rustc = rust_tools(toolchain)
     env = cargo_environment(project, rustc)

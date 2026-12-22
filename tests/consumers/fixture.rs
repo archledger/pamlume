@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::{
-    Arguments, AuthToken, Context, EnvError, Error, MessageOutcome, Status, TokenAcquisition,
-    TokenError, UserAcquisition,
+    Arguments, AuthToken, Context, DisplaySink, EnvError, Error, MessageOutcome, Status,
+    TokenAcquisition, TokenError, UserAcquisition, UserSource,
 };
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[path = "decision.rs"]
+mod decision;
 
 // SAFETY: Only the C test driver supplies these imports. It checks address
 // ownership without dereferencing origin and retains no pointers.
@@ -39,33 +42,28 @@ fn acquire(ctx: &mut Context<'_>, selector: i32) -> Status {
         102 => (Some(c""), c""),
         _ => return Status::SERVICE_ERR,
     };
-    match ctx.acquire_user(prompt) {
-        Ok(UserAcquisition::Name(name))
-            if name.as_c_str() == expected
-                && matches!(ctx.cached_user(), Ok(Some(cached)) if cached == name) =>
-        {
-            Status::PERM_DENIED
-        }
-        Ok(UserAcquisition::Silent) => Status::AUTHINFO_UNAVAIL,
-        Ok(UserAcquisition::Pending) => Status::INCOMPLETE,
-        Err(Error::Pam(status @ (Status::CONV_ERR | Status::ABORT))) => status,
-        _ => Status::SERVICE_ERR,
+    let status = decision::decide(ctx, prompt, expected);
+    if status == Status::PERM_DENIED
+        && !matches!(ctx.cached_user(), Ok(Some(cached)) if cached.as_c_str() == expected)
+    {
+        return Status::SERVICE_ERR;
     }
+    status
 }
 
 fn display(ctx: &mut Context<'_>, selector: i32) -> Status {
     let result = match selector {
         200 => {
             ctx.warning(c"probe %s %% %m \xff");
-            ctx.info(c"100% %s %%")
+            DisplaySink::info(ctx, c"100% %s %%")
         }
-        201 => ctx.error(c"\xffprobe"),
-        202 => ctx.info(c""),
+        201 => DisplaySink::error(ctx, c"\xffprobe"),
+        202 => DisplaySink::info(ctx, c""),
         203 => {
             let Ok(long) = std::ffi::CString::new([b'x'; 513]) else {
                 return Status::SERVICE_ERR;
             };
-            ctx.error(&long)
+            DisplaySink::error(ctx, &long)
         }
         _ => return Status::SERVICE_ERR,
     };
