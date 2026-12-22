@@ -73,7 +73,9 @@ class PolicyTests(unittest.TestCase):
                             r"\b(?:un)?qualifi\w*|\bproduction\b|\bisolated tests? only\b|"
                             r"\b(?:supports?|supported|tested|verified|validated|certified) "
                             r"(?:on |for )?(?:all |every |any |linux|musl|arm|aarch|debian|ubuntu)|"
-                            r"\b(?:hardware|installation) (?:trials?|acceptance|support)\b")
+                            r"\b(?:hardware|installation) (?:trials?|acceptance|support)\b|"
+                            r"\b(?:debian|ubuntu)(?: testing| \d+(?:\.\d+)*)? "
+                            r"(?:hardware|installation) passed\b")
 
     def check_table(self, text):
         self.assertIn("## v0.1.0", text)
@@ -94,13 +96,31 @@ class PolicyTests(unittest.TestCase):
     def test_rejects_support_drift(self):
         root = Path(__file__).resolve().parents[1]
         readme = (root / "README.md").read_text()
-        for claim in ("It has no production qualification.", "All Linux builds are qualified.",
-                      "Pamlume supports musl.", "Hardware trials passed on Debian."):
+        for claim in (
+            "It has no production qualification.",
+            "All Linux builds are qualified.",
+            "Pamlume supports musl.",
+            "Hardware trials passed on Debian.",
+            "Debian installation passed.",
+            "Ubuntu hardware passed.",
+            "Debian testing installation passed.",
+            "Ubuntu 26.10 hardware passed.",
+        ):
             with self.subTest(claim=claim), self.assertRaises(AssertionError):
                 self.check_support("README.md", readme + "\n" + claim)
         table = (root / "docs/support.md").read_text()
         with self.assertRaises(AssertionError):
             self.check_table(table.replace("2.43-7` | —", "2.43-7` | 1.7.0-8"))
+
+    def test_accepts_scoped_support_wording(self):
+        for claim in (
+            "Debian testing and Ubuntu 26.10 contributed library sets only.",
+            "Ubuntu 26.10 runtime checks passed.",
+            "Fedora 44 installation passed.",
+            "CachyOS hardware passed.",
+        ):
+            with self.subTest(claim=claim):
+                self.check_extra_claims(claim)
 
     def test_support_claims_match(self):
         root = Path(__file__).resolve().parents[1]
