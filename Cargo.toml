@@ -20,6 +20,9 @@ include = [
     "/tests/**",
 ]
 
+[features]
+client = []
+
 [[example]]
 name = "session"
 crate-type = ["cdylib"]

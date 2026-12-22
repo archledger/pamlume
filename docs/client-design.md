@@ -1,45 +1,43 @@
-# Should Pamlume own a Linux-PAM transaction?
+# Owning a private Linux-PAM transaction
 
-**Decision pending.** Keep Pamlume module-only. The proposed
-[Rust consumer](client-consumer.md) exercises a fixed private service in
-a disposable offline guest. It needs to distinguish account denial from authentication
-failure and learn what remains open when a later call fails. Use synthetic
-input only. Nothing here grants access, runs a login, changes process
-credentials or qualifies a deployment.
+**Implemented, unreleased.** The optional `client` feature lets a
+[Rust worker](client-consumer.md) distinguish account denial from
+authentication failure and track cleanup after either. The only tested
+service is the synthetic `pamlume-probe` in a disposable offline Arch
+guest. The [module support matrix](support.md) remains independent.
 
-Staying module-only keeps the [support matrix](support.md) independent of
-application teardown. A consumer could choose an external wrapper and
-review its dependencies, license and cleanup separately.
 [pam-client 0.5.0](https://docs.rs/pam-client/0.5.0/pam_client/) demonstrates
 a context and a session guard.
 [Nonstick2 0.1.5](https://docs.rs/nonstick2/0.1.5/nonstick2/) illustrates
-both roles and a transaction builder. An opt-in Pamlume client would share
-our ABI checks and expose cleanup failures directly. It would also make us
-responsible for the other side of [reply ownership](ownership.md) and a
-separate guest matrix.
+both roles and a transaction builder. Keeping the client in Pamlume
+shares the ABI checks, preserves the zero-dependency Cargo graph and lets
+us report each teardown result. This also makes us responsible for the
+other side of [reply ownership](ownership.md) and separate guest tests.
 
-Only consider a non-default `client = []` within the same GitHub-only
-GPL-3.0-or-later package. Preserve `publish = false`, 40-character Git
-pins, zero Cargo dependencies, system libpam and C runtime, edition 2021,
-Rust 1.88.0 and stable, consumer editions 2021 and 2024, all existing APIs
-and selective exports. There is no client feature or API today.
+## Ownership
 
-## Proposed ownership
-
-The two boundaries of `client::Transaction<C>` would be
+`pamlume::client::Transaction<C>` owns a `C: Conversation + 'static`.
 
 ```text
-start(service: &CStr, user: Option<&CStr>, conversation: C) -> Result<Self, ClientError>
-finish(self) -> Result<(), ClientError>
+unsafe fn start(service: &CStr, user: Option<&CStr>, conversation: C) -> Result<Self, ClientError>
+fn finish(self) -> Result<(), ClientError>
+fn cancel(self) -> Result<(), ClientError>
 ```
 
-One owner on one thread, neither `Send`, `Sync` nor cloneable. Each step
-requires exclusive access. Expose no raw handle, module context or token
-access. Reject service names outside the preselected fixture before PAM
-can normalize them. Preserve absent, empty and non-UTF-8 user input.
-Verify service policy and identity independently. The application owns
-privilege and group setup. Exclude fork, handler reload, service and
-conversation replacement, nested transactions and concurrent calls.
+**Start is unsafe.** The exact service check cannot establish which
+policy or module PAM loads, validate native memory or enforce callback
+lifetime. Before entry verify every [start requirement](../src/client/transaction.rs),
+including the [worker isolation](client-consumer.md#one-attempt-per-worker),
+[callback lifetime](#why-callback-storage-must-outlive-the-last-native-call)
+and [native storage contract](#one-batch-one-transfer). Require repeatable
+authentication requests without repeated effects and safe deletion after
+an ordinary session error. Stop if any assumption is unproven.
+
+One worker owns one transaction on one thread. It cannot clone, send or
+share the transaction. The safe steps take `&mut self` and expose no raw
+handle, module context or token access. Start preserves absent, empty and
+non-UTF-8 user input. Exclude real effects, fork, handler reload, service
+or conversation replacement, nested transactions and concurrent calls.
 
 [Start](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_start.3.xml)
 takes a writable handle slot. On error ignore its undefined contents and
@@ -50,24 +48,22 @@ ownership is unclear.
 
 ## State transitions
 
-These are proposed restrictions for Linux-PAM 1.7.3. The success column
-requires native success with a clean callback record. Reject unlisted
-operations, repeated steps and changed flags with a typed state error
-before any native call. Leave state, obligations and last status intact.
-Report this misuse to the caller without recording a transaction failure.
+The success column requires native success with a clean callback record.
+The API fixes every flag. An out-of-order step returns `Cause::InvalidState`
+before any native call, leaving state, obligations and last status intact.
 
 | State | Explicit operation and native flags | Success | Other transitions |
 | --- | --- | --- | --- |
 | New | `pam_start` | Ready | Start failure ends the attempt |
 | Ready | [Authenticate](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_authenticate.3.xml) with 0 | Authenticated | Qualified wait → Pending |
-| Pending | Resume authentication with the original flags after input is ready | Authenticated | New qualified wait → Pending. Cancel → finish |
+| Pending | Resume authentication with the original flags after input is ready | Authenticated | New qualified wait → Pending. Cancel → Ended |
 | Authenticated | [Check account](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_acct_mgmt.3.xml) with 0 | Approved | `PAM_NEW_AUTHTOK_REQD` with a clean callback → Change required |
-| Change required | [Change token](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_chauthtok.3.xml) with `PAM_CHANGE_EXPIRED_AUTHTOK` | Recheck | Decline → finish as cancelled |
+| Change required | [Change token](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_chauthtok.3.xml) with `PAM_CHANGE_EXPIRED_AUTHTOK` | Recheck | Decline → cancel |
 | Recheck | Check account once more with 0 | Approved | Even a second change request stops here |
 | Approved | [Establish credentials](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_setcred.3.xml) with `PAM_ESTABLISH_CRED` | Credentials held | No open on failure |
 | Credentials held | [Open session](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_open_session.3.xml) with 0 | Session open | Ordinary session failure still owes deletion |
 | Session open | [Close session](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_close_session.3.xml) with 0 | Closed | Record failed close once |
-| Any live state, including Stopped | Finish | Ended | Report failures and unresolved obligations |
+| Any live state, including Stopped | Finish or cancel | Ended | Report failures and unresolved obligations |
 
 Other native failures and local callback faults move to Stopped.
 Only teardown remains. Authentication alone never admits a session.
@@ -77,7 +73,8 @@ roll back a password change or assume a failed stack had no effects.
 
 ### When input can wait
 
-A callback can request `PAM_CONV_AGAIN`. Only a corresponding
+During authentication, `Reply::Pending` on a batch with at least one prompt
+requests `PAM_CONV_AGAIN`. Only a corresponding
 `PAM_INCOMPLETE` returned to the application permits resume here.
 Require a qualified authentication module that can repeat the interrupted
 request without repeating effects. The
@@ -128,13 +125,14 @@ successful start. Preserve it exactly through local errors. For example,
 open failure followed by successful deletion passes `PAM_SUCCESS` to end.
 Open failure stays primary. Abandoning pending input passes `PAM_INCOMPLETE`.
 
-`ClientError` should retain the first failure and its step, any local cause
-and the actual native result (known `Status` or unknown integer). Keep
-ordered close, deletion, end and disposal outcomes separately. Neither
+Inspect `ClientError.primary` for the first failure's `step`, `cause` and
+`native: Option<i32>`. Preserve unknown codes if `Status::try_from` fails.
+`cleanup` gives separate `close`, `delete`, `end` and `dispose` outcomes.
+An operation error is a snapshot. Use `finish` for the final report. Neither
 misuse nor later cancellation replaces the first failure. Finish reports
 it even after clean teardown. Cleanup failure alone also makes finish
-fail. Finishing before approval without a prior
-failure reports cancellation. Successful finish only confirms the requested
+fail. Finishing before approval without a prior failure reports
+cancellation. Successful finish only confirms the requested
 sequence and teardown. Never include messages, identifiers or replies in
 diagnostics.
 
@@ -174,8 +172,7 @@ Drop attempts the same guarded sequence without reporting, prompting
 or panicking. During outer unwinding retain the handler separately to
 avoid running its destructor. [Forgetting](https://github.com/rust-lang/rust/blob/1.88.0/library/core/src/mem/mod.rs#L36-L50)
 can skip even end and leak the entire transaction. Require process-lifetime
-code residency and no callbacks outside native calls even then. Hold the
-safe API wherever these assumptions cannot be guaranteed.
+code residency and no callbacks outside native calls even then.
 
 ## One batch, one transfer
 
@@ -212,13 +209,10 @@ and [callback contract](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/m
    aborts, double panics and process death. Hooks may run before cleanup.
    Protect all copies. No physical erasure guarantee.
 
-## Approval required
+## Approval limits
 
-Proceed only with explicit product approval, independent acceptance of
-the lifetime argument and a maintainer able to run the guest matrix.
-Require independent C traces of order, statuses, allocation transfers
-and callback lifetime through every failure and abandonment path. Verify
-compile-time confinement and consumption, default and unified features,
-dependencies and unchanged module exports. These are future checks.
-Keep unsupported stacks, rollback assumptions and unproven ABI or lifetime
-cases on hold without delaying module releases.
+Approval covers this opt-in implementation and isolated synthetic tests.
+Keep other services, packages, deployment, installation and real accounts
+out of scope. Require separate approval, independent lifetime review and
+fresh guest evidence before widening the contract. No rollback of native
+effects is promised.

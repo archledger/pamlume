@@ -10,6 +10,11 @@ Installation and hardware trials with Irlume cover only the Arch and
 Fedora families. See the [support table](docs/support.md#v010) for
 exact versions and exclusions.
 
+The unreleased `client` feature adds [transaction support](docs/client-consumer.md)
+for one synthetic Linux-PAM 1.7.3 service in a disposable offline guest.
+It is disabled by default. Read the [unsafe start contract](docs/client-design.md#ownership)
+before enabling it. The v0.1.0 release covers modules only.
+
 ## Writing a module
 
 Implement every method of each group you select. Call `export_module!` once
@@ -380,10 +385,9 @@ exceptions, allocation aborts, aborting builds and panics during unwinding.
 `Context::converse` accepts 1–32 text messages per call, each at most 512
 bytes including the terminating NUL. The API excludes binary messages,
 non-Linux PAM layouts, explicit password setters and split verification, safe typed
-data lookup, environment enumeration and application bindings.
-The [client design](docs/client-design.md) is a proposal only.
-The consumer controls authentication,
-fallback and lockout policy. See [SECURITY.md](SECURITY.md),
+data lookup, environment enumeration and general-purpose application bindings.
+The consumer controls authentication, fallback and lockout policy.
+See [SECURITY.md](SECURITY.md),
 [docs/provenance.md](docs/provenance.md) and the
 [evidence and limitations](docs/evidence.md) for platform details and
 remaining boundaries.
@@ -421,8 +425,10 @@ python3 -B tests/run.py all --toolchain "$T" --profile release
 ```
 
 `all` runs `compile`, `direct` and `stack`. Each also accepts the same
-options separately. Keep successful output outside Git with the tested
-revision. A partial log or dirty checkout cannot certify a clean revision.
+options separately. Run the [client checks](docs/client-consumer.md#reproducing-the-checks)
+separately in the pinned Arch guest. Keep successful output outside Git
+with the tested revision. A partial log or dirty checkout cannot certify
+a clean revision.
 The runner builds temporary consumers in editions 2021 and 2024, including
 all 15 nonempty group sets, each standalone example and a renamed
 dependency. It removes the temporary projects when it exits.

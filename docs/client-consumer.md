@@ -1,9 +1,12 @@
 # Tracing a private Linux-PAM transaction
 
-**Design only.** A synthetic Rust application would exercise the
-[proposed client](client-design.md) to answer two questions after a
-failure. Which step stopped the attempt? What still needs cleanup?
-Pamlume remains module-only. These are expected traces and future tests.
+**Unreleased.** Enable `features = ["client"]` on an exact Git dependency
+in the guest. The [synthetic worker](../tests/consumers/client.rs) also
+requires the native observer linked by the runner below.
+The feature is off by default. It adds `pamlume::client` without changing
+the module API or adding Cargo dependencies. See the
+[design and safety contract](client-design.md) before calling unsafe
+`Transaction::start`. The service name alone cannot prove isolation.
 
 ## One attempt per worker
 
@@ -26,11 +29,33 @@ Pamlume remains module-only. These are expected traces and future tests.
    The parent checks the trace and worker exit independently of `Drop`,
    which cannot report a result. Never retry end or reuse the worker.
 
+## Using the client
+
+Implement `Conversation::respond(&mut self, messages: &[Message<'_>]) -> Reply`.
+Each message has a `style` and borrowed `text: &[u8]`. Return
+`Reply::Answers(Vec<Vec<u8>>)` in prompt order for `Style::EchoOff` and
+`Style::EchoOn`. Omit `Info` and `Error`. Each answer may contain 0–511
+bytes without NUL. Return `Reply::Cancel` to stop.
+
+1. Call `authenticate()`. If `Reply::Pending` and a matching native wait
+   yield `Authentication::Pending`, wait for input and call `resume(answers)`.
+   An exact replay receives those answers once without another handler call.
+2. On `Authentication::Complete`, call `check_account()`. For
+   `Account::ChangeRequired`, cancel or call `change_expired_token()` and
+   check again. Only `Account::Approved` allows `establish_credentials()`,
+   then `open_session()` and optionally an explicit `close_session()`.
+3. Consume the transaction with `finish()` even after a step error to
+   inspect the [final cleanup report](client-design.md#what-finish-can-promise).
+   On abort, end has already been attempted and the worker must exit.
+   To abandon, `cancel()` consumes the transaction and reports cancellation
+   or the earlier failure. Neither path prompts during teardown.
+
 ## Expected traces
 
 Read each row left to right. Start once successfully unless shown.
 Use the [transition table's flags](client-design.md#state-transitions).
-Unmarked calls succeed. Status names omit `PAM_`. The last column gives
+Start and end failures use a test double. Unmarked calls succeed.
+Status names omit `PAM_`. The last column gives
 the **argument** to [pam_end](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_end.3.xml),
 which returns success unless marked. Pass the last application-level
 native result. For example, successful deletion sets it to `PAM_SUCCESS`
@@ -61,51 +86,61 @@ as unresolved. Also inject an unexpected `PAM_INCOMPLETE` or
 On the resume path the conversation first returns `PAM_CONV_AGAIN`.
 Expect one visible request, two callback entries and one delivery after
 readiness on the same handle. Cancel expects one entry and no delivery.
-Reject changed flags or a different operation locally without changing
-the trace. Reject missing or changed replay without releasing a reply.
+Flags are fixed. An out-of-order call fails locally. A missing or changed
+replay stops the attempt without delivering an answer.
 
-## Evidence required after approval
+## Reproducing the checks
 
-Before implementation require explicit product approval, independent
-reviewer acceptance of callback lifetime and a maintainer able to run
-the guest matrix. Record the decision separately. Keep unresolved ABI
-or lifetime cases on hold. Module releases remain independent.
+Use only an unprivileged user in a disposable **disconnected** Arch
+x86-64 guest with the [pinned profile](../tests/native/profiles/arch-x86_64-gnu.json)
+and [guest prerequisites](qualification.md). Start in a clean Git checkout
+at the verified full revision. Run once with `T=1.88.0` and again with
+`T=stable` in the corresponding guest and Rustup home.
 
-* **First tests.** In the isolated guest, require
-  `cargo test --locked --offline --features client --test client` to fail
-  on the missing behavior before implementing transitions. Cover
-  `start_error_has_no_end`,
-  `account_rejection_stops_session`, `cancel_pending_once`,
-  `session_error_releases_credentials`, `end_failure_is_reported_once`
-  and `conversation_lives_through_end`. Check compile failures for moving
-  or sharing a transaction across threads and using it after finish.
-* **Comparison.** Repeat successes, every failure point, pending input
-  and abandonment at each live state with an independent C application
-  in separate workers. Match flags, order, callback counts, native
-  results, end argument and return, resource counters and disposal.
-  Compare allocation transfers and releases without logging addresses.
-  Retain no identities, messages or replies. Deliberately corrupt an
-  expected status to prove the comparison fails.
-* **Fault injection.** Use a test double for failed start with an
-  undefined output slot, unknown results and failed end. Observe stable
-  `appdata_ptr` through end, refused interaction during cleanup and
-  exactly one disposal after proven quiescence. Retain disabled storage
-  through exit on uncertain teardown. Check that a callback fault masked
-  by successful open still fails the attempt and requires close.
-* **Conversation.** Check [C signatures](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/include/security/pam_appl.h),
-  sizes, alignments, offsets, constants and the [batch contract](client-design.md#one-batch-one-transfer).
-  Exercise count and length limits, mixed styles, malformed input and
-  reentry. Inject ordinary panics during conversion, handling and
-  disposal. Fail each reply `malloc` in turn. Verify untouched output,
-  wiping and matching `free` calls on failure, one transfer and one
-  native free per allocation on success. No unwind may cross C.
-* **Compatibility.** Repeat [F1 policy checks](../tests/policy.py), policy
-  tests and [common checks](../README.md#reproducing-the-checks) on Rust
-  1.88.0 and stable. Require one package with zero Cargo dependencies.
-  Check default, no-default, client and all features. Build downstream
-  editions 2021 and 2024 separately and together with one enabling the
-  client at the same 40-character Git pin. Verify [feature unification](https://github.com/rust-lang/cargo/blob/rust-1.88.0/src/doc/src/reference/features.md#feature-unification),
-  unchanged default behavior and exact `pam_sm_*` exports for all 15
-  group selections. Require none for the application alone. Repeat
-  [guest qualification](qualification.md) in debug and release on each
-  proposed profile. Record client results separately from module evidence.
+```sh
+set -eu
+rustc +"$T" -vV
+cargo +"$T" clippy --features client --all-targets --locked --offline -- -D warnings -D missing_docs -D clippy::undocumented_unsafe_blocks
+RUSTDOCFLAGS="-D warnings -D missing_docs" cargo +"$T" doc --features client --no-deps --locked --offline
+cargo +"$T" test --features client --locked --offline --lib --test client
+cargo +"$T" test --features client --locked --offline --doc
+cargo +"$T" test --features client --locked --offline --release --lib --test client
+cargo +"$T" test --features client --locked --offline --release --doc
+python3 -B tests/client.py --toolchain "$T" --profile debug
+python3 -B tests/client.py --toolchain "$T" --profile release
+```
+
+The client CI steps stop after the Cargo checks. The
+[native comparison](../tests/client.py)
+uses Bubblewrap and separate workers. Never invoke a worker directly.
+Each run primes a fresh Cargo home with `cargo fetch --locked` from a
+local `file://` Git mirror pinned to the 40-character checkout revision.
+A cold cache requires this exception inside the disconnected guest.
+Metadata, checks and builds use `--locked --offline`.
+
+## Recorded results
+
+Both revisions used disposable offline Arch x86-64 KVM guests with Linux-PAM
+`1.7.3-1`, Rust 1.88.0 and stable 1.100.1, debug and release.
+
+- At `63633cd98df268c557923c517bd9b2293d46ea89`, 50 library tests,
+  21 [client double tests](../tests/client.rs) and 23 doctests passed per
+  combination. Fault injection covers failed start and end, malformed
+  callbacks, reentry, allocation failures and ordinary unwinds.
+- At `c71ac28d2e66ec8128c186fb642f5b230069b90c`, the
+  [C reference](../tests/native/client_reference.c) matched the expected
+  traces for 38 private cases. Rust workers in editions 2021 and 2024
+  matched each trace, including call order, flags, callback and transfer
+  counts, resource counters, end argument, result and disposal. The
+  runner rejected a wrong fixture digest, changed end result, missing
+  disposal and wrong application artifact identity.
+- At that same revision, default, no-default, client and all-feature
+  builds passed. All 15 group selections in each edition kept their
+  exact exports alone and with [feature unification](https://github.com/rust-lang/cargo/blob/rust-1.88.0/src/doc/src/reference/features.md#feature-unification)
+  alongside the other edition's application. Applications exported no
+  `pam_sm_*` symbols. The compiler rejected imports with the feature off,
+  `Send` and `Sync` bounds, and reuse after finish.
+
+These results cover only the private fixture. They give no evidence for
+other stacks, vendor modules, installations, real accounts or hardware.
+The [v0.1.0 module results](support.md#v010) remain separate.

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Added the optional [`client` feature](docs/client-consumer.md) for
+  synthetic Linux-PAM 1.7.3 transactions. It requires an unsafe start in
+  a private guest and reports the first failure and each cleanup outcome.
+  Default features and module exports are unchanged.
+
 ## [0.1.0] - 2026-12-21
 
 - Prepared `0.1.0` for GitHub-only exact-commit distribution
