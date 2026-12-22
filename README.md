@@ -154,6 +154,38 @@ cannot distinguish the cause or establish pending input. No retry follows.
 The module author decides how to verify identity, apply the null-token
 restriction and handle repeated attempts. Token availability grants no access.
 
+## Password changes
+
+Only `Password::change_token` can borrow `ctx.password()?`. Dispatch selects
+the phase from validated native flags. Constructing your own `PasswordFlags`
+cannot change it. Other callbacks get `TokenError::WrongCallback`.
+
+| Method | Preliminary | Update |
+|---|---|---|
+| `with_cached_old(read)` | Read | Read |
+| `acquire_old(prompt, read)` | Acquire | Reject |
+| `with_cached_new(read)` | Reject | Read |
+| `acquire_new(prompt, read)` | Reject | Acquire |
+
+A rejection returns `PasswordError::WrongPhase` before any native or reader
+call. Passive reads return `Ok(None)` for a missing item. Each acquisition
+uses `pam_get_authtok` once unless `PAM_SILENT` restricts it to the cache.
+A silent miss returns `TokenAcquisition::Silent`. Otherwise an available
+value, even an empty one, goes to the reader once. `OldPassword` borrows
+`PAM_OLDAUTHTOK` and `NewPassword` borrows `PAM_AUTHTOK`. Protect both
+byte slices as described for `AuthToken`.
+
+Linux-PAM 1.7.3 accepts a literal prompt or its own default for `None`.
+It can ask twice for an uncached replacement, then return `PAM_TRY_AGAIN`
+for a mismatch. A cache hit may skip both prompts. **Availability proves
+neither confirmation nor an account update.** A `use_first_pass` miss
+returns `PAM_AUTH_ERR` for the old password and `PAM_AUTHTOK_ERR` for the
+new one. `use_authtok` requires a cached replacement. `PasswordError::Access`
+preserves the helper result, including `PAM_AUTHTOK_ERR` after cancellation
+or `PAM_CONV_AGAIN`. Do not infer pending input. Modules decide whether
+they can safely resume an explicit `PAM_INCOMPLETE` on the same transaction
+with identical flags. Pamlume never retries or changes an account.
+
 ## Sending display-only messages
 
 `ctx.info(message)` submits `PAM_TEXT_INFO` and `ctx.error(message)` submits
@@ -347,7 +379,7 @@ exceptions, allocation aborts, aborting builds and panics during unwinding.
 `Context::prompt` requests one reply with echo on or off.
 `Context::converse` accepts 1–32 text messages per call, each at most 512
 bytes including the terminating NUL. The API excludes binary messages,
-non-Linux PAM layouts, old and password-change token access, safe typed
+non-Linux PAM layouts, explicit password setters and split verification, safe typed
 data lookup, environment enumeration and application bindings.
 The consumer controls authentication,
 fallback and lockout policy. See [SECURITY.md](SECURITY.md),

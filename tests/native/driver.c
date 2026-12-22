@@ -87,6 +87,14 @@ static void verify_policy(const char *path, const char *service)
         expect_rule(file, "auth required " MODULE " A ", service);
     } else if (!strcmp(service, "stack-first")) {
         expect_bytes(file, "auth required " MODULE " A stack-first use_first_pass\n");
+    } else if (!strcmp(service, "stack-password") || !strcmp(service, "stack-authtok")) {
+        expect_bytes(file, "password requisite " MODULE " A ");
+        expect_bytes(file, service);
+        if (!strcmp(service, "stack-authtok"))
+            expect_bytes(file, " use_authtok");
+        expect_bytes(file, "\npassword requisite " MODULE " B ");
+        expect_bytes(file, service);
+        expect_bytes(file, " use_first_pass\n");
     } else if (!strcmp(service, "stack-prelim-stop")) {
         expect_rule(file, "password required " MODULE " A ", service);
     } else if (!strcmp(service, "stack-required") || !strcmp(service, "stack-sufficient") ||
@@ -213,6 +221,7 @@ static _Thread_local int script = DISCONNECTED;
 static _Thread_local int calls, prompts;
 static _Thread_local int handle_id, returns;
 static _Thread_local int user_selector;
+static _Thread_local int password_selector, password_step, password_last;
 static _Thread_local int message_selector;
 static _Thread_local bool parallel, env_case, data_case;
 static pthread_barrier_t rendezvous;
@@ -232,6 +241,13 @@ int pamlume_test_event(const void *origin, int op, int bits, int unknown, int si
         assert(event.owner && calls == returns + 1 && script >= 0);
         assert(op >= AUTH && op < COUNT && (args == 'A' || args == 'B'));
         assert(items >= 0);
+        if (password_selector) {
+            assert(op == TOKEN && items == 1 && password_step <= password_last);
+            assert(args == (password_step % 2 ? 'B' : 'A'));
+            assert((bits & (PAM_PRELIM_CHECK | PAM_UPDATE_AUTHTOK)) ==
+                   (password_step < 2 ? PAM_PRELIM_CHECK : PAM_UPDATE_AUTHTOK));
+            return password_selector;
+        }
         if (user_selector) {
             assert(args == 'A' && (op == AUTH || op == TOKEN));
             return user_selector;
@@ -250,7 +266,7 @@ int pamlume_test_event(const void *origin, int op, int bits, int unknown, int si
             if (data_case && calls == 3)
                 first_user = !first_user;
             assert(op == ACCOUNT && args == 'A' && items == (first_user ? 1 : 3));
-            return data_case ? 300 : DISCONNECTED; // Neither is a scripted PAM status.
+            return data_case ? 300 + handle_id : DISCONNECTED; // Neither is a scripted PAM status.
         }
         return args == 'B' ? PAM_SUCCESS : script;
     }
@@ -298,6 +314,8 @@ void pamlume_test_return(int status)
         return;
     bool preliminary = user_selector && event.op == TOKEN && (event.bits & PAM_PRELIM_CHECK);
     int expected = event.args == 'B' || preliminary ? PAM_SUCCESS : script;
+    if (password_selector)
+        expected = password_step++ == password_last ? script : PAM_SUCCESS;
     if (script == CHECK_TOKEN) {
         assert(event.op == AUTH && event.args == 'A' && event.items == 1);
         expected = PAM_PERM_DENIED;
@@ -475,6 +493,7 @@ static int step(pam_handle_t *handle, int op, int flags, int action)
 #include "token.h"
 #include "reply.h"
 #include "prompt.h"
+#include "password.h"
 #include "conversation.h"
 
 static void expect_env(pam_handle_t *handle, const char *key, const char *expected)
@@ -510,6 +529,22 @@ static int environment_stack(pam_handle_t *handle)
     return result;
 }
 
+// Keep the observer in the executable, independent of module unloading.
+// Each transaction and all its cleanups stay on the same thread.
+static _Thread_local int drops[3];
+
+void pamlume_test_drop(int transaction, int generation)
+{
+    assert(data_case && transaction == handle_id && generation >= 1 && generation <= 3);
+    ++drops[generation - 1];
+}
+
+static void check_drops(int first, int second, int third)
+{
+    assert(drops[0] == first && drops[1] == second && drops[2] == third);
+    printf("%d drops %d %d %d\n", handle_id, drops[0], drops[1], drops[2]);
+}
+
 static int data_stack(pam_handle_t *handle)
 {
     const int plan[] = {0, PAM_SILENT, PAM_SILENT | PAM_DISALLOW_NULL_AUTHTOK};
@@ -521,6 +556,7 @@ static int data_stack(pam_handle_t *handle)
         }
         result = step(handle, ACCOUNT, plan[i], PAM_PERM_DENIED);
         assert(calls == (int)i + 1 && event.bits == plan[i] && result == PAM_PERM_DENIED);
+        check_drops(i >= 1, i >= 2, 0);
         verify_process_environment();
     }
     return result;
@@ -545,7 +581,7 @@ static void *stack(void *arg)
     handle_id = tx->id;
     env_case = !strcmp(name, "stack-env");
     data_case = !strcmp(name, "stack-data");
-    parallel = env_case || data_case || !strcmp(name, "stack-parallel");
+    parallel = env_case || (data_case && handle_id != 3) || !strcmp(name, "stack-parallel");
     const char *user = handle_id == 1 ? "probe-user-42" : "probe-user-84";
     if (!strcmp(name, "stack-missing"))
         user = NULL;
@@ -599,9 +635,13 @@ static void *stack(void *arg)
             action = PAM_IGNORE;
         result = step(handle, ACCOUNT, 0, action);
     }
+    if (data_case && handle_id == 3)
+        result |= PAM_DATA_SILENT;
     assert(pam_end(handle, result) == PAM_SUCCESS);
-    if (data_case)
+    if (data_case) {
+        check_drops(1, 1, 1);
         verify_process_environment();
+    }
     printf("%d prompts %d\n", handle_id, prompts);
     assert(!prompts && calls && returns == calls);
     return NULL;
@@ -622,6 +662,8 @@ int main(int argc, char **argv)
             message_stack();
         } else if (!strcmp(name, "stack-token") || !strcmp(name, "stack-first")) {
             token_stack(name);
+        } else if (!strcmp(name, "stack-password") || !strcmp(name, "stack-authtok")) {
+            password_stack(name);
         } else if (!strcmp(name, "stack-conversation")) {
             conversation_stack(name);
         } else if (!strcmp(name, "stack-reply")) {
@@ -636,6 +678,13 @@ int main(int argc, char **argv)
             stack(&first);
             assert(pthread_join(thread, NULL) == 0);
             assert(pthread_barrier_destroy(&rendezvous) == 0);
+            if (data_case) {
+                // Fresh transaction after both ended, same key and last user as handle 1.
+                struct transaction third = {name, 3};
+                calls = returns = 0;
+                memset(drops, 0, sizeof(drops));
+                stack(&third);
+            }
         } else {
             stack(&first);
         }

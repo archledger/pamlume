@@ -34,6 +34,7 @@ BUILD_ENV = {"PATH": "/usr/bin", "LC_ALL": "C"}
 DRIVER_FLAGS = (
     "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wshadow", "-UNDEBUG", "-pthread",
     "-Wl,--export-dynamic-symbol=pamlume_test_event", "-Wl,--export-dynamic-symbol=pamlume_test_return",
+    "-Wl,--export-dynamic-symbol=pamlume_test_drop",
 )
 
 
@@ -326,18 +327,25 @@ def negative_cases():
     yield "safe raw calls", "unsafe {", "{", "E0133", BRIDGES
 
 
-def prompt_rejections():
-    site = "check_reply::<pamlume::Reply<'_>>();"
+def view_rejections(role, view):
+    site = f"check_{role}::<pamlume::{view}<'_>>();"
+    # Reply and Replies require qualification in the compiler diagnostic.
+    label = "pamlume::Reply" if view == "Reply" else view
     for trait, message in {
-        "Clone": "the trait bound `pamlume::Reply<'_>: Clone` is not satisfied",
-        "Copy": "the trait bound `pamlume::Reply<'_>: Copy` is not satisfied",
+        "Clone": f"the trait bound `{label}<'_>: Clone` is not satisfied",
+        "Copy": f"the trait bound `{label}<'_>: Copy` is not satisfied",
         "Send": "`*const ()` cannot be sent between threads safely",
         "Sync": "`*const ()` cannot be shared between threads safely",
-        "Debug": "`pamlume::Reply<'_>` doesn't implement `Debug`",
-        "Display": "`pamlume::Reply<'_>` doesn't implement `std::fmt::Display`",
+        "Debug": f"`{label}<'_>` doesn't implement `Debug`",
+        "Display": f"`{label}<'_>` doesn't implement `std::fmt::Display`",
     }.items():
         bound = f"std::fmt::{trait}" if trait in ("Debug", "Display") else trait
-        yield trait, "T: Sized", "T: " + bound, site, [("E0277", message)]
+        check = f"check_{role}<T: "
+        yield trait, check + "Sized", check + bound, site, [("E0277", message)]
+
+
+def prompt_rejections():
+    yield from view_rejections("reply", "Reply")
     reader = "|reply| reply.expose_bytes().len()"
     lifetime = (None, "lifetime may not live long enough")
     yield "escape", reader, "|reply| reply", "|reply| reply);", [lifetime]
@@ -364,6 +372,23 @@ def batch_rejections():
     yield "overlap", reader, "|_| ctx.service()", "|_| ctx.service());", [
         ("E0501", "cannot borrow `*ctx` as mutable because previous closure requires unique access"),
         ("E0500", "closure requires unique access to `*ctx` but it is already borrowed")]
+
+
+def password_rejections():
+    for role, other in (("old", "new"), ("new", "old")):
+        for name, *edit in view_rejections(role, f"{role.title()}Password"):
+            yield f"{role} {name}", *edit
+        reader = f"|{role}| {role}.expose_bytes().len()"
+        lifetime = (None, "lifetime may not live long enough")
+        yield f"{role} escape", reader, f"|{role}| {role}", f"|{role}| {role});", [lifetime]
+        borrow = f"|{role}| {role}.expose_bytes()"
+        yield f"{role} bytes", reader, borrow, borrow + ");", [
+            lifetime, ("E0515", f"cannot return value referencing function parameter `{role}`")]
+        yield f"{role} overlap", reader, "|_| ctx.service()", "|_| ctx.service());", [
+            ("E0500", "closure requires unique access to `*ctx` but it is already borrowed")]
+        substitute = f"|{role}| {{ let _: pamlume::{other.title()}Password<'_> = {role}; }}"
+        yield f"{role} substitute", reader, substitute, substitute + ");", [
+            ("E0308", "mismatched types")]
 
 
 def compile_cases():
@@ -405,15 +430,16 @@ def compile_cases():
     add("negative control 2024", control, ENTRIES["Authentication"] + ENTRIES["Session"],
         edition="2024")
     for edition in ("2021", "2024"):
-        for kind, rejected in (("prompt", prompt_rejections), ("batch", batch_rejections)):
+        for kind, rejected in (("prompt", prompt_rejections), ("batch", batch_rejections),
+                               ("password", password_rejections)):
             for name, before, after, site, errors in rejected():
                 if control.count(before) != 1:
                     raise ValueError(f"{name}: expected one edit site for {before!r}")
                 add(f"rejected {kind} {name} {edition}", control.replace(before, after), None,
                     edition=edition, rejection=("prompt", (site, errors)))
 
-    # 30 group sets, 8 examples, 2 renamed, README, 2 controls and 50 rejections.
-    if len(cases) != 93:
+    # 30 group sets, 8 examples, 2 renamed, README, 2 controls and 90 rejections.
+    if len(cases) != 133:
         raise ValueError("incomplete consumer selection")
     return cases
 
@@ -481,6 +507,18 @@ def build_driver(root):
     return driver
 
 
+def password_reference(root, runtime):
+    source = ROOT / "tests" / "native" / "password.h"
+    module = root / "reference.so"
+    subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wshadow",
+                    "-UNDEBUG", "-fPIC", "-shared", "-DPASSWORD_REFERENCE", "-x", "c",
+                    source, "-o", module, "-lpam"], env=BUILD_ENV, check=True, timeout=30)
+    runtime.check_elf(module, required=("libc.so.6", "libpam.so.0"))
+    reference = isolate.inspect_module(module, ENTRIES["Password"])
+    print(f"artifact: password reference sha256={reference.digest}", flush=True)
+    return reference
+
+
 def native_module(root, toolchain, profile, session):
     if session:
         path = build_cdylib(root / "session", (CONSUMERS / "session.rs").read_text(),
@@ -529,6 +567,7 @@ def native_suite(toolchain, profile, command, runtime):
         driver = build_driver(root)
         runtime.check_elf(driver, executable=True, required=("libc.so.6", "libpam.so.0", "libmd.so.0"))
         print(f"artifact: driver sha256={isolate.digest(driver)}")
+        reference = password_reference(root, runtime) if stack else None
         for session in (False, True):
             module = native_module(root, toolchain, profile, session)
             runtime.check_elf(module.path, required=("libc.so.6", "libpam.so.0"))
@@ -546,6 +585,11 @@ def native_suite(toolchain, profile, command, runtime):
                 identity, _, output = result.stdout.partition("\n")
                 if is_stack:
                     policies.check_stack(case, module.digest, result.stdout, result.stderr)
+                    if case in ("stack-password", "stack-authtok"):
+                        control = isolate.run_case(driver, reference, policy, case, runtime)
+                        policies.check_stack(case, reference.digest, control.stdout, control.stderr)
+                        if control.stdout.partition("\n")[2] != output:
+                            raise ValueError("password reference transcript mismatch")
                     print(f"ok: {identity} ({output.count(' event ')} events, "
                           f"{output.count(' result ')} operations)")
                 else:

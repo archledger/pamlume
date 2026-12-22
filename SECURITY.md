@@ -35,6 +35,17 @@ authentication, authorization, locality, lockout or fallback decisions.
   must protect any copies they make and keep secrets, identifiers, untrusted
   text and line breaks out of `info()`, `error()`, `warning()`, panic payloads
   and PAM environment variables.
+- **Password changes.** Only `Password::change_token` can borrow
+  `PasswordAccess`. Read the previous value in either phase, acquire it
+  only during preliminary checks, and access the proposed replacement
+  only during update. Protect `OldPassword` and `NewPassword` like
+  `AuthToken`, including copies. Never include either in prompts or
+  diagnostics. A cached replacement can bypass confirmation. Verify
+  identity and authorization independently, enforce password policy,
+  respect `expired_only()` and never update an account during preliminary
+  checks. Neither acquisition nor a cache hit proves an account changed.
+  A helper error can conceal cancellation or a pending conversation.
+  Do not retry on that assumption.
 - **Unsafe transaction storage:** `Context::set_data()` and
   `Context::with_data()` are `unsafe`. Pamlume provides no global handle
   registry and no safe typed lookup by key name. Keep `PAM_SERVICE` fixed from

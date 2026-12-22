@@ -1,22 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::Context;
-use crate::{dispatch, native, Error, Status};
+#[cfg(not(test))]
+use crate::native;
+use crate::{dispatch, Error, Status};
 use std::ffi::{c_int, c_void, CStr};
 use std::mem::MaybeUninit;
 use std::ptr;
+#[cfg(test)]
+use tests as native;
 
 impl Context<'_> {
     /// Registers or replaces a private, non-secret value for this transaction.
     ///
+    /// Prefer callback-local variables when later callbacks do not need
+    /// the value. Start each callback with fresh service and user snapshots.
+    /// A key identifies a slot only. It conveys no type, identity or permission.
+    ///
     /// On success PAM takes responsibility for calling the matching destructor
     /// once, on replacement or at `pam_end`. Replacement drops the old value
-    /// synchronously. Even `PAM_DATA_SILENT` runs cleanup. Cleanup catches
+    /// synchronously with `PAM_DATA_REPLACE`. Even `PAM_DATA_SILENT` runs
+    /// cleanup. The [native cleanup callback](https://man7.org/linux/man-pages/man3/pam_set_data.3.html)
+    /// installed by Pamlume ignores both flags and catches
     /// ordinary Rust unwinds independently of dispatch; it cannot report
     /// failure or roll back replacement. There is no secret erasure.
     ///
     /// # Errors
-    /// On failure the candidate is dropped locally. Recognized failures yield
+    /// On failure the candidate is dropped locally before returning. The
+    /// previous registration remains PAM's responsibility. Recognized failures yield
     /// [`Error::Pam`], other codes yield [`Error::UnknownStatus`].
     ///
     /// # Panics
@@ -145,7 +156,8 @@ impl Context<'_> {
     /// yield [`Error::Pam`] or [`Error::UnknownStatus`]. None invoke `read`.
     ///
     /// # Panics
-    /// A panic in `read` propagates to the calling handler.
+    /// A panic in `read` propagates to the calling handler. Unwinding ends
+    /// the borrow. PAM still owns the value until replacement or teardown.
     ///
     /// # Safety
     /// Uphold all [registration requirements](Self::set_data) before any
@@ -268,6 +280,140 @@ mod tests {
         fn drop(&mut self) {
             self.0.fetch_add(1, Relaxed);
         }
+    }
+
+    // Synthetic one-key transaction. Retain only successful registrations.
+    type Cleanup = unsafe extern "C" fn(*mut c_void, *mut c_void, c_int);
+
+    #[derive(Default)]
+    struct Store {
+        result: c_int,
+        entry: Option<(*mut c_void, Cleanup)>,
+    }
+
+    impl Store {
+        /// # Safety
+        /// Use only the two data methods backed by this test double.
+        unsafe fn context(&mut self, result: c_int) -> Context<'_> {
+            self.result = result;
+            Context {
+                handle: ptr::NonNull::from(self).cast(),
+                callback: crate::context::Callback::Other,
+                silent: false,
+                _call: std::marker::PhantomData,
+            }
+        }
+
+        fn release(&mut self, status: c_int) {
+            if let Some((data, dispose)) = self.entry.take() {
+                // SAFETY: The successful store supplied this live box and
+                // matching callback. Removal transfers sole ownership to it.
+                unsafe { dispose(ptr::from_mut(self).cast(), data, status) };
+            }
+        }
+    }
+
+    /// # Safety
+    /// Use an exclusive Store handle, a valid key and a matching box and cleanup.
+    pub(super) unsafe fn pam_set_data(
+        handle: *mut c_void,
+        name: *const std::ffi::c_char,
+        data: *mut c_void,
+        dispose: Cleanup,
+    ) -> c_int {
+        // SAFETY: The test context borrows this Store exclusively and the key is live.
+        let (store, key) = unsafe { (&mut *handle.cast::<Store>(), CStr::from_ptr(name)) };
+        assert_eq!(key, c"marker");
+        if store.result == 0 {
+            store.release(0x2000_0000);
+            store.entry = Some((data, dispose));
+        }
+        store.result
+    }
+
+    /// # Safety
+    /// Use a live Store handle, a valid key and a writable output slot.
+    pub(super) unsafe fn pam_get_data(
+        handle: *const c_void,
+        name: *const std::ffi::c_char,
+        out: *mut *const c_void,
+    ) -> c_int {
+        // SAFETY: The test context borrows this Store and the key is live.
+        let (store, key) = unsafe { (&*handle.cast::<Store>(), CStr::from_ptr(name)) };
+        assert_eq!(key, c"marker");
+        let Some((data, _)) = store.entry else {
+            return 18;
+        };
+        // SAFETY: Caller supplies a writable slot. The Store retains ownership.
+        unsafe { *out = data };
+        0
+    }
+
+    #[test]
+    fn failed_store_drops_candidate() {
+        let mut store = Store::default();
+        let live = Arc::new(AtomicUsize::new(0));
+        // SAFETY: Only the synthetic data methods see this exclusive Store.
+        // A failed first registration leaves the new transaction empty.
+        unsafe {
+            let mut ctx = store.context(5);
+            let candidate = Arc::new(AtomicUsize::new(0));
+            assert_eq!(
+                ctx.set_data(c"marker", Count(candidate.clone())),
+                Err(Error::Pam(Status::BUF_ERR))
+            );
+            assert_eq!(candidate.load(Relaxed), 1);
+            assert_eq!(ctx.with_data(c"marker", |_: &Count| ()), Ok(None));
+        }
+        // SAFETY: Only this test writes the key, always with Count. The test
+        // backend holds the matching cleanup until the explicit end below.
+        unsafe { store.context(0).set_data(c"marker", Count(live.clone())) }.unwrap();
+        for (code, expected) in [
+            (4, Error::Pam(Status::SYSTEM_ERR)),
+            (5, Error::Pam(Status::BUF_ERR)),
+            (99, Error::UnknownStatus(99)),
+        ] {
+            let rejected = Arc::new(AtomicUsize::new(0));
+            // SAFETY: Only the synthetic data methods see this Store.
+            let mut ctx = unsafe { store.context(code) };
+            // SAFETY: The same exclusive store rejects this candidate untouched.
+            let result = unsafe { ctx.set_data(c"marker", Count(rejected.clone())) };
+            assert_eq!(result, Err(expected));
+            assert_eq!(rejected.load(Relaxed), 1);
+            assert_eq!(live.load(Relaxed), 0);
+            // SAFETY: The original Count remains registered and is read once.
+            let original =
+                unsafe { ctx.with_data(c"marker", |m: &Count| Arc::ptr_eq(&live, &m.0)) };
+            assert_eq!(original, Ok(Some(true)));
+        }
+        store.release(6);
+        assert_eq!(live.load(Relaxed), 1);
+    }
+
+    #[test]
+    fn replacement_then_end() {
+        let mut store = Store::default();
+        let first = Arc::new(AtomicUsize::new(0));
+        let last = Arc::new(AtomicUsize::new(0));
+        // SAFETY: Only the synthetic data methods see this Store.
+        let mut ctx = unsafe { store.context(0) };
+        // SAFETY: Only this exclusive store receives the two Count boxes and
+        // runs each matching cleanup once, with no overlapping borrows.
+        unsafe { ctx.set_data(c"marker", Count(first.clone())) }.unwrap();
+        assert_eq!(first.load(Relaxed), 0);
+        // SAFETY: Same exclusive store, independent arguments, no aliases.
+        unsafe { ctx.set_data(c"marker", Count(last.clone())) }.unwrap();
+        assert_eq!((first.load(Relaxed), last.load(Relaxed)), (1, 0));
+        let code = dispatch::guarded(|| {
+            // SAFETY: The second Count remains live throughout the reader.
+            let _ =
+                unsafe { ctx.with_data(c"marker", |_: &Count| -> () { panic!("synthetic read") }) };
+            Status::SUCCESS
+        });
+        assert_eq!(code, Status::SYSTEM_ERR.code());
+        assert_eq!((first.load(Relaxed), last.load(Relaxed)), (1, 0));
+        store.release(0x4000_0000 | code);
+        assert_eq!((first.load(Relaxed), last.load(Relaxed)), (1, 1));
     }
 
     #[test]

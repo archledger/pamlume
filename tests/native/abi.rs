@@ -17,17 +17,18 @@ use flags::{
 };
 use native::{
     Conv, Conversation, Message, MessageStyle, Response, StringItem, PAM_AUTHTOK, PAM_CONV,
-    PAM_MAX_MSG_SIZE, PAM_MAX_NUM_MSG, PAM_PROMPT_ECHO_OFF, PAM_PROMPT_ECHO_ON,
+    PAM_MAX_MSG_SIZE, PAM_MAX_NUM_MSG, PAM_OLDAUTHTOK, PAM_PROMPT_ECHO_OFF, PAM_PROMPT_ECHO_ON,
 };
 use status::Status;
 
-const ITEMS: [c_int; 7] = [
+const ITEMS: [c_int; 8] = [
     StringItem::Service as c_int,
     StringItem::User as c_int,
     StringItem::Tty as c_int,
     StringItem::RemoteHost as c_int,
     PAM_CONV,
     PAM_AUTHTOK,
+    PAM_OLDAUTHTOK,
     StringItem::XDisplay as c_int,
 ];
 const STYLES: [c_int; 4] = [
@@ -38,7 +39,7 @@ const STYLES: [c_int; 4] = [
 ];
 
 // Also reject drift at compile time, even if both sides change together.
-const _: () = assert!(matches!(ITEMS, [1, 2, 3, 4, 5, 6, 11]));
+const _: () = assert!(matches!(ITEMS, [1, 2, 3, 4, 5, 6, 7, 11]));
 const _: () = assert!(matches!(STYLES, [1, 2, 3, 4]));
 
 type Entry = unsafe extern "C" fn(*mut c_void, c_int, c_int, *mut *const c_char) -> c_int;
@@ -220,8 +221,8 @@ fn main() {
     ] {
         println!("status {}", status.code());
     }
-    let [service, user, tty, host, conv, token, display] = ITEMS;
-    println!("items {service} {user} {tty} {host} {conv} {token} {display}");
+    let [service, user, tty, host, conv, token, old, display] = ITEMS;
+    println!("items {service} {user} {tty} {host} {conv} {token} {old} {display}");
     let [off, on, error, info] = STYLES;
     println!("styles {off} {on} {error} {info}");
     println!("batch {PAM_MAX_NUM_MSG} {PAM_MAX_MSG_SIZE}");

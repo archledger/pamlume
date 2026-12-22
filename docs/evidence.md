@@ -709,7 +709,7 @@ Which entry may use the token, and how long can it borrow the bytes?
 - Linux-PAM 1.7.3 [standard items](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_item_types_std.inc.xml#L94-L123)
   describe `PAM_AUTHTOK` as the most recent token passed along the authentication
   stack. Password changes have different semantics, including a separate old
-  token. Pamlume permits token access only in `pam_sm_authenticate`.
+  token. Pamlume permits the authentication token methods only in `pam_sm_authenticate`.
   Dispatch derives permission from the entry itself. Even `pam_sm_setcred`
   gets `WrongCallback` on a token request.
   The [authentication manual](https://github.com/linux-pam/linux-pam/blob/v1.7.3/doc/man/pam_sm_authenticate.3.xml)
@@ -1130,3 +1130,134 @@ all cleared before release.
 [Rejected batches and reader unwind](https://github.com/archledger/pamlume/blob/2c658b4149ff21c62c64d7d5fc13d4fc83399459/src/context/conversation.rs#L377-L416)
 also released all tracked allocations. The guest traces alone cannot
 establish allocation counts or physical erasure.
+
+## Password phases and cache reuse
+
+The [module contract](https://man7.org/linux/man-pages/man3/pam_sm_chauthtok.3.html)
+separates readiness from an update. Linux-PAM 1.7.3 [dispatches](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_password.c)
+the update only after a successful preliminary check. A suspended
+[stack](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_dispatch.c)
+can resume at the interrupted module. The [token helper](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_get_authtok.c)
+checks the cache before asking for a replacement and confirmation. A
+mismatch yields 24. Cancellation and a pending conversation can both
+reach the module as 20. A successful acquisition alone proves neither
+confirmation nor a password change.
+
+The development runner requires two synthetic password services in each
+offline guest. Each uses two requisite rules with the second restricted
+to `use_first_pass`. The runner compares ordered callbacks, flags, results
+and per-attempt conversation counts against a separately built C module.
+`stack-password` exercises silent misses, absent and empty values,
+non-UTF-8 cache reuse, failure in each phase, retry after completion and
+a module returning 31 during update. Resumption must call only the second
+module without further conversation. `stack-authtok` also sets `use_authtok`
+on the first rule. It must allow the old password prompt but fail on a
+missing replacement. The driver checks prompt and error message bytes
+in memory and excludes synthetic markers from local log packets.
+These are test requirements. They do not extend the release support table.
+
+## Transaction cleanup checks
+
+The development runner extends the earlier `stack-data` expectation on
+all six profiles. The private policy and service stay fixed. Two handles
+still run concurrently. After both have ended, the first thread opens a
+third transaction with the same key and the user at which handle 1 ended.
+It must start with a miss. The driver supplies a separate transaction
+number. The module checks the service, user and marker state and returns
+denial (6) on every expected path. No prompts are allowed.
+
+The [driver](../tests/native/driver.c) keeps counters outside the module.
+The [marker destructor](../tests/consumers/fixture.rs) reports only the
+transaction and generation to the driver. Each row below is required per
+handle, in order. The third handle also requests silent cleanup.
+
+| Observation | First marker | Used replacement | Fresh user marker |
+| --- | ---: | ---: | ---: |
+| Initial store | 0 | 0 | 0 |
+| Replacement for the same user | 1 | 0 | 0 |
+| Reset after user change | 1 | 1 | 0 |
+| After `pam_end` | 1 | 1 | 1 |
+
+The [Rust storage tests](../src/context/data.rs) use synthetic boxes and
+a private test double. `replacement_then_end` checks the reader unwind
+and silent cleanup. `failed_store_drops_candidate` injects a first-store
+buffer error and rejected replacements with codes 4, 5 and 99.
+[Linux-PAM 1.7.3](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_data.c#L60-L111)
+allocates a new entry on a miss and calls the previous cleanup on a hit.
+The injected failures check wrapper ownership without inducing native
+allocation failure. The fixed-service runner checks native replacement
+and [teardown](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_end.c#L23-L35)
+separately.
+
+The [consumer policy tests](../tests/interaction.rs) reject stale users,
+replayed markers and mismatched transactions. In
+`terminal_service_change_discards_state`, successful changes, identical
+assignments and refusals are policy inputs only. No typed data crosses
+a service assignment in these tests. These checks do not extend
+[final-dispatch eligibility](../README.md#final-dispatch-only) to any
+build. Independent loader and lifetime evidence remains necessary.
+
+## Password and transaction data results
+
+On 2026-12-22, [M4 `225bc4b`](https://github.com/archledger/pamlume/commit/225bc4b20ba1adf7c3c03aa7f763800f96ee1777)
+and [M5 `22cfc1f`](https://github.com/archledger/pamlume/commit/22cfc1fa5522b3eeee40bc9c357d035b99039970)
+passed all 31 native cases (10 direct and 21 private services)
+in each of 24 combinations per revision. Both used Rust 1.88.0 and
+1.100.1 in debug and release. Each compiler passed 46 runner tests
+per profile. The [M4](https://github.com/archledger/pamlume/tree/225bc4b20ba1adf7c3c03aa7f763800f96ee1777/tests/native/profiles)
+and [M5](https://github.com/archledger/pamlume/tree/22cfc1fa5522b3eeee40bc9c357d035b99039970/tests/native/profiles)
+inventories match across all six profiles. The five x86-64 profiles
+covered Arch with PAM 1.7.3 and 1.7.4, Debian testing, Ubuntu 26.10 and
+Fedora 44 with SELinux enforcing. QEMU TCG emulated Debian testing on ARM64.
+
+All 24 M4 builds and the 20 x86-64 M5 builds passed the
+[133 compile cases](https://github.com/archledger/pamlume/blob/225bc4b20ba1adf7c3c03aa7f763800f96ee1777/tests/run.py#L393-L443)
+with 43 successful builds and 90 expected rejections. M5 did not repeat
+the compile inventory on ARM64.
+
+In all 48 builds the [two password services](#password-phases-and-cache-reuse)
+matched the C reference. The checker rejected eight altered password
+transcripts and a wrong pending status for `stack-user` per build.
+M5 extended `stack-data` with the [drop counts and third handle](#transaction-cleanup-checks).
+All nine account calls denied access without prompts. Each marker
+dropped once, including during silent teardown. The checker rejected
+five altered data traces per M5 build, including an early third handle.
+Separate Rust tests passed for failed registration, reader unwind,
+stale identities and terminal service assignments.
+
+The C and Rust probes agreed on all 54 ABI observations per build.
+The items row now includes `PAM_OLDAUTHTOK` (7). Only `char_signed`
+differed across architectures. The full trace changed at M5 while both
+password records stayed identical. Use the [guest matrix normalization](#operations-and-limits)
+to reproduce the digests. Group trace rows by case and handle, keeping
+order within each handle. For a single service hash just its handle map
+using UTF-8 bytes of Python `json.dumps(records[case], sort_keys=True)`.
+
+| Observations | SHA-256 |
+| --- | --- |
+| x86-64 ABI | `e1fa54939741484d30d8fc2e591a20f7682d4f16bbe1e27b33f22ec98e5ef00c` |
+| ARM64 ABI | `65c804680970629f69c2ce8079e34e28207b08323319192526aa19ddd3b7692f` |
+| M4 native traces | `113393ff4c6f7fa1719fdcceb8a1815eeb1b0cc488584bce4aea8d67622c2ed9` |
+| M5 native traces | `88bb1e3b6237b56b7b56c0ff630df0c53ca8de3f6f498204847e5e2d9e9e60ce` |
+| M4 and M5 `stack-password` | `13185af9009f72e23832fd1efc7e049afdef2b92ddcf5d31e5b3951eb03d6d5b` |
+| M4 and M5 `stack-authtok` | `7c06bc94e8dd56a91944cf3caaeff7f8e31ff122c91609f9f91875c8ea7a2d74` |
+| M5 `stack-data` | `2839e8ee3dfb9591d7abd0b7e53127512c1dc2943ce85f97b1db2cabed17b23e` |
+
+### Separate M5 checks on Arch x86-64
+
+With PAM `1.7.3-1` and glibc `2.44+r95+ga19add984c22-1`, each compiler's
+release fixture passed the lifetime check. The ordinary fixture unloaded
+after the last close. The pinned fixture stayed resident across 27 handles
+with 24 successful registrations, 24 matching cleanups and three simulated
+registration failures. The checker caught a missing drop.
+This evidence adds no builds to the [final-dispatch exception](../README.md#final-dispatch-only).
+
+In separate guests, the Irlume PAM suite at
+`61b2bbb52ee76b3fb7f3b0562d65378d97ce41b4` passed 29 unit and 95
+`pamwrap` tests per compiler with no skips. Only the dependency and
+matching lock entry in an isolated copy changed to select M5.
+Consumer source, tests and the repository's v0.1.0 pin stayed unchanged.
+
+All native tests used synthetic inputs and private policies in disposable
+offline guests. These results cover no installation, hardware or release
+qualification.

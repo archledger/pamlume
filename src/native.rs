@@ -45,12 +45,14 @@ pub(crate) struct Conv {
 }
 
 pub(crate) const PAM_AUTHTOK: c_int = 6;
+pub(crate) const PAM_OLDAUTHTOK: c_int = 7;
 
 #[link(name = "pam")]
 unsafe extern "C" {
     /// # Safety
     /// Use a live, exclusive module handle and a stable NUL-terminated name.
     /// Provide a writable pointer slot. Read its borrowed result only on success.
+    #[cfg(not(test))]
     pub(crate) fn pam_get_data(
         pamh: *const c_void,
         name: *const c_char,
@@ -61,6 +63,7 @@ unsafe extern "C" {
     /// Use a live, exclusive module handle and a stable NUL-terminated name
     /// independent of any replaced data. On success `data` must remain valid
     /// for its matching, resident `cleanup` at replacement or transaction end.
+    #[cfg(not(test))]
     pub(crate) fn pam_set_data(
         pamh: *mut c_void,
         name: *const c_char,
@@ -80,12 +83,15 @@ unsafe extern "C" {
     /// # Safety
     /// Use a live, exclusive authentication module handle and `PAM_AUTHTOK`.
     /// A non-null input must be a stable C string independent of the old item.
+    #[cfg(not(test))]
     pub(crate) fn pam_set_item(pamh: *mut c_void, item_type: c_int, item: *const c_void) -> c_int;
 
     /// # Safety
-    /// Use a live, exclusive authentication module handle, valid conversation,
-    /// `PAM_AUTHTOK` and a writable pointer slot. A non-null prompt must be
+    /// Use a live, exclusive authentication or password module handle, valid
+    /// conversation, `PAM_AUTHTOK` (or `PAM_OLDAUTHTOK` during password
+    /// change) and a writable pointer slot. A non-null prompt must be
     /// a stable C string. PAM owns the result; read it only on success.
+    #[cfg(not(test))]
     pub(crate) fn pam_get_authtok(
         pamh: *mut c_void,
         item: c_int,

@@ -77,6 +77,8 @@
     "stack-message": "auth required /fixture.so A stack-message\n",
     "stack-env": "account required /fixture.so A stack-env\n",
     "stack-data": "account required /fixture.so A stack-data\n",
+    "stack-password": "password requisite /fixture.so A stack-password\npassword requisite /fixture.so B stack-password use_first_pass\n",
+    "stack-authtok": "password requisite /fixture.so A stack-authtok use_authtok\npassword requisite /fixture.so B stack-authtok use_first_pass\n",
     "stack-token": "auth required /fixture.so A stack-token\n",
     "stack-reply": "auth required /fixture.so A stack-reply\n",
     "stack-prompt": "auth required /fixture.so A stack-prompt\n",
