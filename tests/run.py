@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+from itertools import combinations
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -223,7 +224,7 @@ def require_rejection(messages, returncode, stderr, package_id, expected):
 
 
 def build_cdylib(project, source, toolchain, profile, *, edition="2021",
-                 dependency="pamlume", rejection=None):
+                 dependency="pamlume", rejection=None, with_fixture=True):
     """Create a fresh consumer. The caller owns the directory and artifact lifetime."""
     project.mkdir()
     (project / "Cargo.toml").write_text(f"""\
@@ -243,7 +244,8 @@ crate-type = ["cdylib"]
 {dependency} = {{ package = "pamlume", path = {json.dumps(str(ROOT))} }}
 """)
     (project / "lib.rs").write_text("#![deny(warnings, unsafe_op_in_unsafe_fn)]\n" + source)
-    (project / "fixture.rs").write_bytes((CONSUMERS / "fixture.rs").read_bytes())
+    if with_fixture:
+        (project / "fixture.rs").write_bytes((CONSUMERS / "fixture.rs").read_bytes())
     target_dir = project.resolve() / "target"
     cargo_bin, rustc = rust_tools(toolchain)
     env = cargo_environment(project, rustc)
@@ -309,24 +311,34 @@ def negative_cases():
     yield "safe raw calls", "unsafe {", "{", "E0133", BRIDGES
 
 
-def compile_suite(toolchain, profile):
+def compile_cases():
     cases = []
 
     def add(name, source, symbols, **options):
         cases.append((name, source, symbols, options))
 
-    add("all groups", module_source(ENTRIES), ALL_ENTRIES)
-    add("all groups 2024", module_source(ENTRIES), ALL_ENTRIES, edition="2024")
-    for group, symbols in ENTRIES.items():
-        add(f"only {group} with extra traits", module_source([group]), symbols)
-    add("reordered subset", module_source(["Password", "Authentication"]),
-        ENTRIES["Password"] + ENTRIES["Authentication"], edition="2024")
     for edition in ("2021", "2024"):
+        for size in range(1, len(ENTRIES) + 1):
+            for groups in combinations(ENTRIES, size):
+                if edition == "2024" and groups == ("Authentication", "Password"):
+                    groups = tuple(reversed(groups))
+                    name = "reordered subset"
+                elif size == len(ENTRIES):
+                    name = "all groups" if edition == "2021" else "all groups 2024"
+                elif size == 1 and edition == "2021":
+                    name = f"only {groups[0]} with extra traits"
+                else:
+                    name = f"{', '.join(groups)} {edition}"
+                symbols = tuple(s for group in groups for s in ENTRIES[group])
+                add(name, module_source(groups), symbols, edition=edition)
+        for group, symbols in ENTRIES.items():
+            source = (ROOT / "examples" / f"{group.lower()}.rs").read_text()
+            add(f"example {group} {edition}", source, symbols, edition=edition, with_fixture=False)
         add(f"renamed Session {edition}", (CONSUMERS / "session.rs").read_text(), ENTRIES["Session"],
             dependency="renamed", edition=edition)
 
     example, = re.findall(r"^```rust\n(.*?)^```$", (ROOT / "README.md").read_text(), re.M | re.S)
-    add("README Session", example, ENTRIES["Session"])
+    add("README Session", example, ENTRIES["Session"], with_fixture=False)
     control = (CONSUMERS / "module.rs").read_text() + (CONSUMERS / "negative.rs").read_text()
     control += f"\nmod first {{ pamlume::export_module!(super::{SELECTION}); }}\n"
     add("negative control", control, ENTRIES["Authentication"] + ENTRIES["Session"])
@@ -335,9 +347,15 @@ def compile_suite(toolchain, profile):
             raise ValueError(f"{name}: expected one edit site for {before!r}")
         add(f"rejected {name}", control.replace(before, after), None, rejection=(code, items))
 
-    expected = [name for name, *_ in cases]
-    if len(expected) != 31:
+    # 30 group sets, 8 examples, 2 renamed, README, control and 20 rejections.
+    if len(cases) != 62:
         raise ValueError("incomplete consumer selection")
+    return cases
+
+
+def compile_suite(toolchain, profile):
+    cases = compile_cases()
+    expected = [name for name, *_ in cases]
     print(f"compile expected {len(expected)}: {json.dumps(expected)}", flush=True)
     observed = []
     for name, source, symbols, options in cases:

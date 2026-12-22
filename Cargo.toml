@@ -15,9 +15,26 @@ include = [
     "/README.md",
     "/SECURITY.md",
     "/docs/**",
+    "/examples/**",
     "/src/**",
     "/tests/**",
 ]
+
+[[example]]
+name = "session"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "account"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "authentication"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "password"
+crate-type = ["cdylib"]
 
 [lints.rust]
 missing_docs = "warn"

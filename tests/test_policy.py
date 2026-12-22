@@ -2,7 +2,9 @@
 """Regression checks for Pamlume's source distribution policy."""
 
 from pathlib import Path
+import re
 import subprocess
+import tomllib
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -49,6 +51,79 @@ def make_checkout(tmp: str) -> Path:
 
 
 class PolicyTests(unittest.TestCase):
+    def check_support(self, path, text):
+        # Keep a single scoped statement wherever a reader first encounters support.
+        target = "docs/support.md#v010"
+        if path == "src/lib.rs":
+            self.assertIn('#![doc = include_str!("../docs/support.md")]', text)
+            target = "#v010"
+            text = text.replace("//!", "")
+        summary = (
+            "Pamlume v0.1.0 has runtime evidence for four x86-64 glibc builds. "
+            "Installation and hardware trials with Irlume cover only the Arch and Fedora families. "
+            f"See the [support table]({target}) for exact versions and exclusions."
+        )
+        normalized = " ".join(text.replace("## Qualified and excluded environments", "").split())
+        self.assertEqual(normalized.count(summary), 1, path)
+        self.check_extra_claims(normalized.replace(summary, ""))
+
+    def check_extra_claims(self, text):
+        # Guard known forms of drift. Human review must still check the receipts.
+        self.assertNotRegex(" ".join(text.lower().split()),
+                            r"\b(?:un)?qualifi\w*|\bproduction\b|\bisolated tests? only\b|"
+                            r"\b(?:supports?|supported|tested|verified|validated|certified) "
+                            r"(?:on |for )?(?:all |every |any |linux|musl|arm|aarch|debian|ubuntu)|"
+                            r"\b(?:hardware|installation) (?:trials?|acceptance|support)\b")
+
+    def check_table(self, text):
+        self.assertIn("## v0.1.0", text)
+        self.assertIn("Musl and Linux-PAM below 1.7.0 are outside this scope.", " ".join(text.split()))
+        rows = [tuple(cell.strip(" `") for cell in line.strip("|").split("|"))
+                for line in text.splitlines() if line.startswith("|")]
+        self.assertEqual(rows[0], ("System", "Runtime PAM", "Runtime glibc",
+                                   "Install PAM", "Hardware PAM"))
+        self.assertCountEqual(rows[2:], [
+            ("Arch Linux", "1.7.3-1", "2.44+r95+ga19add984c22-1", "1.7.3-1", "—"),
+            ("CachyOS (Arch)", "—", "—", "—", "1.7.3-1.1"),
+            ("Fedora 44", "1.7.2-2.fc44", "2.43-9.fc44.x86_64", "1.7.2-1.fc44", "1.7.2-2.fc44"),
+            ("Debian testing", "1.7.0-8", "2.43-7", "—", "—"),
+            ("Ubuntu 26.10", "1.7.0-5ubuntu4", "2.44-1ubuntu2.1", "—", "—"),
+        ])
+        self.check_extra_claims(text)
+
+    def test_rejects_support_drift(self):
+        root = Path(__file__).resolve().parents[1]
+        readme = (root / "README.md").read_text()
+        for claim in ("It has no production qualification.", "All Linux builds are qualified.",
+                      "Pamlume supports musl.", "Hardware trials passed on Debian."):
+            with self.subTest(claim=claim), self.assertRaises(AssertionError):
+                self.check_support("README.md", readme + "\n" + claim)
+        table = (root / "docs/support.md").read_text()
+        with self.assertRaises(AssertionError):
+            self.check_table(table.replace("2.43-7` | —", "2.43-7` | 1.7.0-8"))
+
+    def test_support_claims_match(self):
+        root = Path(__file__).resolve().parents[1]
+        table = root / "docs/support.md"
+        self.assertTrue(table.is_file())
+        for path in ("README.md", "SECURITY.md", "src/lib.rs"):
+            self.check_support(path, (root / path).read_text())
+        self.check_table(table.read_text())
+
+    def test_getting_started_pin(self):
+        guide = Path(__file__).resolve().parents[1] / "docs/getting-started.md"
+        self.assertTrue(guide.is_file())
+        source, = re.findall(r"^```toml\n(.*?)^```$", guide.read_text(), re.M | re.S)
+        manifest = tomllib.loads(source)
+        self.assertEqual(set(manifest), {"package", "lib", "dependencies"})
+        self.assertEqual(manifest["package"]["rust-version"], "1.88")
+        self.assertIs(manifest["package"]["publish"], False)
+        self.assertEqual(manifest["lib"], {"crate-type": ["cdylib"]})
+        self.assertEqual(manifest["dependencies"], {"pamlume": {
+            "git": "https://github.com/archledger/pamlume",
+            "rev": "8982f74df8257ec09bfb69dad43fed0da1899627",
+        }})
+
     def test_rejects_policy_drift(self) -> None:
         cases = (
             ("optional", "Cargo.toml", MANIFEST +

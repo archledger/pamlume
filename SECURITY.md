@@ -3,13 +3,13 @@
 ## Status and deployment boundary
 
 Pamlume `0.1.0` is a Linux-PAM service module library distributed via GitHub
-(<https://github.com/archledger/pamlume>) for exact-commit consumption. It has
-passed isolated unit/contract tests, cross-distro x86-64 glibc Linux-PAM
-`1.7.x` lifetime checks, full-OS offline KVM installation and rollback trials
-(Arch Linux and Fedora 44 with enforcing SELinux), and controlled physical
-hardware acceptance with `irlume`. Keep the trust boundaries, excluded
-Linux-PAM `< 1.7.0` limits, and exact-commit pin obligations below intact in
-every consumer integration.
+(<https://github.com/archledger/pamlume>) for exact-commit consumption. Keep
+the trust boundaries and exact pin in every integration.
+
+Pamlume v0.1.0 has runtime evidence for four x86-64 glibc builds.
+Installation and hardware trials with Irlume cover only the Arch and
+Fedora families. See the [support table](docs/support.md#v010) for
+exact versions and exclusions.
 
 ## Trust boundaries and caller obligations
 
@@ -41,24 +41,10 @@ authentication, authorization, locality, lockout or fallback decisions.
 
 ## Qualified and excluded environments
 
-- Reference test target: Arch Linux x86-64 glibc (`2.44+r95+ga19add984c22-1`)
-  and Linux-PAM `1.7.3-1` (plus `v1.7.0..v1.7.3` core lifetime/handler source
-  verification and `v1.7.3..v1.7.4` `libpam/` and `libpam_internal/`
-  header/source verification).
-- Cross-distro runtime library qualification (warning and two-module PAM
-  lifetime/residency suites in offline VMs): Fedora 44 (`pam 1.7.2-2.fc44`,
-  `glibc 2.43-9.fc44.x86_64`), Debian testing (`libpam0g 1.7.0-8`,
-  `libc6 2.43-7`) and Ubuntu 26.10 (`libpam0g 1.7.0-5ubuntu4`,
-  `libc6 2.44-1ubuntu2.1`).
-- Full-OS offline KVM install/upgrade/rollback/uninstall and controlled
-  physical hardware acceptance (with `irlume` baseline parity): Arch Linux
-  (`pam 1.7.3-1` / `1.7.3-1.1`) and Fedora 44 (`pam 1.7.2-1.fc44` /
-  `1.7.2-2.fc44`, enforcing SELinux).
-- **Excluded / unqualified:** Linux-PAM versions below `1.7.0` among tested
-  builds are unqualified, specifically Ubuntu 22.04 (`1.4.0-11ubuntu2.8`,
-  missing upstream `50ab1eda`/`v1.5.0` and `4e8af902`/`v1.6.0` cleanup fixes)
-  and Ubuntu 24.04 (`1.5.3-5ubuntu5.7`, includes `50ab1eda` but missing
-  `4e8af902`). Musl libc and non-x86-64 architectures are not qualified.
+Apply the [v0.1.0 limits](docs/support.md#v010) separately for runtime
+libraries, package installation and physical devices. Review the
+[native evidence](docs/evidence.md) and [advisory mapping](docs/provenance.md)
+for the packages and module behavior you rely on.
 
 ## Reporting a vulnerability
 
