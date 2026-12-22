@@ -49,6 +49,18 @@ jobs:
       - name: Print toolchain version
         run: rustc -vV
 
+      - name: Dependency and distribution policy
+        run: |
+          python3 -B tests/policy.py
+          python3 -B -m unittest discover -s tests -p 'test_policy.py'
+
+      - name: Build offline with an empty Cargo home
+        run: |
+          build_dir=$(mktemp -d)
+          trap 'rm -rf -- "$build_dir"' EXIT
+          CARGO_HOME="$build_dir/cargo" CARGO_TARGET_DIR="$build_dir/target" \
+            cargo build --all-features --locked --offline
+
       - name: Format (crate and edition 2021/2024 consumers)
         run: |
           cargo fmt --all -- --check
@@ -78,7 +90,9 @@ jobs:
           for p in sorted(glob.glob("tests/**/*.py", recursive=True))]'
 
       - name: Packaging archive check (offline)
-        run: cargo package --locked --offline --no-verify
+        run: |
+          cargo package --list --locked --offline
+          cargo package --locked --offline --no-verify
 
   deny:
     name: cargo-deny (advisories · licenses · sources)
