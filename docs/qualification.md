@@ -94,11 +94,12 @@ Each Rust export has a compile-time function pointer check. The Rust probe
 uses the library's helper declarations, resolves their addresses without
 calling them and exercises the status and flag types. Compare sizes,
 alignment, offsets, character signedness, constants and flag combinations.
-Conversation layouts are test-only mirrors of
+The Rust probe compares the actual private conversation declarations and
+batch limits with
 [the C structs](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/include/security/_pam_types.h).
-No conversation API or ownership guarantee follows from agreement.
+Agreement alone cannot establish response ownership.
 
-Require zero exit status, 62 compile cases and 26 native cases, including
+Require zero exit status, 93 compile cases and 29 native cases, including
 all expected rejections, symbol sets, direct calls and private services.
 Compare the default and explicit runs against the previous runner on the
 same fixture sources and guest. Match statuses, calls, prompts, ordering

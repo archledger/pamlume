@@ -78,6 +78,9 @@
     "stack-env": "account required /fixture.so A stack-env\n",
     "stack-data": "account required /fixture.so A stack-data\n",
     "stack-token": "auth required /fixture.so A stack-token\n",
+    "stack-reply": "auth required /fixture.so A stack-reply\n",
+    "stack-prompt": "auth required /fixture.so A stack-prompt\n",
+    "stack-conversation": "auth required /fixture.so A stack-conversation\n",
     "stack-first": "auth required /fixture.so A stack-first use_first_pass\n"
   },
   "loader_source": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"

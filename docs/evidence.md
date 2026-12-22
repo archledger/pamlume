@@ -952,19 +952,23 @@ clean rollback back to the signed baseline release on both hosts.
 
 ## Development guest matrix
 
-On 2026-12-22, the module runner used the [offline guest procedure](qualification.md)
-on clean checkouts of the revisions below. Each row links the exact
-package and file inventory and lists the number of runner tests per
-compiler. The [release support record](support.md#v010) remains separate.
+On 2026-12-22, the module runner used clean checkouts of the revisions
+below in disposable offline guests. Each row links the exact package and
+file inventory and lists the number of runner tests per compiler. Use
+the [multi-profile procedure at `b73d62a`](https://github.com/archledger/pamlume/blob/b73d62a9907ec855ef63f725fa299621856f3628/docs/qualification.md)
+with the source revision in each row. The earlier
+[Arch-only instructions](https://github.com/archledger/pamlume/blob/bb9c1e04647ef29be597889f46cd902e2796a910/docs/qualification.md)
+omit the other guests' selectors. The [release support record](support.md#v010)
+remains separate.
 
 | Guest profile | PAM | glibc | Source | Runner tests |
 | --- | --- | --- | --- | ---: |
-| [`arch-x86_64-gnu`](../tests/native/profiles/arch-x86_64-gnu.json) | `1.7.3-1` | `2.44+r95+ga19add984c22-1` | [`b73d62a`](https://github.com/archledger/pamlume/commit/b73d62a9907ec855ef63f725fa299621856f3628) | 41 |
-| [`arch-1.7.4-x86_64-gnu`](../tests/native/profiles/arch-1.7.4-x86_64-gnu.json) | `1.7.4-1` | `2.44+r95+ga19add984c22-1` | [`bb9c1e0`](https://github.com/archledger/pamlume/commit/bb9c1e04647ef29be597889f46cd902e2796a910) | 40 |
-| [`debian-forky-x86_64-gnu`](../tests/native/profiles/debian-forky-x86_64-gnu.json) | `1.7.0-8` | `2.43-9` | [`978e8bc`](https://github.com/archledger/pamlume/commit/978e8bcfd38fd1763bbbb72ca882e61b89841067) | 40 |
-| [`debian-forky-aarch64-gnu`](../tests/native/profiles/debian-forky-aarch64-gnu.json) | `1.7.0-8` | `2.43-9` | [`5f1b082`](https://github.com/archledger/pamlume/commit/5f1b082b8db9365fa28a410f336cf60adf3db014) | 40 |
-| [`ubuntu-26.10-x86_64-gnu`](../tests/native/profiles/ubuntu-26.10-x86_64-gnu.json) | `1.7.0-5ubuntu4` | `2.44-1ubuntu2.2` | [`7794678`](https://github.com/archledger/pamlume/commit/7794678d3b95e93d687601d0c9000c76d5bd8660) | 40 |
-| [`fedora-44-x86_64-gnu`](../tests/native/profiles/fedora-44-x86_64-gnu.json) | `1.7.2-1.fc44` | `2.43-2.fc44` | [`19e6b37`](https://github.com/archledger/pamlume/commit/19e6b37b4e168189bbf3f452fe472c59f83d1c88) | 41 |
+| [`arch-x86_64-gnu`](https://github.com/archledger/pamlume/blob/b73d62a9907ec855ef63f725fa299621856f3628/tests/native/profiles/arch-x86_64-gnu.json) | `1.7.3-1` | `2.44+r95+ga19add984c22-1` | [`b73d62a`](https://github.com/archledger/pamlume/commit/b73d62a9907ec855ef63f725fa299621856f3628) | 41 |
+| [`arch-1.7.4-x86_64-gnu`](https://github.com/archledger/pamlume/blob/bb9c1e04647ef29be597889f46cd902e2796a910/tests/native/profiles/arch-1.7.4-x86_64-gnu.json) | `1.7.4-1` | `2.44+r95+ga19add984c22-1` | [`bb9c1e0`](https://github.com/archledger/pamlume/commit/bb9c1e04647ef29be597889f46cd902e2796a910) | 40 |
+| [`debian-forky-x86_64-gnu`](https://github.com/archledger/pamlume/blob/978e8bcfd38fd1763bbbb72ca882e61b89841067/tests/native/profiles/debian-forky-x86_64-gnu.json) | `1.7.0-8` | `2.43-9` | [`978e8bc`](https://github.com/archledger/pamlume/commit/978e8bcfd38fd1763bbbb72ca882e61b89841067) | 40 |
+| [`debian-forky-aarch64-gnu`](https://github.com/archledger/pamlume/blob/5f1b082b8db9365fa28a410f336cf60adf3db014/tests/native/profiles/debian-forky-aarch64-gnu.json) | `1.7.0-8` | `2.43-9` | [`5f1b082`](https://github.com/archledger/pamlume/commit/5f1b082b8db9365fa28a410f336cf60adf3db014) | 40 |
+| [`ubuntu-26.10-x86_64-gnu`](https://github.com/archledger/pamlume/blob/7794678d3b95e93d687601d0c9000c76d5bd8660/tests/native/profiles/ubuntu-26.10-x86_64-gnu.json) | `1.7.0-5ubuntu4` | `2.44-1ubuntu2.2` | [`7794678`](https://github.com/archledger/pamlume/commit/7794678d3b95e93d687601d0c9000c76d5bd8660) | 40 |
+| [`fedora-44-x86_64-gnu`](https://github.com/archledger/pamlume/blob/19e6b37b4e168189bbf3f452fe472c59f83d1c88/tests/native/profiles/fedora-44-x86_64-gnu.json) | `1.7.2-1.fc44` | `2.43-2.fc44` | [`19e6b37`](https://github.com/archledger/pamlume/commit/19e6b37b4e168189bbf3f452fe472c59f83d1c88) | 41 |
 
 All 24 combinations passed across the six guest profiles, Rust 1.88.0
 and stable 1.100.1, and debug and release builds. No optional features
@@ -1025,31 +1029,36 @@ for 20 intentional rejections.
 | 16 private services | Authentication, credential establishment and deletion, account checks, session open and close, password preliminary and update order, early stop, required, sufficient and optional rules |
 | Within the private services | Missing, empty and non-UTF-8 items, pending username acquisition and resumption, display and warning formats, token access, prompt counts, independent concurrent handles, environment and transaction data |
 
-The [C driver](../tests/native/driver.c) checked the private policy,
+All six revisions used identical copies of the driver, fixture, ABI
+probes and native declarations linked below.
+
+The [C driver](https://github.com/archledger/pamlume/blob/b73d62a9907ec855ef63f725fa299621856f3628/tests/native/driver.c#L142-L179) checked the private policy,
 namespace isolation and loaded object identity. Username acquisition
 alone never granted access. In `stack-data`, the
-[fixture](../tests/consumers/fixture.rs) observed zero drops of the
+[fixture](https://github.com/archledger/pamlume/blob/b73d62a9907ec855ef63f725fa299621856f3628/tests/consumers/fixture.rs#L218-L266) observed zero drops of the
 old value before replacement and one drop when replacement returned.
 The new value remained live. The driver checked `pam_end` and direct
 `dlclose` results. This does not count final drops or demonstrate immediate
 [unmapping](https://man7.org/linux/man-pages/man3/dlopen.3.html).
 It cannot establish eligibility for
-[final-dispatch storage](../README.md#final-dispatch-only).
+[final-dispatch storage](https://github.com/archledger/pamlume/blob/b73d62a9907ec855ef63f725fa299621856f3628/README.md#final-dispatch-only).
 
-The [C](../tests/native/abi.c) and [Rust](../tests/native/abi.rs)
+The [C](https://github.com/archledger/pamlume/blob/b73d62a9907ec855ef63f725fa299621856f3628/tests/native/abi.c#L44-L84)
+and [Rust](https://github.com/archledger/pamlume/blob/b73d62a9907ec855ef63f725fa299621856f3628/tests/native/abi.rs#L171-L238)
 probes agreed within each guest on 53 observations. Only
 `char_signed` differed across CPUs, from 1 on x86-64 to 0 on ARM64,
 as expected from [AAPCS64](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst)
 and Rust's platform definition of `c_char`
 ([1.88.0](https://github.com/rust-lang/rust/blob/1.88.0/library/core/src/ffi/primitives.rs),
 [1.100.1](https://github.com/rust-lang/rust/blob/1.100.1/library/core/src/ffi/primitives.rs)).
-The ten declarations in [native.rs](../src/native.rs) matched the
+The ten declarations in [native.rs](https://github.com/archledger/pamlume/blob/b73d62a9907ec855ef63f725fa299621856f3628/src/native.rs#L25-L104) matched the
 reviewed vendor headers. The message cases exercised `pam_prompt` and
 `pam_syslog` with a fixed `%s` format. Pointer size and alignment were
 8 bytes. The conversation structures occupied 16 bytes with fields
 at offsets 0 and 8. No binding change was needed.
 
-To reproduce the ABI comparison, hash the UTF-8 bytes of Python
+To reproduce the ABI comparison, use the linked 53-observation probes.
+Later probes add a batch limits row. Hash the UTF-8 bytes of Python
 `json.dumps(rows)` for the array printed after `ABI: `. Changing only
 the x86-64 signedness observation reproduced the ARM64 digest.
 
@@ -1075,3 +1084,49 @@ Repeat the matrix when conversation, token or password operations change.
 Before 1.0, require runtime evidence for the candidate on a current
 x86-64 glibc build and at least one ARM64 glibc build. A native ARM64
 guest is required for native performance or hardware claims.
+
+## Module conversations
+
+On 2026-12-22, [`2c658b4`](https://github.com/archledger/pamlume/commit/2c658b4149ff21c62c64d7d5fc13d4fc83399459)
+passed all 24 combinations of the [six guest profiles](https://github.com/archledger/pamlume/tree/2c658b4149ff21c62c64d7d5fc13d4fc83399459/tests/native/profiles),
+Rust 1.88.0 and 1.100.1, and debug and release builds. The
+[offline runner](https://github.com/archledger/pamlume/blob/2c658b4149ff21c62c64d7d5fc13d4fc83399459/docs/qualification.md)
+used the default Arch x86-64 profile for PAM 1.7.3 and explicit IDs for
+Arch 1.7.4, Debian Forky on x86-64 and ARM64, Ubuntu 26.10 and Fedora 44.
+Fedora ran with SELinux enforcing. QEMU emulated the Debian ARM64 guest
+with TCG. These synthetic module tests cover neither native ARM64
+performance nor hardware, installation or application bindings.
+
+Each guest passed 45 runner tests per compiler. Each build passed
+[93 compile cases](https://github.com/archledger/pamlume/blob/2c658b4149ff21c62c64d7d5fc13d4fc83399459/tests/run.py#L329-L418),
+including the expected diagnostics for 50 intentional rejections, and
+29 native cases (10 direct and 19 private services). Three services
+extended the [earlier matrix](#development-guest-matrix).
+
+| Service | What the guest checked |
+| --- | --- |
+| [`stack-reply`](https://github.com/archledger/pamlume/blob/2c658b4149ff21c62c64d7d5fc13d4fc83399459/tests/native/reply.h#L12-L64) | The C caller received the original string pointer for empty and non-UTF-8 replies. The application discarded partial results on failure and pending input. |
+| [`stack-prompt`](https://github.com/archledger/pamlume/blob/2c658b4149ff21c62c64d7d5fc13d4fc83399459/tests/native/prompt.h#L41-L119) | Single prompts matched C callback counts on independent handles. Cases covered both echo styles, silence, literal bytes, empty and missing replies, cancellation, resumption and abandonment. |
+| [`stack-conversation`](https://github.com/archledger/pamlume/blob/2c658b4149ff21c62c64d7d5fc13d4fc83399459/tests/native/conversation.h#L24-L160) | The module and C caller agreed on callback counts and outcomes for ordered mixed messages, 32 inputs, silence, pending input, resumption, cancellation and invalid response slots or arrays. |
+
+The [C](https://github.com/archledger/pamlume/blob/2c658b4149ff21c62c64d7d5fc13d4fc83399459/tests/native/abi.c#L46-L87)
+and [Rust](https://github.com/archledger/pamlume/blob/2c658b4149ff21c62c64d7d5fc13d4fc83399459/tests/native/abi.rs#L162-L230)
+probes agreed on 54 observations per guest. Adding `batch 32 512` after
+the styles row in the earlier 53 observations reproduced both ABI digests.
+Only `char_signed` differed across architectures. All 24 builds produced
+the same normalized traces and rejected a deliberately wrong pending
+status for `stack-user`.
+
+| Observations | SHA-256 |
+| --- | --- |
+| x86-64 ABI | `57956e3a348f0d95098136c3d9309fb8cee681b5149306cc1bcf331ed614998d` |
+| ARM64 ABI | `b9fa5a974ba0b4e043ac338d4efb167e7388fbf1eca527739e2cb0a1959ac19d` |
+| Native traces | `5c2d52c463a576726dc618cf26ad354f8408fc02610c3a595a02e5e39d08b01f` |
+
+Separate Rust unit tests [observed synthetic buffers before release](https://github.com/archledger/pamlume/blob/2c658b4149ff21c62c64d7d5fc13d4fc83399459/src/native.rs#L238-L276).
+The [full batch](https://github.com/archledger/pamlume/blob/2c658b4149ff21c62c64d7d5fc13d4fc83399459/src/context/conversation.rs#L326-L342)
+test observed one release for each of 32 strings and one array,
+all cleared before release.
+[Rejected batches and reader unwind](https://github.com/archledger/pamlume/blob/2c658b4149ff21c62c64d7d5fc13d4fc83399459/src/context/conversation.rs#L377-L416)
+also released all tracked allocations. The guest traces alone cannot
+establish allocation counts or physical erasure.

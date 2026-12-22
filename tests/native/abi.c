@@ -11,6 +11,8 @@ typedef int (*entry)(pam_handle_t *, int, int, const char **);
 typedef void (*cleanup)(pam_handle_t *, void *, int);
 typedef int (*conversation)(int, const struct pam_message **, struct pam_response **, void *);
 
+_Static_assert(PAM_MAX_NUM_MSG == 32 && PAM_MAX_MSG_SIZE == 512, "batch limits");
+
 #define CHECK(expr, type) _Static_assert(_Generic((expr), type: 1, default: 0), #expr)
 CHECK(&pam_sm_authenticate, entry);
 CHECK(&pam_sm_setcred, entry);
@@ -69,6 +71,7 @@ int main(void)
            PAM_AUTHTOK, PAM_XDISPLAY);
     printf("styles %d %d %d %d\n", PAM_PROMPT_ECHO_OFF, PAM_PROMPT_ECHO_ON, PAM_ERROR_MSG,
            PAM_TEXT_INFO);
+    printf("batch %d %d\n", PAM_MAX_NUM_MSG, PAM_MAX_MSG_SIZE);
     printf("cleanup %d %d\n", PAM_DATA_REPLACE, PAM_DATA_SILENT);
     printf("silent %u null %u\n", PAM_SILENT, PAM_DISALLOW_NULL_AUTHTOK);
     const unsigned int operations[] = {

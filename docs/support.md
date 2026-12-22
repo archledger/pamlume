@@ -63,3 +63,8 @@ The ARM64 guest ran under full-system emulation. Native ARM64 performance,
 physical devices, installation and the application-side API remain
 outside these results. Repeat the runtime matrix for changed inputs and
 new operations before extending these claims.
+
+The “Module conversations” section in `docs/evidence.md` covers a
+separate run on 2026-12-22 at [`2c658b4`](https://github.com/archledger/pamlume/commit/2c658b4149ff21c62c64d7d5fc13d4fc83399459).
+All six profiles passed the additional reply transfer, single prompt
+and bounded text conversation cases. These results leave v0.1.0 unchanged.

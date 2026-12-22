@@ -65,3 +65,40 @@ Run `cargo test --locked --offline --test interaction` in Pamlume to test
 the same decision function used in the private guest stack. Only that
 stack verifies actual prompt counts, cache state and callback behavior.
 Run native fixtures exclusively in a disposable offline VM.
+
+## Single input prompts
+
+Use `Context::prompt` for one literal message. Keep prompts nonsensitive.
+`Echo::Off` requests hidden input from the application. Treat both echo
+styles as sensitive. The reader may inspect an empty or non-UTF-8 response
+through `Reply::expose_bytes`. Never log it. Any copies are yours to protect
+and dispose of. A reply supplies no proof of identity.
+
+`PAM_SILENT` skips both the application and the reader. Only `PAM_CONV_AGAIN`
+yields `PromptOutcome::Pending`. The application can abandon the transaction
+or resume it as described above with the same echo style. A successful null
+reply yields `Error::InvalidOutput`. Neither pending input nor errors invoke
+the reader. The request leaves the authentication token untouched.
+
+The offline `stack-prompt` service compares a non-granting Rust handler
+with direct C calls on independent handles. It interleaves a second
+transaction between deferral and resumption, ends that second transaction
+while pending, and checks exact event order and counts without printing
+reply bytes. Rust unit tests separately observe cleanup during unwinding.
+
+## Batch conversations
+
+The isolated `stack-conversation` service compares one Rust module and
+one C caller on separate handles. Both submit the same four-message
+form and a 32-field request. The callback checks the vector length, each
+style and literal, and one call per non-silent operation. A pending
+request resumes on the original handle with the same complete form.
+Only three successful reads are expected across 12 operations per caller.
+The Rust fixture checks its reader count on each return, including zero
+reads on cancellation, malformed output, pending input or silence. The
+transcript records statuses and counts only. Run this service solely
+inside the disposable offline guest.
+
+Rust tests separately check that the original array and each synthetic
+string are cleared and released once, including on a reader panic or
+invalid response metadata. See [batch ownership](https://github.com/archledger/pamlume/blob/2c658b4149ff21c62c64d7d5fc13d4fc83399459/docs/ownership.md#when-to-submit-a-batch).

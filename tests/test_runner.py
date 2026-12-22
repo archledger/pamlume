@@ -246,13 +246,18 @@ class RunnerTests(unittest.TestCase):
             "Password": ("pam_sm_chauthtok",),
         }
         cases = run.compile_cases()
-        self.assertEqual(len(cases), 62)
+        self.assertEqual(len(cases), 93)
         names = [name for name, *_ in cases]
         for required in ("README Session", "rejected missing close_session",
                          "rejected missing set_credentials", "renamed Session 2021",
                          "renamed Session 2024"):
             self.assertIn(required, names)
         for edition in ("2021", "2024"):
+            for name in ("Clone", "Copy", "Send", "Sync", "Debug", "Display",
+                         "escape", "bytes", "overlap"):
+                self.assertIn(f"rejected prompt {name} {edition}", names)
+            for name in ("escape", "get", "bytes", "overlap", "Send", "Sync"):
+                self.assertIn(f"rejected batch {name} {edition}", names)
             seen = []
             for _, source, symbols, opts in cases:
                 if opts.get("edition", "2021") != edition:
@@ -678,7 +683,7 @@ time.sleep(6)
             "stack-full", "stack-session", "stack-repeat", "stack-missing", "stack-empty",
             "stack-parallel", "stack-required", "stack-sufficient", "stack-optional",
             "stack-prelim-stop", "stack-user", "stack-message", "stack-env", "stack-data",
-            "stack-token", "stack-first",
+            "stack-token", "stack-first", "stack-reply", "stack-prompt", "stack-conversation",
         })
         selected_digest = "a" * 64
         for control, expected_entries, expected_result in [
@@ -910,6 +915,71 @@ time.sleep(6)
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 policies.check_stack(case, digest, head + bad, "")
 
+    def test_batch_transcript(self):
+        case, digest = "stack-conversation", "a" * 64
+        head = f"identity {case} {digest} 12:1 55\n"
+        rows = []
+        for bits, status in [(32768, 9), (0, 6), (0, 19), (0, 4), (0, 4), (0, 4),
+                             (0, 4), (0, 7), (0, 5), (1, 31), (1, 6), (0, 6)]:
+            rows.append(f"1 event pam_sm_authenticate A {bits} {bits & 1} 1 {status}\n")
+            rows.append(f"1 result pam_authenticate {bits} {status}\n")
+        rows.append("1 batches 11 reference 11 reads 3\n")
+        report = head + "".join(rows)
+        policies.check_stack(case, digest, report, "")
+        for i, line in enumerate(rows):
+            for replacement in ("", line + line, line.rsplit(" ", 1)[0] + " 99\n"):
+                with self.subTest(index=i), self.assertRaises(ValueError):
+                    altered = rows[:i] + [replacement] + rows[i + 1:]
+                    policies.check_stack(case, digest, head + "".join(altered), "")
+        for bad in (report + "1 extra\n", report.replace("batches 11", "batches 12"),
+                    report.replace("reference 11", "reference 10")):
+            with self.assertRaises(ValueError):
+                policies.check_stack(case, digest, bad, "")
+        with self.assertRaises(ValueError):
+            policies.check_stack(case, digest, report, "extra")
+
+    def test_prompt_transcript(self):
+        case, digest = "stack-prompt", "a" * 64
+        head = f"identity {case} {digest} 12:1 55\n"
+        rows = []
+        for handle, bits, status in [
+            (1, 32768, 9), (1, 1, 31), (2, 32768, 9), (2, 0, 6), (2, 0, 6),
+            (2, 0, 4), (2, 0, 19), (2, 0, 7), (2, 0, 5), (2, 0, 31), (1, 1, 6),
+        ]:
+            rows.append(f"{handle} event pam_sm_authenticate A {bits} {bits & 1} 1 {status}\n")
+            rows.append(f"{handle} result pam_authenticate {bits} {status}\n")
+            if handle == 2 and status == 31:
+                rows.append("2 prompts 7 reference 7\n")
+        rows.append("1 prompts 2 reference 2\n")
+        report = head + "".join(rows)
+        policies.check_stack(case, digest, report, "")
+        for i, line in enumerate(rows):
+            for replacement in ("", line + line, line.rsplit(" ", 1)[0] + " 99\n"):
+                with self.subTest(index=i), self.assertRaises(ValueError):
+                    altered = rows[:i] + [replacement] + rows[i + 1:]
+                    policies.check_stack(case, digest, head + "".join(altered), "")
+        for bad in (head + "".join(rows[:4] + rows[-3:] + rows[4:-3]), report + "2 extra\n"):
+            with self.assertRaises(ValueError):
+                policies.check_stack(case, digest, bad, "")
+        with self.assertRaises(ValueError):
+            policies.check_stack(case, digest, report, "extra")
+
+    def test_reply_transcript(self):
+        case, digest = "stack-reply", "a" * 64
+        head = f"identity {case} {digest} 12:1 55\n"
+        rows = [
+            "1 event pam_sm_authenticate A 0 0 1 6\n", "1 result pam_authenticate 0 6\n",
+            "1 reply 0 0\n", "1 reply 1 0\n", "1 reply 2 19\n", "1 reply 3 30\n",
+            "1 transferred 2 discarded 2\n", "1 prompts 4\n",
+        ]
+        self.assertEqual(policies.policy(case), "auth required /fixture.so A stack-reply\n")
+        policies.check_stack(case, digest, head + "".join(rows), "")
+        for i, line in enumerate(rows):
+            for replacement in ("", line + line, line.rsplit(" ", 1)[0] + " 9\n"):
+                with self.subTest(index=i), self.assertRaises(ValueError):
+                    altered = rows[:i] + [replacement] + rows[i + 1:]
+                    policies.check_stack(case, digest, head + "".join(altered), "")
+
     def test_token_transcripts(self):
         digest = "a" * 64
         for case, flags, prompts in [
@@ -974,6 +1044,8 @@ time.sleep(6)
             user = ("auth required /fixture.so A stack-user\n"
                     "password required /fixture.so A stack-user\n")
             message = "auth required /fixture.so A stack-message\n"
+            prompt = "auth required /fixture.so A stack-prompt\n"
+            batch = "auth required /fixture.so A stack-conversation\n"
             environment = "account required /fixture.so A stack-env\n"
             data = "account required /fixture.so A stack-data\n"
             token = "auth required /fixture.so A stack-token\n"
@@ -1002,7 +1074,8 @@ time.sleep(6)
                 ]:
                     with self.subTest(case=name, content=content), self.assertRaises(ValueError):
                         isolate.run_case(path, module, content, name, GUEST)
-                for name, exact in [("stack-token", token), ("stack-first", first)]:
+                for name, exact in [("stack-token", token), ("stack-first", first),
+                                    ("stack-prompt", prompt), ("stack-conversation", batch)]:
                     for content in [
                         exact * 2, exact.rstrip(), exact + "auth include other\n",
                         exact.replace(" A ", " B "), exact.replace("auth", "password"),
@@ -1015,6 +1088,8 @@ time.sleep(6)
             self.assertEqual(policies.policy(case), good)
             self.assertEqual(policies.policy("stack-user"), user)
             self.assertEqual(policies.policy("stack-message"), message)
+            self.assertEqual(policies.policy("stack-prompt"), prompt)
+            self.assertEqual(policies.policy("stack-conversation"), batch)
             self.assertEqual(policies.policy("stack-env"), environment)
             self.assertEqual(policies.policy("stack-data"), data)
             self.assertEqual(policies.policy("stack-token"), token)
