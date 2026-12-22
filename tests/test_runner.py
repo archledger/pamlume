@@ -82,6 +82,7 @@ class RunnerTests(unittest.TestCase):
             "debian-forky-aarch64-gnu": ("libpam0g", "1.7.0-8", "aarch64", "/usr/lib/aarch64-linux-gnu"),
             "debian-forky-x86_64-gnu": ("libpam0g", "1.7.0-8", "x86_64", "/usr/lib/x86_64-linux-gnu"),
             "ubuntu-26.10-x86_64-gnu": ("libpam0g", "1.7.0-5ubuntu4", "x86_64", "/usr/lib/x86_64-linux-gnu"),
+            "fedora-44-x86_64-gnu": ("pam-libs", "1.7.2-1.fc44", "x86_64", "/usr/lib64"),
         }
         self.assertEqual(run.profiles.APPROVED.keys(), guests.keys())
         for name, (package, version, arch, directory) in guests.items():
@@ -97,7 +98,14 @@ class RunnerTests(unittest.TestCase):
                     self.assertEqual(profile.loader_source, f"{directory}/{Path(loader).name}")
                 libraries = ["libc.so.6", "libgcc_s.so.1", "libpam.so.0", "libaudit.so.1",
                              "libcap-ng.so.0", "libmd.so.0"]
+                if package == "pam-libs":
+                    libraries.append("libeconf.so.0")
                 self.assertCountEqual(profile.runtime, [loader, *(f"{directory}/{lib}" for lib in libraries)])
+
+    def test_fedora_requires_enforcing(self):
+        fedora = run.profiles.load_profile("fedora-44-x86_64-gnu")
+        with patch.object(Path, "read_text", return_value="0"), self.assertRaisesRegex(ValueError, "SELinux"):
+            fedora.validate(run.version)
 
     def test_default_profile_preserves_isolation(self):
         args = parse_args(["direct", "--toolchain", "stable", "--profile", "debug"])
@@ -166,8 +174,17 @@ class RunnerTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "headers"):
             GUEST.validate(different_headers)
-        with self.assertRaisesRegex(ValueError, "package set"):
-            GUEST.validate(different_packages)
+        if GUEST.rpm_inventory_sha256:
+            read = Path.read_bytes
+
+            def changed_inventory(path):
+                return b"{}" if path == Path("/usr/share/guest-packages.json") else read(path)
+
+            with patch.object(Path, "read_bytes", changed_inventory), self.assertRaisesRegex(ValueError, "digest"):
+                GUEST.validate(run.version)
+        else:
+            with self.assertRaisesRegex(ValueError, "package set"):
+                GUEST.validate(different_packages)
 
     def test_abi_rejects_drift(self):
         c = "int 4 4\n"
@@ -285,13 +302,13 @@ class RunnerTests(unittest.TestCase):
             (root / "sha2.h").write_text('#error "unexpected header override"\n')
             with patch.dict(os.environ, {"CPATH": scratch, "C_INCLUDE_PATH": scratch}):
                 self.assertTrue(run.build_driver(root).is_file())
-            for name in ("cc", "git", "pkg-config"):
+            for name in ("cc", "git", "pkg-config", "pkgconf"):
                 fake = root / name
                 fake.write_text("#!/bin/sh\necho wrong-tool\n")
                 fake.chmod(0o700)
             with patch.dict(os.environ, {"PATH": scratch, "PKG_CONFIG_LIBDIR": scratch}):
                 self.assertNotEqual(run.version("cc", "--version"), "wrong-tool")
-                self.assertEqual(run.version("pkg-config", "--modversion", "pam"), GUEST.pam_version)
+                self.assertEqual(run.version(GUEST.pkg_config, "--modversion", "pam"), GUEST.pam_version)
                 self.assertRegex(run.revision()["revision"], r"^[a-f0-9]{40}$")
                 fresh = root / "fresh"
                 fresh.mkdir()

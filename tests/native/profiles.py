@@ -23,6 +23,7 @@ APPROVED = {
     "debian-forky-aarch64-gnu": "431673f8bed47a3d0c058628bb662e7f832e5433cbb6b3ae1fe8852965901a3f",
     "debian-forky-x86_64-gnu": "93f6c587e6f5295c8e09b9fd9a24c9d13047cb1016f3176f518b8009ddedaa62",
     "ubuntu-26.10-x86_64-gnu": "3e005f8da74846612bcea109f2265dc9f95e6e026417f3e073d8ca69efade236",
+    "fedora-44-x86_64-gnu": "a35cbc403e2eb30e40c2dddcf7f2c024b3fc820ea76cd053448c62a3bba8013d",
 }
 
 
@@ -62,6 +63,11 @@ class RuntimeProfile:
     runtime: MappingProxyType
     policies: MappingProxyType
     loader_source: str | None = None
+    rpm_inventory_sha256: str | None = None
+
+    @property
+    def pkg_config(self):
+        return "pkgconf" if "/usr/bin/pkgconf" in self.tools else "pkg-config"
 
     def __post_init__(self):
         if self.loader not in self.runtime:
@@ -97,6 +103,8 @@ class RuntimeProfile:
             raise ValueError(f"unexpected ELF dependencies: {path.name}")
 
     def validate(self, version):
+        if self.rpm_inventory_sha256 and Path("/sys/fs/selinux/enforce").read_text() != "1":
+            raise ValueError("Fedora guest requires enforcing SELinux")
         if (os.uname().machine != self.architecture or sys.byteorder != self.endian
                 or sys.maxsize.bit_length() + 1 != self.elf_class
                 or os.confstr("CS_GNU_LIBC_VERSION") != self.libc):
@@ -125,13 +133,18 @@ class RuntimeProfile:
                 selected = Path(version("cc", f"-print-file-name={path.name}"))
                 if not selected.is_absolute() or selected.resolve(strict=True) != path.resolve(strict=True):
                     raise ValueError(f"unexpected linker input: {name}")
-        if "/usr/bin/dpkg-query" in self.tools:
+        if self.rpm_inventory_sha256:
+            # Offline Fedora media contain the verified RPM inventory without an installed database.
+            path = trusted_file("/usr/share/guest-packages.json", self.rpm_inventory_sha256)
+            inventory = json.loads(path.read_bytes(), object_pairs_hook=unique_fields)
+            packages = [f"{name} {inventory[name]['Version']}" for name in self.packages]
+        elif "/usr/bin/dpkg-query" in self.tools:
             packages = sorted(version("dpkg-query", "-W", "-f=${Package} ${Version}\n",
                                       *self.packages).splitlines())
         else:
             packages = version("pacman", "-Q", *self.packages).splitlines()
         if (packages != [f"{k} {v}" for k, v in self.packages.items()]
-                or version("pkg-config", "--modversion", "pam") != self.pam_version):
+                or version(self.pkg_config, "--modversion", "pam") != self.pam_version):
             raise ValueError("unexpected native package set")
         return packages
 
