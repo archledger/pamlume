@@ -105,6 +105,8 @@
 #![doc = include_str!("../docs/support.md")]
 #![doc = include_str!("../docs/testing.md")]
 
+#[cfg(feature = "client")]
+pub mod client;
 mod context;
 mod dispatch;
 mod flags;

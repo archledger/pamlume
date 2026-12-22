@@ -180,7 +180,7 @@ pub(crate) mod probe {
         static TRACKED: RefCell<Vec<Allocation>> = const { RefCell::new(Vec::new()) };
     }
 
-    fn tracked(size: usize) -> NonNull<u8> {
+    pub(crate) fn tracked(size: usize) -> NonNull<u8> {
         // SAFETY: Include one sentinel beyond the initialized payload.
         let raw = unsafe { malloc(size + 1) }.cast::<u8>();
         let base = NonNull::new(raw).unwrap();
@@ -279,5 +279,34 @@ pub(crate) mod probe {
                 state.releases == 1
             })
             .unwrap_or(true)
+    }
+}
+
+#[cfg(feature = "client")]
+pub(crate) mod client {
+    use super::{c_char, c_int, c_void, Conv};
+
+    pub(crate) const PAM_ESTABLISH_CRED: c_int = 0x02;
+    pub(crate) const PAM_DELETE_CRED: c_int = 0x04;
+    pub(crate) const PAM_CHANGE_EXPIRED_AUTHTOK: c_int = 0x20;
+    pub(crate) const PAM_MAX_RESP_SIZE: usize = 512;
+
+    // pam_appl.h, Linux-PAM 1.7.3. All operations after start require
+    // exclusive use of the same live application handle until end.
+    #[link(name = "pam")]
+    unsafe extern "C" {
+        pub(crate) fn pam_start(
+            service: *const c_char,
+            user: *const c_char,
+            conv: *const Conv,
+            out: *mut *mut c_void,
+        ) -> c_int;
+        pub(crate) fn pam_authenticate(handle: *mut c_void, flags: c_int) -> c_int;
+        pub(crate) fn pam_acct_mgmt(handle: *mut c_void, flags: c_int) -> c_int;
+        pub(crate) fn pam_chauthtok(handle: *mut c_void, flags: c_int) -> c_int;
+        pub(crate) fn pam_setcred(handle: *mut c_void, flags: c_int) -> c_int;
+        pub(crate) fn pam_open_session(handle: *mut c_void, flags: c_int) -> c_int;
+        pub(crate) fn pam_close_session(handle: *mut c_void, flags: c_int) -> c_int;
+        pub(crate) fn pam_end(handle: *mut c_void, status: c_int) -> c_int;
     }
 }
