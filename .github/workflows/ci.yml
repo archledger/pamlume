@@ -81,6 +81,24 @@ jobs:
           cargo test --locked --offline
           cargo test --release --locked --offline
 
+      - name: Client Clippy (strict, all targets)
+        run: >-
+          cargo clippy --features client --all-targets --locked --offline --
+          -D warnings -D missing_docs -D clippy::undocumented_unsafe_blocks
+
+      - name: Client docs (strict)
+        env:
+          RUSTDOCFLAGS: -D warnings -D missing_docs
+        run: cargo doc --features client --no-deps --locked --offline
+
+      - name: Client unit, test double and doc tests (debug and release)
+        # The native comparison in tests/client.py requires a disconnected Arch guest.
+        run: |
+          cargo test --features client --locked --offline --lib --test client
+          cargo test --features client --locked --offline --doc
+          cargo test --features client --locked --offline --release --lib --test client
+          cargo test --features client --locked --offline --release --doc
+
       - name: Harness script syntax check
         # test_runner.py requires the selected offline guest's pinned tools,
         # package inventory and runtime files.

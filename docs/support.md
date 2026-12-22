@@ -76,6 +76,16 @@ The second run repeated the compile inventory only on x86-64. The
 separate Arch x86-64 lifetime check adds no builds to the final-dispatch
 exception. The v0.1.0 support table remains unchanged.
 
+## Development client
+
+**Client level — Runtime tested.** The unreleased `client` feature was
+tested at [`c71ac28`](https://github.com/archledger/pamlume/commit/c71ac28d2e66ec8128c186fb642f5b230069b90c)
+only with the private `pamlume-probe` fixture in the
+[Arch x86-64 guest](https://github.com/archledger/pamlume/blob/c71ac28d2e66ec8128c186fb642f5b230069b90c/tests/native/profiles/arch-x86_64-gnu.json)
+using PAM `1.7.3-1` and glibc `2.44+r95+ga19add984c22-1`.
+See `docs/client-consumer.md` for the synthetic cases and exclusions.
+No client is included in v0.1.0. Module results do not extend to clients.
+
 ## Alpine development profile
 
 **Module level — Runtime tested.** On 2026-12-22, the

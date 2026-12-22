@@ -19,6 +19,18 @@ security support. Recheck vendor advisories and retest changed builds
 before relying on them. Emulation cannot establish native performance
 or physical-device behavior.
 
+## Unreleased client
+
+Only the [private Arch guest fixture](docs/client-consumer.md) is in scope.
+The `client` feature is off by default. Calling `Transaction::start` is
+unsafe even with the exact service name. The caller must verify isolation,
+policy, runtime files and the [native contract](docs/client-design.md#ownership).
+Require synchronous callbacks with valid storage, resident code through
+process exit and a fresh single-threaded worker per attempt. Exit after
+the attempt, immediately on a live-handle `PAM_ABORT` after end.
+Use synthetic data only. Never log messages, identifiers or replies.
+No host policies, real credentials, grants, logins or deployments are approved.
+
 ## Trust boundaries and caller obligations
 
 Pamlume wraps selected Linux-PAM C entry points and items. It makes no
