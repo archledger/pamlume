@@ -257,6 +257,32 @@ mod tests {
     use std::ffi::c_char;
 
     #[test]
+    fn no_free_of_pam_token() {
+        use crate::native::probe;
+
+        let value = c"\xffprobe";
+        let ptr = probe::allocate(value);
+        let slot = MaybeUninit::new(ptr.as_ptr().cast_const());
+        // SAFETY: The synthetic owner lends its terminated allocation for one read.
+        let read = unsafe {
+            read_token(0, &slot, |token| {
+                token.expose_bytes().as_ptr() == ptr.as_ptr().cast::<u8>()
+                    && token.expose_bytes() == value.to_bytes()
+            })
+        };
+        assert_eq!(read, Ok(Some(true)));
+        assert_eq!(probe::counts(), (0, 0));
+        // SAFETY: The allocation is still live and the original extent is initialized.
+        let bytes = unsafe {
+            std::slice::from_raw_parts(ptr.as_ptr().cast::<u8>(), value.to_bytes_with_nul().len())
+        };
+        assert!(bytes == value.to_bytes_with_nul());
+        // SAFETY: Only the synthetic owner disposes of the still-live buffer.
+        unsafe { native::release(ptr) };
+        assert_eq!(probe::counts(), (1, 0));
+    }
+
+    #[test]
     fn missing_cache_suppression_and_invalid_success_are_distinct() {
         let slot = MaybeUninit::new(ptr::null::<c_void>());
         let mut called = false;

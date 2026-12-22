@@ -9,6 +9,7 @@
 #include <linux/magic.h>
 #include <pthread.h>
 #include <security/pam_appl.h>
+#include <security/pam_ext.h>
 #include <security/pam_modules.h>
 #include <sha2.h>
 #include <stdbool.h>
@@ -80,7 +81,8 @@ static void verify_policy(const char *path, const char *service)
     } else if (!strcmp(service, "stack-user")) {
         expect_rule(file, "auth required " MODULE " A ", service);
         expect_rule(file, "password required " MODULE " A ", service);
-    } else if (!strcmp(service, "stack-message") || !strcmp(service, "stack-token")) {
+    } else if (!strcmp(service, "stack-message") || !strcmp(service, "stack-token") ||
+               !strcmp(service, "stack-reply")) {
         expect_rule(file, "auth required " MODULE " A ", service);
     } else if (!strcmp(service, "stack-first")) {
         expect_bytes(file, "auth required " MODULE " A stack-first use_first_pass\n");
@@ -470,6 +472,7 @@ static int step(pam_handle_t *handle, int op, int flags, int action)
 #include "user.h"
 #include "message.h"
 #include "token.h"
+#include "reply.h"
 
 static void expect_env(pam_handle_t *handle, const char *key, const char *expected)
 {
@@ -616,6 +619,8 @@ int main(int argc, char **argv)
             message_stack();
         } else if (!strcmp(name, "stack-token") || !strcmp(name, "stack-first")) {
             token_stack(name);
+        } else if (!strcmp(name, "stack-reply")) {
+            reply_stack(name);
         } else if (!strcmp(name, "stack-parallel") || !strcmp(name, "stack-env") ||
                    !strcmp(name, "stack-data")) {
             pthread_t thread;

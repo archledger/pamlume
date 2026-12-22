@@ -100,6 +100,25 @@ consists of:
   `libpam/pam_modutil_ingroup.c`: modutil helpers and build detection not
   called by Pamlume.
 
+### Conversation ownership
+
+The [ownership contract](ownership.md) distinguishes PAM's borrowed
+[authentication tokens](https://man7.org/linux/man-pages/man3/pam_get_authtok.3.html)
+from responses transferred by the
+[application conversation](https://man7.org/linux/man-pages/man3/pam_conv.3.html).
+Linux-PAM [v1.7.3 pam_vprompt.c](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/pam_vprompt.c)
+shows how the helper releases the array and handles the string according
+to whether the caller provided an output slot. Its status alone cannot
+repair a conversation that violates the failure contract.
+
+The test-only guard relies on the preconditions of
+[`CStr::from_ptr`](https://doc.rust-lang.org/std/ffi/struct.CStr.html#method.from_ptr),
+[Rust volatile writes](https://doc.rust-lang.org/std/ptr/fn.write_volatile.html)
+and [C allocation and release](https://man7.org/linux/man-pages/man3/free.3.html).
+The unit tests use synthetic C allocations without a PAM transaction.
+The [native comparison](../tests/native/reply.h) belongs only in the
+disposable offline guest.
+
 ### Excluded Ubuntu LTS builds (verified 2026-12-21 UTC)
 
 Tested vendor runtime builds require Linux-PAM `>= 1.7.0`. Live Launchpad

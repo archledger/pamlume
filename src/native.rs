@@ -103,3 +103,98 @@ unsafe extern "C" {
     /// and immutable until return.
     pub(crate) fn pam_syslog(pamh: *const c_void, priority: c_int, fmt: *const c_char, ...);
 }
+
+/// # Safety
+/// Transfer the uniquely owned base of a live C allocation to free.
+/// A tracked test buffer must still cover its initialized extent.
+#[cfg(test)]
+pub(crate) unsafe fn release(ptr: std::ptr::NonNull<c_char>) {
+    unsafe extern "C" {
+        fn free(ptr: *mut c_void);
+    }
+    // SAFETY: The caller preserves the tracked extent until release.
+    if !unsafe { probe::before_free(ptr) } {
+        return;
+    }
+    // SAFETY: Only the exclusive owner releases the original base.
+    unsafe { free(ptr.as_ptr().cast()) };
+}
+
+#[cfg(test)]
+pub(crate) mod probe {
+    use super::{c_char, c_void};
+    use std::cell::Cell;
+    use std::ffi::CStr;
+    use std::ptr::NonNull;
+
+    unsafe extern "C" {
+        fn malloc(size: usize) -> *mut c_void;
+    }
+
+    #[derive(Clone, Copy)]
+    struct Allocation {
+        address: usize,
+        size: usize,
+        releases: usize,
+        cleared: usize,
+    }
+
+    thread_local! {
+        static TRACKED: Cell<Option<Allocation>> = const { Cell::new(None) };
+    }
+
+    pub(crate) fn allocate(value: &CStr) -> NonNull<c_char> {
+        let bytes = value.to_bytes_with_nul();
+        let size = bytes.len();
+        // SAFETY: Include one initialized sentinel beyond the terminator.
+        let raw = unsafe { malloc(size + 1) }.cast::<u8>();
+        let base = NonNull::new(raw.cast()).unwrap();
+        // SAFETY: Fresh storage covers the independent input and the sentinel.
+        unsafe {
+            raw.copy_from_nonoverlapping(bytes.as_ptr(), size);
+            raw.add(size).write(0xa5);
+        }
+        TRACKED.set(Some(Allocation {
+            address: raw.addr(),
+            size,
+            releases: 0,
+            cleared: 0,
+        }));
+        base
+    }
+
+    // Counts releases and fully cleared buffers with an intact sentinel.
+    pub(crate) fn counts() -> (usize, usize) {
+        let state = TRACKED.get().unwrap();
+        (state.releases, state.cleared)
+    }
+
+    /// Suppress a repeated release of the tracked test allocation.
+    ///
+    /// # Safety
+    /// A tracked allocation must still cover its original initialized extent.
+    pub(super) unsafe fn before_free(ptr: NonNull<c_char>) -> bool {
+        TRACKED
+            .try_with(|tracked| {
+                let Some(mut state) = tracked
+                    .get()
+                    .filter(|state| state.address == ptr.as_ptr().addr())
+                else {
+                    return true;
+                };
+                state.releases = state.releases.saturating_add(1);
+                if state.releases == 1 {
+                    let raw = ptr.as_ptr().cast::<u8>();
+                    // SAFETY: Inspect only the live tracked allocation before its first free.
+                    let cleared = unsafe {
+                        (0..state.size).all(|i| raw.add(i).read_volatile() == 0)
+                            && raw.add(state.size).read_volatile() == 0xa5
+                    };
+                    state.cleared = usize::from(cleared);
+                }
+                tracked.set(Some(state));
+                state.releases == 1
+            })
+            .unwrap_or(true)
+    }
+}

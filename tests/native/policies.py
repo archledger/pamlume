@@ -8,7 +8,7 @@ CASES = (
     "stack-full", "stack-repeat", "stack-missing", "stack-empty", "stack-parallel",
     "stack-required", "stack-sufficient", "stack-optional", "stack-prelim-stop",
     "stack-session", "stack-user", "stack-message", "stack-env", "stack-data",
-    "stack-token", "stack-first",
+    "stack-token", "stack-first", "stack-reply",
 )
 
 
@@ -27,6 +27,7 @@ def policy(case):
         "stack-user": ("auth", "password"),
         "stack-message": ("auth",),
         "stack-token": ("auth",),
+        "stack-reply": ("auth",),
         "stack-prelim-stop": ("password",),
     }.get(case, ("account",))
     return "".join(f"{group} required /fixture.so A {case}\n" for group in groups)
@@ -59,6 +60,10 @@ EXPECTED = {
     "stack-missing": operation("acct_mgmt", user=0),
     "stack-empty": operation("acct_mgmt", user=2),
     "stack-parallel": ACCOUNT + operation("acct_mgmt", 0x8000),
+    "stack-reply": {
+        "1": [*operation("authenticate", 0, 6), "reply 0 0", "reply 1 0", "reply 2 19",
+              "reply 3 30", "transferred 2 discarded 2", "prompts 4"],
+    },
     "stack-token": {
         "1": [*operation("authenticate", 32768, 6), *operation("authenticate", 0, 6),
               *operation("authenticate", 1, 6, detail=1), *operation("authenticate", 1048576, 6),
@@ -130,7 +135,7 @@ def check_stack(case, selected_digest, stdout, stderr):
     for line in rows[:-1].split("\n"):
         handle, _, row = line.partition(" ")
         handles.setdefault(handle, []).append(row)
-    if case in ("stack-message", "stack-token", "stack-first"):
+    if case in ("stack-message", "stack-token", "stack-first", "stack-reply"):
         ordered = "".join(f"{handle} {row}\n" for handle, events in EXPECTED[case].items()
                           for row in events)
         if rows != ordered:

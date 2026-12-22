@@ -678,7 +678,7 @@ time.sleep(6)
             "stack-full", "stack-session", "stack-repeat", "stack-missing", "stack-empty",
             "stack-parallel", "stack-required", "stack-sufficient", "stack-optional",
             "stack-prelim-stop", "stack-user", "stack-message", "stack-env", "stack-data",
-            "stack-token", "stack-first",
+            "stack-token", "stack-first", "stack-reply",
         })
         selected_digest = "a" * 64
         for control, expected_entries, expected_result in [
@@ -909,6 +909,22 @@ time.sleep(6)
         ]:
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 policies.check_stack(case, digest, head + bad, "")
+
+    def test_reply_transcript(self):
+        case, digest = "stack-reply", "a" * 64
+        head = f"identity {case} {digest} 12:1 55\n"
+        rows = [
+            "1 event pam_sm_authenticate A 0 0 1 6\n", "1 result pam_authenticate 0 6\n",
+            "1 reply 0 0\n", "1 reply 1 0\n", "1 reply 2 19\n", "1 reply 3 30\n",
+            "1 transferred 2 discarded 2\n", "1 prompts 4\n",
+        ]
+        self.assertEqual(policies.policy(case), "auth required /fixture.so A stack-reply\n")
+        policies.check_stack(case, digest, head + "".join(rows), "")
+        for i, line in enumerate(rows):
+            for replacement in ("", line + line, line.rsplit(" ", 1)[0] + " 9\n"):
+                with self.subTest(index=i), self.assertRaises(ValueError):
+                    altered = rows[:i] + [replacement] + rows[i + 1:]
+                    policies.check_stack(case, digest, head + "".join(altered), "")
 
     def test_token_transcripts(self):
         digest = "a" * 64

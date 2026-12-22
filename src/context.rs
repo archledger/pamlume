@@ -11,6 +11,8 @@ use std::slice;
 
 mod data;
 mod environment;
+#[cfg(test)]
+mod reply;
 mod token;
 pub use environment::EnvError;
 pub use token::{AuthToken, TokenAcquisition, TokenError};
