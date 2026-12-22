@@ -94,6 +94,15 @@ macro_rules! export_module {
 
                 macro_rules! group {
                     (@entry $symbol:ident, $method:ident) => {
+                        // Check every generated export against the callback type
+                        // verified independently in tests/native/abi.c.
+                        const _: unsafe extern "C" fn(
+                            *mut $crate::__private::c_void,
+                            $crate::__private::c_int,
+                            $crate::__private::c_int,
+                            *mut *const $crate::__private::c_char,
+                        ) -> $crate::__private::c_int = $symbol;
+
                         /// # Safety
                         /// The caller provides exclusive use of a live PAM handle
                         /// and stable, readable arguments for the duration of the call.

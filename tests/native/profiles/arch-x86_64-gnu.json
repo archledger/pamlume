@@ -1,0 +1,76 @@
+{
+  "target": "x86_64-unknown-linux-gnu",
+  "cc_target": "x86_64-pc-linux-gnu",
+  "architecture": "x86_64",
+  "endian": "little",
+  "elf_class": 64,
+  "machine": 62,
+  "libc": "glibc 2.44",
+  "loader": "/lib64/ld-linux-x86-64.so.2",
+  "pam_version": "1.7.3",
+  "packages": {
+    "pam": "1.7.3-1",
+    "libmd": "1.3.0-1",
+    "glibc": "2.44+r95+ga19add984c22-1",
+    "gcc": "16.2.1+r23+gd564253eb6c8-1",
+    "gcc-libs": "16.2.1+r23+gd564253eb6c8-1",
+    "bubblewrap": "0.13.1-1",
+    "binutils": "2.47-4",
+    "python": "3.14.10-1",
+    "audit": "4.2.2-1",
+    "libcap-ng": "1.0-1"
+  },
+  "headers": {
+    "/usr/include/security/_pam_compat.h": "675a39fb8e51edceb66de0d6399f4a027a49ce0e47d2d14fad519019efdede0f",
+    "/usr/include/security/_pam_types.h": "44600b6b087dd93b850c418a397c0b837573ceb863de127265fbf74a2a2b6e16",
+    "/usr/include/security/pam_appl.h": "b17abd539c885e10dea23145ebfbd98be60e1bc52cf16166cad00edb18d0d588",
+    "/usr/include/security/pam_ext.h": "fd220739c25b9c5a073b2b063978a011ac853335a9475c5c1cd3cbe220d7efcb",
+    "/usr/include/security/pam_modules.h": "334b57da3eaff9db049ca35be88154bcc3052498650e3a1818fabe9298bd923b",
+    "/usr/include/sha2.h": "450924e512b8c3cdf3707b9ceb2287ae8786c3a3e0098fdb6cb12af818dc5961"
+  },
+  "tools": {
+    "/usr/bin/cc": "8aac907d6fbf40394b424b5fa4a2ad1aa291dac7d3a0315c5b415c1f5ace1287",
+    "/usr/bin/as": "3dfdf6007545ea36176c350eef201d1ece55c347a182697bb5f9bac815a1f34b",
+    "/usr/bin/ld": "4d83828f709f0eade25bcae2f4a2508c47db2f01b58daaca5c1c4cefce897847",
+    "/usr/bin/git": "022c1f8ad9730bcd06f9fd4426a627be1579f2173d8ea31c33e66a11d6faad60",
+    "/usr/bin/readelf": "a72f12f3dd8c560554a3ba818bcecbda9178db5befbcc64d91bbb6a241fc21bc",
+    "/usr/bin/pacman": "590759eddb4c0cac6c5ad66f0f9bc093e15529675c0aa909eea396af5b07459d",
+    "/usr/bin/pkg-config": "69295a115efbcae875c6681e01f5dbe833e8a94b4313e10193173692f7dff4fd",
+    "/usr/bin/bwrap": "33516b9cd1fa6432307ad71f23765fa30604b0a8d769dac0d2ba054e85aeec83",
+    "/usr/bin/python3.14": "2f02aa4f93265e0ad19d8ffaaef9703d515921c14474a451b8e2d83c583ca233"
+  },
+  "link_inputs": {
+    "/usr/lib/libc.so": "362665345c2d0149815700776a1e3e1a7fff45ab16f32352dbe224c55d12c964",
+    "/usr/lib/pkgconfig/pam.pc": "1132d4d5889e98a72781320e17ce099882a52dc208ceae82d7864fc6484df211",
+    "/usr/lib/libmd.so": "6ac01ca7fb5fb669727d52df7a7b0dcf08d3d00a2f9dc4423e1513cc86cc4217",
+    "/usr/lib/libpam.so": "a5f547ec7c5c6e5ec814f2596b47f68d5948e7be18c6254b0b2e5cd55cbda7eb"
+  },
+  "runtime": {
+    "/lib64/ld-linux-x86-64.so.2": "2dcb0d5e2c3809af1b4dc9ed311d67d6d6541ace2519b36434797d2f20c14cb5",
+    "/usr/lib/libc.so.6": "79e49ff45c40ad03f95b220a70eb80acf61f04b230711f8a94cec2db0dfe7b13",
+    "/usr/lib/libgcc_s.so.1": "e618cb9c90c2eb3a1dad1cfea5b6c1eebcf2e799ad805976f4ae47bdd61c716a",
+    "/usr/lib/libpam.so.0": "a5f547ec7c5c6e5ec814f2596b47f68d5948e7be18c6254b0b2e5cd55cbda7eb",
+    "/usr/lib/libaudit.so.1": "aa48aeda1c955132ea509055d7156616b5ddc2a7c80355451eb285912efb2c73",
+    "/usr/lib/libcap-ng.so.0": "41a0656d235a2be5b38b23070d59099c2f87b981af2f8a0e7697ce451611aaa8",
+    "/usr/lib/libmd.so.0": "6ac01ca7fb5fb669727d52df7a7b0dcf08d3d00a2f9dc4423e1513cc86cc4217"
+  },
+  "policies": {
+    "pamlume-test": "session required /fixture.so\n",
+    "stack-full": "auth required /fixture.so A stack-full\naccount required /fixture.so A stack-full\nsession required /fixture.so A stack-full\npassword required /fixture.so A stack-full\n",
+    "stack-repeat": "account required /fixture.so A stack-repeat\n",
+    "stack-missing": "account required /fixture.so A stack-missing\n",
+    "stack-empty": "account required /fixture.so A stack-empty\n",
+    "stack-parallel": "account required /fixture.so A stack-parallel\n",
+    "stack-required": "account required /fixture.so A stack-required\naccount required /fixture.so B stack-required\n",
+    "stack-sufficient": "account sufficient /fixture.so A stack-sufficient\naccount required /fixture.so B stack-sufficient\n",
+    "stack-optional": "account optional /fixture.so A stack-optional\naccount required /fixture.so B stack-optional\n",
+    "stack-prelim-stop": "password required /fixture.so A stack-prelim-stop\n",
+    "stack-session": "session required /fixture.so A stack-session\n",
+    "stack-user": "auth required /fixture.so A stack-user\npassword required /fixture.so A stack-user\n",
+    "stack-message": "auth required /fixture.so A stack-message\n",
+    "stack-env": "account required /fixture.so A stack-env\n",
+    "stack-data": "account required /fixture.so A stack-data\n",
+    "stack-token": "auth required /fixture.so A stack-token\n",
+    "stack-first": "auth required /fixture.so A stack-first use_first_pass\n"
+  }
+}

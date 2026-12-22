@@ -1,0 +1,135 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Repository-owned Linux-PAM guest profiles. No runtime discovery or fallback."""
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from types import MappingProxyType
+
+from . import policies
+
+
+DIRECTORY = Path(__file__).resolve().with_name("profiles")
+DEFAULT = "arch-x86_64-gnu"
+# Pin the complete reviewed file, including field types, paths, inventory and order.
+APPROVED = {DEFAULT: "5ca55ae8716741fc3817fcfe19ecfd944cfab2e6583e128f01a6ee23221aec18"}
+
+
+def trusted_file(name, expected):
+    path = Path(name).resolve(strict=True)
+    if path.parent != Path(name).parent.resolve(strict=True) or not path.is_file():
+        raise ValueError(f"expected regular file: {name}")
+    for part in (path, *path.parents):
+        info = part.stat()
+        if info.st_uid or info.st_mode & 0o022:
+            raise PermissionError(f"untrusted system path: {part}")
+    if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+        raise ValueError(f"system file digest mismatch: {name}")
+    return path
+
+
+@dataclass(frozen=True)
+class RuntimeProfile:
+    name: str
+    target: str
+    cc_target: str
+    architecture: str
+    endian: str
+    elf_class: int
+    machine: int
+    libc: str
+    loader: str
+    pam_version: str
+    packages: MappingProxyType
+    headers: MappingProxyType
+    tools: MappingProxyType
+    link_inputs: MappingProxyType
+    runtime: MappingProxyType
+    policies: MappingProxyType
+
+    def check_elf(self, path, *, executable=False, required=()):
+        """Check identity and loader inputs without running the object."""
+        with path.open("rb") as stream:
+            header = stream.read(20)
+        if (len(header) != 20 or header[:4] != b"\x7fELF"
+                or header[4] != {32: 1, 64: 2}[self.elf_class]
+                or header[5] != {"little": 1, "big": 2}[self.endian]
+                or int.from_bytes(header[18:20], self.endian) != self.machine
+                or int.from_bytes(header[16:18], self.endian) not in ((2, 3) if executable else (3,))):
+            raise ValueError(f"wrong ELF identity: {path.name}")
+        result = subprocess.run(
+            ["/usr/bin/readelf", "-W", "-l", "-d", path], env={}, timeout=30,
+            capture_output=True, text=True, check=True,
+        )
+        output = result.stdout
+        interpreters = re.findall(r"Requesting program interpreter: (.*?)\]", output)
+        if interpreters != ([self.loader] if executable else []):
+            raise ValueError(f"wrong ELF interpreter: {path.name}")
+        needed = re.findall(r"\(NEEDED\)\s+Shared library: \[([^\]]+)\]", output)
+        allowed = {Path(name).name for name in self.runtime}
+        if (result.stderr or output.count("(NEEDED)") != len(needed)
+                or not set(required) <= set(needed) <= allowed
+                or "(RPATH)" in output or "(RUNPATH)" in output):
+            raise ValueError(f"unexpected ELF dependencies: {path.name}")
+
+    def validate(self, version):
+        if (os.uname().machine != self.architecture or sys.byteorder != self.endian
+                or sys.maxsize.bit_length() + 1 != self.elf_class
+                or os.confstr("CS_GNU_LIBC_VERSION") != self.libc):
+            raise ValueError("guest architecture or C runtime mismatch")
+        for name, checksum in self.tools.items():
+            if not os.access(trusted_file(name, checksum), os.X_OK):
+                raise PermissionError(f"tool is not executable: {name}")
+        if str(Path(sys.executable).resolve()) not in self.tools:
+            raise ValueError("unexpected Python interpreter")
+        for files in (self.headers, self.link_inputs, self.runtime):
+            for name, checksum in files.items():
+                trusted_file(name, checksum)
+        if version("cc", "-dumpmachine") != self.cc_target:
+            raise ValueError("unexpected C compiler target")
+        # Check what the compiler selects, including earlier include/search paths.
+        deps = version("cc", "-std=c11", "-O2", "-pthread", "-M",
+                       "tests/native/driver.c", "tests/native/abi.c")
+        selected = {p for p in deps.split() if "/security/" in p or p.endswith("/sha2.h")}
+        if selected != set(self.headers):
+            raise ValueError("unexpected PAM or digest headers")
+        for name in self.link_inputs:
+            path = Path(name)
+            if path.suffix == ".so":
+                selected = Path(version("cc", f"-print-file-name={path.name}"))
+                if not selected.is_absolute() or selected.resolve(strict=True) != path.resolve(strict=True):
+                    raise ValueError(f"unexpected linker input: {name}")
+        packages = version("pacman", "-Q", *self.packages).splitlines()
+        if (packages != [f"{k} {v}" for k, v in self.packages.items()]
+                or version("pkg-config", "--modversion", "pam") != self.pam_version):
+            raise ValueError("unexpected native package set")
+        return packages
+
+
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(pairs) != len(fields):
+        raise ValueError("duplicate profile field")
+    return MappingProxyType(fields)
+
+
+def load_profile(name: str) -> RuntimeProfile:
+    if name not in APPROVED:
+        raise ValueError("unsupported runtime profile")
+    path = DIRECTORY / f"{name}.json"
+    if path.resolve(strict=True) != path or not path.is_file():
+        raise ValueError("invalid runtime profile path")
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != APPROVED[name]:
+        raise ValueError("unapproved runtime profile contents")
+    profile = RuntimeProfile(name, **json.loads(data, object_pairs_hook=unique_fields))
+    expected = {"pamlume-test": "session required /fixture.so\n",
+                **{case: policies.policy(case) for case in policies.CASES}}
+    if profile.policies != expected:
+        raise ValueError("unexpected private policies")
+    return profile

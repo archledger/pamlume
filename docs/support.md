@@ -33,3 +33,9 @@ include 22.04 (`1.4.0-11ubuntu2.8`, missing the cleanup fixes in
 `50ab1eda` and `4e8af902`) and 24.04 (`1.5.3-5ubuntu5.7`, missing
 `4e8af902`). Source comparisons through v1.7.4 do not extend the runtime
 matrix. Evaluate each consumer and its native dependencies separately.
+
+## Development runner
+
+The default `arch-x86_64-gnu` profile pins the Arch Linux 1.7.3-1
+module test image. Selecting it adds no results to the release table.
+Other guest profiles and application-side operations remain pending.

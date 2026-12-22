@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import io
+import json
 import os
 import re
 import subprocess
@@ -39,6 +40,76 @@ class RunnerTests(unittest.TestCase):
         ]:
             with self.subTest(argv=invalid), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 parse_args(invalid)
+
+    def test_profile_rejects_drift(self):
+        valid = ["all", "--toolchain", "stable", "--profile", "release", "--profile-id"]
+        name = "arch-x86_64-gnu"
+        self.assertEqual(parse_args([*valid, name]).profile, "release")
+        for bad in ("", "../" + name, "other", name + ".json", "/" + name):
+            with self.subTest(bad=bad), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                parse_args([*valid, bad])
+            with self.assertRaises(ValueError):
+                run.profiles.load_profile(bad)
+
+        original = (run.profiles.DIRECTORY / f"{name}.json").read_text()
+        with TemporaryDirectory() as scratch, patch.object(run.profiles, "DIRECTORY", Path(scratch)):
+            path = Path(scratch) / f"{name}.json"
+            with self.assertRaises(FileNotFoundError):
+                run.profiles.load_profile(name)
+            path.write_text(original)
+            self.assertEqual(run.profiles.load_profile(name).target, "x86_64-unknown-linux-gnu")
+            for field, value in [
+                ("extra", True), ("target", "aarch64-unknown-linux-gnu"), ("machine", 183),
+                ("endian", "big"), ("elf_class", True), ("loader", "/lib64/../tmp/ld.so"),
+                ("packages", {}), ("headers", {}), ("runtime", {"/": "0" * 64}),
+                ("tools", {}), ("policies", {}), ("libc", "musl"),
+            ]:
+                path.write_text(json.dumps({**json.loads(original), field: value}))
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    run.profiles.load_profile(name)
+            path.write_text(original.replace("{", '{"machine":62,', 1))
+            with self.assertRaises(ValueError):
+                run.profiles.load_profile(name)
+
+    def test_default_profile_preserves_isolation(self):
+        args = parse_args(["direct", "--toolchain", "stable", "--profile", "debug"])
+        self.assertEqual(args.profile_id, "arch-x86_64-gnu")
+        profile = run.profiles.load_profile(args.profile_id)
+        command = isolate.sandbox(profile)
+        mounts = [command[i + 2] for i, arg in enumerate(command) if arg == "--ro-bind"]
+        self.assertCountEqual(mounts, [
+            "/lib64/ld-linux-x86-64.so.2", "/usr/lib/libc.so.6", "/usr/lib/libgcc_s.so.1",
+            "/usr/lib/libpam.so.0", "/usr/lib/libaudit.so.1", "/usr/lib/libcap-ng.so.0",
+            "/usr/lib/libmd.so.0",
+        ])
+        for option in ("--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-net",
+                       "--cap-drop", "--clearenv", "--new-session", "--die-with-parent"):
+            self.assertIn(option, command)
+        self.assertNotIn("--bind", command)
+
+    def test_runtime_drift_before_launch(self):
+        profile = run.profiles.load_profile("arch-x86_64-gnu")
+        runtime = {**profile.runtime, "/usr/lib/libpam.so.0": "0" * 64}
+        with self.assertRaisesRegex(ValueError, "digest"):
+            isolate.sandbox(replace(profile, runtime=runtime))
+        with self.assertRaisesRegex(ValueError, "dependencies"):
+            profile.check_elf(Path("/usr/bin/cc"), executable=True, required=("libpam.so.0",))
+        with self.assertRaisesRegex(ValueError, "ELF"):
+            replace(profile, machine=183).check_elf(Path("/usr/bin/cc"), executable=True)
+        with self.assertRaisesRegex(ValueError, "interpreter"):
+            replace(profile, loader="/wrong").check_elf(Path("/usr/bin/cc"), executable=True)
+
+    def test_abi_rejects_drift(self):
+        c = "int 4 4\n"
+        for rust in ("", "int 8 8\n", c + c):
+            with self.assertRaisesRegex(ValueError, "ABI"):
+                run.compare_abi(c, rust)
+
+    def test_rejects_substituted_direct_policy(self):
+        path = Path(__file__)
+        module = isolate.Module(path, isolate.digest(path))
+        with self.assertRaisesRegex(ValueError, "policy"):
+            isolate.run_case(path, module, "session required /other.so\n", "pam_sm_open_session")
 
     def test_examples_are_standalone(self):
         names = {"account", "authentication", "session", "password"}
