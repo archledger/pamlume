@@ -214,8 +214,8 @@ Download all assets anew. In the download directory check the exact asset
 list and run `gpg --verify SHA256SUMS.asc SHA256SUMS` with the isolated
 keyring. Match the trusted signing fingerprint, then run `sha256sum -c SHA256SUMS`.
 Compare bytes with the retained originals and verify the public tag again.
-Repeat the [fresh consumer build](getting-started.md) with the approved
-tag and full commit in the [Git dependency](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#specifying-dependencies-from-git-repositories).
+For the [fresh consumer build](getting-started.md), verify the approved
+tag separately. Then set `rev` to its full peeled commit in the [Git dependency](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#specifying-dependencies-from-git-repositories).
 Confirm the resolved Git source and commit in the lock, exports and tests.
 
 ## Recover after failure
