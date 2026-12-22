@@ -10,7 +10,9 @@ import tarfile
 from tempfile import TemporaryDirectory
 import unittest
 
-from rollback import Snapshot, check_guest, check_resolution, checkout, stage_error, verify_package
+from rollback import (
+    RollbackError, Snapshot, check_guest, check_resolution, checkout, stage_error, verify_package,
+)
 
 
 class RollbackTests(unittest.TestCase):
@@ -68,7 +70,12 @@ class PackageTests(unittest.TestCase):
             ).stdout.strip()
 
         git("init", "-q", "-b", "main")
-        manifest = b'[package]\nname = "pamlume"\nversion = "0.1.0"\n'
+        package = (b'[package]\nname = "pamlume"\nversion = "0.1.0"\n'
+                   b'edition = "2021"\nrust-version = "1.88"\npublish = false\n')
+        features = b"[features]\nclient = []\n"
+        manifest = package + features
+        self.normalized = (package + b"build = false\n" + features
+                           + b'[lib]\nname = "pamlume"\npath = "src/lib.rs"\n')
         self.inputs = {"Cargo.toml": manifest, "Cargo.lock": b"lock", "src/lib.rs": b"// old"}
         for name, data in self.inputs.items():
             path = self.repo / name
@@ -84,7 +91,8 @@ class PackageTests(unittest.TestCase):
         self.vcs = {"git": {"sha1": self.pin}, "path_in_vcs": ""}
 
     def archive(self, overrides):
-        files = {**self.inputs, "Cargo.toml.orig": self.inputs["Cargo.toml"],
+        files = {**self.inputs, "Cargo.toml": self.normalized,
+                 "Cargo.toml.orig": self.inputs["Cargo.toml"],
                  ".cargo_vcs_info.json": json.dumps(self.vcs).encode(), **overrides}
         stream = io.BytesIO()
         with tarfile.open(fileobj=stream, mode="w:gz") as archive:
@@ -117,6 +125,47 @@ class PackageTests(unittest.TestCase):
                            ("Cargo.toml", b"[package]"), ("extra", b"extra")):
             with self.subTest(path=path, data=data), self.assertRaises(ValueError):
                 verify_package(self.source, self.pin, self.archive({path: data}))
+
+    def test_rejects_malformed_normalized_package_without_leaking_details(self):
+        checkout(self.repo, self.pin, self.source)
+        for manifest in (b"package = 1", b'package = "private"'):
+            with self.subTest(manifest=manifest):
+                with self.assertRaises(RollbackError) as failure, stage_error("package verification"):
+                    verify_package(self.source, self.pin, self.archive({"Cargo.toml": manifest}))
+                self.assertIn("package verification", str(failure.exception))
+                self.assertNotIn("private", str(failure.exception))
+
+    def test_rejects_normalized_build_changes_with_unchanged_original(self):
+        checkout(self.repo, self.pin, self.source)
+        for old, new in (
+            (b"src/lib.rs", b"src/other.rs"),
+            (b"0.1.0", b"0.2.0"),
+            (b'[package]\nname = "pamlume"', b'[package]\nname = "other"'),
+            (b'[lib]\nname = "pamlume"', b'[lib]\nname = "other"'),
+            (b"[lib]", b"[lib]\nproc-macro = true"),
+            (b"2021", b"2024"), (b"1.88", b"1.89"),
+            (b"build = false", b'build = "src/lib.rs"'),
+            (b"build = false", b"build = 0"),
+            (b"build = false", b""),
+            (b"publish = false", b"publish = true"),
+            (b"publish = false", b"publish = 0"),
+            (b"publish = false", b""),
+            (b"[features]\nclient = []", b""),
+            (b"client = []", b'client = []\ndefault = ["client"]'),
+        ):
+            with self.subTest(old=old, new=new):
+                changed = self.normalized.replace(old, new)
+                self.assertNotEqual(changed, self.normalized)
+                with self.assertRaises(RollbackError):
+                    verify_package(self.source, self.pin, self.archive({"Cargo.toml": changed}))
+
+    def test_rejects_normalized_dependencies(self):
+        checkout(self.repo, self.pin, self.source)
+        for table in ("dependencies", "build-dependencies", "dev-dependencies",
+                      "build_dependencies", "dev_dependencies", "target.'cfg(unix)'.dependencies"):
+            with self.subTest(table=table), self.assertRaises(RollbackError):
+                changed = self.normalized + f'[{table}]\nextra = "1"\n'.encode()
+                verify_package(self.source, self.pin, self.archive({"Cargo.toml": changed}))
 
 
 class ConsumerTests(unittest.TestCase):

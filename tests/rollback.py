@@ -94,7 +94,11 @@ def checkout(repo, pin, source):
 def verify_package(source, pin, data):
     if checkout_identity(source)[0] != pin:
         raise RollbackError("wrong package source")
-    package = tomllib.loads((source / "Cargo.toml").read_text())["package"]
+    original = (source / "Cargo.toml").read_bytes()
+    manifest = tomllib.loads(original.decode())
+    package = manifest.get("package")
+    if not isinstance(package, dict) or package.get("name") != "pamlume":
+        raise RollbackError("wrong source package")
     prefix = f"pamlume-{package['version']}/"
     files = {}
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
@@ -106,15 +110,25 @@ def verify_package(source, pin, data):
     vcs = json.loads(files.pop(".cargo_vcs_info.json", b"{}"), object_pairs_hook=unique_fields)
     if vcs != {"git": {"sha1": pin}, "path_in_vcs": ""}:
         raise RollbackError("wrong package revision")
-    normalized = tomllib.loads(files.pop("Cargo.toml", b"").decode()).get("package", {})
-    if normalized.get("name") != "pamlume" or normalized.get("version") != package["version"]:
-        raise RollbackError("wrong package identity")
+    normalized = tomllib.loads(files.pop("Cargo.toml", b"").decode())
+    metadata = normalized.get("package")
+    # Both pins are dependency-free. Only accept the sections Cargo emits
+    # for these packages, excluding even platform-specific dependencies.
+    if (normalized.keys() - {"package", "lib", "features", "example", "test", "lints"}
+            or not isinstance(metadata, dict)
+            or any(metadata.get(key) != package[key]
+                   for key in ("name", "version", "edition", "rust-version"))
+            or metadata.get("build") is not False
+            or metadata.get("publish") is not False
+            or normalized.get("lib") != {"name": "pamlume", "path": "src/lib.rs"}
+            or normalized.get("features", {}) != manifest.get("features", {})):
+        raise RollbackError("unexpected normalized manifest")
     # Cargo normalizes the manifest. Compare the original and every other
     # included file with this clean checkout, independently of the VCS marker.
     paths = git("ls-files", "-z", "--", "CHANGELOG.md", "COPYING", "Cargo.lock",
                 "README.md", "SECURITY.md", "docs", "examples", "src", "tests", cwd=source)
     expected = {name: (source / name).read_bytes() for name in paths.decode().split("\0") if name}
-    expected["Cargo.toml.orig"] = (source / "Cargo.toml").read_bytes()
+    expected["Cargo.toml.orig"] = original
     if files != expected:
         raise RollbackError("package contents differ from checkout")
 
