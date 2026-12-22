@@ -321,10 +321,12 @@ including unwinding. Exclude re-entry from readers, destructors and panic hooks.
 Keep the conversation function and its data valid through `pam_end`. Never
 retain or change borrowed messages, re-enter the handle or unwind through
 C. On success return a `free`-compatible array with one response per message
-and zero response codes. Display-only entries may have null reply strings.
-Other strings must be writable, NUL-terminated and `free`-compatible. Libpam
-cleans up the responses; Pamlume retains none. If the conversation fails or
-remains pending, including when a display-only message yields `PAM_CONV_AGAIN`,
+and zero response codes. Use null for display slots and separate writable,
+NUL-terminated, `free`-compatible strings for input. Pamlume releases the
+successful string from `Context::prompt` and the complete successful array
+and strings from `Context::converse`. See the [ownership contract](docs/ownership.md).
+If the conversation fails or remains pending, including when a display-only
+message yields `PAM_CONV_AGAIN`,
 clean up any partial response and return no response array.
 
 Before decoding flags, dispatch rejects a null handle, negative count,

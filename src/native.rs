@@ -17,6 +17,33 @@ pub(crate) enum StringItem {
 
 pub(crate) const PAM_PROMPT_ECHO_OFF: c_int = 1;
 pub(crate) const PAM_PROMPT_ECHO_ON: c_int = 2;
+pub(crate) const PAM_CONV: c_int = 5;
+pub(crate) const PAM_MAX_NUM_MSG: usize = 32;
+pub(crate) const PAM_MAX_MSG_SIZE: usize = 512;
+
+#[repr(C)]
+pub(crate) struct Message {
+    pub(crate) style: c_int,
+    pub(crate) message: *const c_char,
+}
+
+#[repr(C)]
+pub(crate) struct Response {
+    pub(crate) response: *mut c_char,
+    pub(crate) code: c_int,
+}
+
+// Linux-PAM takes an array of message pointers and returns one contiguous
+// array of responses. The callback and its data belong to the application.
+pub(crate) type Conversation =
+    unsafe extern "C" fn(c_int, *mut *const Message, *mut *mut Response, *mut c_void) -> c_int;
+
+#[repr(C)]
+pub(crate) struct Conv {
+    pub(crate) callback: Option<Conversation>,
+    pub(crate) data: *mut c_void,
+}
+
 pub(crate) const PAM_AUTHTOK: c_int = 6;
 
 #[link(name = "pam")]
@@ -111,13 +138,13 @@ unsafe extern "C" {
 /// # Safety
 /// Transfer the uniquely owned base of a live C allocation to free.
 /// A tracked test buffer must still cover its initialized extent.
-pub(crate) unsafe fn release(ptr: std::ptr::NonNull<c_char>) {
+pub(crate) unsafe fn release<T>(ptr: std::ptr::NonNull<T>) {
     unsafe extern "C" {
         fn free(ptr: *mut c_void);
     }
     #[cfg(test)]
     // SAFETY: The caller preserves the tracked extent until release.
-    if !unsafe { probe::before_free(ptr) } {
+    if !unsafe { probe::before_free(ptr.cast()) } {
         return;
     }
     // SAFETY: Only the exclusive owner releases the original base.
@@ -126,8 +153,8 @@ pub(crate) unsafe fn release(ptr: std::ptr::NonNull<c_char>) {
 
 #[cfg(test)]
 pub(crate) mod probe {
-    use super::{c_char, c_void};
-    use std::cell::Cell;
+    use super::{c_char, c_int, c_void, Response};
+    use std::cell::RefCell;
     use std::ffi::CStr;
     use std::ptr::NonNull;
 
@@ -144,41 +171,79 @@ pub(crate) mod probe {
     }
 
     thread_local! {
-        static TRACKED: Cell<Option<Allocation>> = const { Cell::new(None) };
+        static TRACKED: RefCell<Vec<Allocation>> = const { RefCell::new(Vec::new()) };
     }
 
-    pub(crate) fn allocate(value: &CStr) -> NonNull<c_char> {
-        // Never silently replace a stale observation if malloc reuses the address.
-        assert!(TRACKED.get().is_none());
-        let bytes = value.to_bytes_with_nul();
-        let size = bytes.len();
-        // SAFETY: Include one initialized sentinel beyond the terminator.
+    fn tracked(size: usize) -> NonNull<u8> {
+        // SAFETY: Include one sentinel beyond the initialized payload.
         let raw = unsafe { malloc(size + 1) }.cast::<u8>();
-        let base = NonNull::new(raw.cast()).unwrap();
-        // SAFETY: Fresh storage covers the independent input and the sentinel.
+        let base = NonNull::new(raw).unwrap();
+        // SAFETY: The fresh allocation covers both the payload and sentinel.
         unsafe {
-            raw.copy_from_nonoverlapping(bytes.as_ptr(), size);
+            raw.write_bytes(0, size);
             raw.add(size).write(0xa5);
         }
-        TRACKED.set(Some(Allocation {
-            address: raw.addr(),
-            size,
-            releases: 0,
-            cleared: 0,
-        }));
+        TRACKED.with_borrow_mut(|list| {
+            // End the previous observation before malloc can reuse its address.
+            assert!(list.iter().all(|item| item.releases == 0));
+            list.push(Allocation {
+                address: raw.addr(),
+                size,
+                releases: 0,
+                cleared: 0,
+            });
+        });
         base
     }
 
-    // Counts releases and fully cleared buffers with an intact sentinel.
-    pub(crate) fn counts() -> (usize, usize) {
-        let state = TRACKED.get().unwrap();
-        (state.releases, state.cleared)
+    pub(crate) fn allocate(value: &CStr) -> NonNull<c_char> {
+        let bytes = value.to_bytes_with_nul();
+        let base = tracked(bytes.len());
+        // SAFETY: Fresh storage covers the independent input.
+        unsafe {
+            base.as_ptr()
+                .copy_from_nonoverlapping(bytes.as_ptr(), bytes.len())
+        };
+        base.cast()
     }
 
-    // End observation before any other allocation can reuse the address.
+    pub(crate) fn responses(slots: &[(Option<&CStr>, c_int)]) -> *mut Response {
+        assert!((1..=32).contains(&slots.len()));
+        let base = tracked(slots.len() * size_of::<Response>())
+            .cast::<Response>()
+            .as_ptr();
+        for (i, &(value, code)) in slots.iter().enumerate() {
+            let response = value.map_or(std::ptr::null_mut(), |s| allocate(s).as_ptr());
+            // SAFETY: malloc aligned the array. Write fields individually to
+            // keep padding initialized for the byte-wise observer.
+            unsafe {
+                (*base.add(i)).response = response;
+                (*base.add(i)).code = code;
+            }
+        }
+        base
+    }
+
+    // Count fully cleared buffers with intact sentinels.
+    pub(crate) fn counts() -> (usize, usize) {
+        TRACKED.with_borrow(|list| {
+            assert!(!list.is_empty());
+            (
+                list.iter().map(|a| a.releases).sum(),
+                list.iter().map(|a| a.cleared).sum(),
+            )
+        })
+    }
+
     pub(crate) fn finish() -> (usize, usize) {
-        let state = TRACKED.take().unwrap();
-        (state.releases, state.cleared)
+        let result = counts();
+        TRACKED.with_borrow_mut(|list| {
+            for item in list.iter() {
+                assert_eq!(item.releases, 1);
+            }
+            list.clear();
+        });
+        result
     }
 
     /// Suppress a repeated release of the tracked test allocation.
@@ -188,9 +253,10 @@ pub(crate) mod probe {
     pub(super) unsafe fn before_free(ptr: NonNull<c_char>) -> bool {
         TRACKED
             .try_with(|tracked| {
-                let Some(mut state) = tracked
-                    .get()
-                    .filter(|state| state.address == ptr.as_ptr().addr())
+                let mut list = tracked.borrow_mut();
+                let Some(state) = list
+                    .iter_mut()
+                    .find(|state| state.address == ptr.as_ptr().addr())
                 else {
                     return true;
                 };
@@ -204,7 +270,6 @@ pub(crate) mod probe {
                     };
                     state.cleared = usize::from(cleared);
                 }
-                tracked.set(Some(state));
                 state.releases == 1
             })
             .unwrap_or(true)

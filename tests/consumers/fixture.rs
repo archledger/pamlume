@@ -51,6 +51,55 @@ fn acquire(ctx: &mut Context<'_>, selector: i32) -> Status {
     status
 }
 
+fn batch(ctx: &mut Context<'_>, selector: i32) -> Status {
+    use super::{ConversationError, Message, PromptOutcome};
+    let mixed = [
+        Message::Info(c"100% %s"),
+        Message::EchoOn(c""),
+        Message::Error(c"\xfe%%"),
+        Message::EchoOff(c"Second"),
+    ];
+    let maximum = [Message::EchoOff(c"Field"); 32];
+    let messages: &[_] = match selector {
+        600 => &mixed,
+        601 => &maximum,
+        _ => return Status::SERVICE_ERR,
+    };
+    let mut reads = 0;
+    let result = ctx.converse(messages, |batch| {
+        reads += 1;
+        if batch.get(messages.len()).is_some() {
+            return false;
+        }
+        if selector == 601 {
+            return (0..32).all(|i| {
+                batch
+                    .get(i)
+                    .is_some_and(|r| r.expose_bytes() == [i as u8 + 1])
+            });
+        }
+        batch.get(0).is_none()
+            && batch.get(1).is_some_and(|r| r.expose_bytes().is_empty())
+            && batch.get(2).is_none()
+            && batch
+                .get(3)
+                .is_some_and(|r| r.expose_bytes() == b"\xffbatch-marker")
+    });
+    if ctx.with_cached_token(|_| ()) != Ok(None) {
+        return Status::SERVICE_ERR;
+    }
+    match (result, reads) {
+        (Ok(PromptOutcome::Reply(true)), 1) => Status::PERM_DENIED,
+        (Ok(PromptOutcome::Silent), 0) => Status::AUTHINFO_UNAVAIL,
+        (Ok(PromptOutcome::Pending), 0) => Status::INCOMPLETE,
+        (Err(ConversationError::InvalidResponse), 0) => Status::SYSTEM_ERR,
+        (Err(ConversationError::Access(Error::Pam(Status::CONV_ERR))), 0) => Status::CONV_ERR,
+        (Err(ConversationError::Access(Error::Pam(Status::INCOMPLETE))), 0) => Status::AUTH_ERR,
+        (Err(ConversationError::Access(Error::UnknownStatus(99))), 0) => Status::BUF_ERR,
+        _ => Status::SERVICE_ERR,
+    }
+}
+
 fn input(ctx: &mut Context<'_>, selector: i32) -> Status {
     use super::{Echo, PromptOutcome};
     let (echo, text, expected) = match selector {
@@ -358,6 +407,8 @@ pub(super) fn event(
             0 => display(ctx, action),
             _ => Status::SERVICE_ERR,
         }
+    } else if service.as_deref() == Ok(c"stack-conversation") && op == 0 {
+        batch(ctx, action)
     } else if service.as_deref() == Ok(c"stack-prompt") {
         match op {
             0 => input(ctx, action),

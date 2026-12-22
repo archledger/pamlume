@@ -348,6 +348,24 @@ def prompt_rejections():
         ("E0500", "closure requires unique access to `*ctx` but it is already borrowed")]
 
 
+def batch_rejections():
+    site = "check_batch::<pamlume::Replies<'static>>();"
+    for trait in ("Send", "Sync"):
+        yield trait, "'static + Sized", "'static + " + trait, site, [
+            ("E0277", "`NonNull<pamlume::native::Response>` cannot be shared between threads safely")]
+    reader = "|batch| batch.get(0).is_some()"
+    lifetime = (None, "lifetime may not live long enough")
+    borrow = ("E0515", "cannot return value referencing function parameter `batch`")
+    yield "escape", reader, "|batch| batch", "|batch| batch);", [lifetime]
+    yield "get", reader, "|batch| batch.get(0)", "|batch| batch.get(0));", [lifetime, borrow]
+    bytes_reader = "|batch| batch.get(0).unwrap().expose_bytes()"
+    yield "bytes", reader, bytes_reader, bytes_reader + ");", [
+        lifetime, borrow, ("E0515", "cannot return value referencing temporary value")]
+    yield "overlap", reader, "|_| ctx.service()", "|_| ctx.service());", [
+        ("E0501", "cannot borrow `*ctx` as mutable because previous closure requires unique access"),
+        ("E0500", "closure requires unique access to `*ctx` but it is already borrowed")]
+
+
 def compile_cases():
     cases = []
 
@@ -387,14 +405,15 @@ def compile_cases():
     add("negative control 2024", control, ENTRIES["Authentication"] + ENTRIES["Session"],
         edition="2024")
     for edition in ("2021", "2024"):
-        for name, before, after, site, errors in prompt_rejections():
-            if control.count(before) != 1:
-                raise ValueError(f"{name}: expected one edit site for {before!r}")
-            add(f"rejected prompt {name} {edition}", control.replace(before, after), None,
-                edition=edition, rejection=("prompt", (site, errors)))
+        for kind, rejected in (("prompt", prompt_rejections), ("batch", batch_rejections)):
+            for name, before, after, site, errors in rejected():
+                if control.count(before) != 1:
+                    raise ValueError(f"{name}: expected one edit site for {before!r}")
+                add(f"rejected {kind} {name} {edition}", control.replace(before, after), None,
+                    edition=edition, rejection=("prompt", (site, errors)))
 
-    # 30 group sets, 8 examples, 2 renamed, README, 2 controls and 38 rejections.
-    if len(cases) != 81:
+    # 30 group sets, 8 examples, 2 renamed, README, 2 controls and 50 rejections.
+    if len(cases) != 93:
         raise ValueError("incomplete consumer selection")
     return cases
 

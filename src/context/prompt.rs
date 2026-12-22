@@ -15,7 +15,7 @@ pub enum Echo {
     Off,
 }
 
-/// The outcome of one [`Context::prompt`] call.
+/// The outcome of one [`Context::prompt`] or [`Context::converse`] call.
 #[must_use = "decide how to handle a pending prompt"]
 pub enum PromptOutcome<R> {
     /// The reader's result, even when the reply was empty.
@@ -32,7 +32,14 @@ pub struct Reply<'a> {
     _local: PhantomData<*const ()>,
 }
 
-impl Reply<'_> {
+impl<'a> Reply<'a> {
+    pub(super) fn new(bytes: &'a [u8]) -> Self {
+        Self {
+            bytes,
+            _local: PhantomData,
+        }
+    }
+
     /// Borrows the original bytes without the terminating NUL or UTF-8 conversion.
     ///
     /// The slice may be empty. Never log it or retain pointers into it.
@@ -117,12 +124,9 @@ unsafe fn prompt_once<R>(
             let base = NonNull::new(slot).ok_or(Error::InvalidOutput)?;
             // SAFETY: Success transfers the original allocation to this guard.
             let owned = unsafe { OwnedReply::new(base) };
-            Ok(PromptOutcome::Reply(owned.read(|bytes| {
-                read(Reply {
-                    bytes,
-                    _local: PhantomData,
-                })
-            })))
+            Ok(PromptOutcome::Reply(
+                owned.read(|bytes| read(Reply::new(bytes))),
+            ))
         }
         Status::CONV_AGAIN => Ok(PromptOutcome::Pending),
         status => Err(Error::Pam(status)),

@@ -81,6 +81,7 @@
     "stack-token": "auth required /fixture.so A stack-token\n",
     "stack-reply": "auth required /fixture.so A stack-reply\n",
     "stack-prompt": "auth required /fixture.so A stack-prompt\n",
+    "stack-conversation": "auth required /fixture.so A stack-conversation\n",
     "stack-first": "auth required /fixture.so A stack-first use_first_pass\n"
   },
   "rpm_inventory_sha256": "48600b88c3e664d1103295cb722b6a565bb64490da93f2a00d8f48658727eb95"

@@ -15,11 +15,12 @@ use flags::{
     AccountFlags, AuthFlags, CredentialFlags, CredentialOperation, PasswordFlags, PasswordPhase,
     SessionFlags,
 };
-use native::{MessageStyle, StringItem, PAM_AUTHTOK, PAM_PROMPT_ECHO_OFF, PAM_PROMPT_ECHO_ON};
+use native::{
+    Conv, Conversation, Message, MessageStyle, Response, StringItem, PAM_AUTHTOK, PAM_CONV,
+    PAM_MAX_MSG_SIZE, PAM_MAX_NUM_MSG, PAM_PROMPT_ECHO_OFF, PAM_PROMPT_ECHO_ON,
+};
 use status::Status;
 
-// Only the direct conversation item is still test-only.
-const PAM_CONV: c_int = 5;
 const ITEMS: [c_int; 7] = [
     StringItem::Service as c_int,
     StringItem::User as c_int,
@@ -42,27 +43,19 @@ const _: () = assert!(matches!(STYLES, [1, 2, 3, 4]));
 
 type Entry = unsafe extern "C" fn(*mut c_void, c_int, c_int, *mut *const c_char) -> c_int;
 type Cleanup = unsafe extern "C" fn(*mut c_void, *mut c_void, c_int);
-type Conversation =
-    unsafe extern "C" fn(c_int, *mut *const Message, *mut *mut Response, *mut c_void) -> c_int;
+const _: () = assert!(PAM_MAX_NUM_MSG == 32 && PAM_MAX_MSG_SIZE == 512);
 
-// Test-only mirrors. Pamlume does not expose conversation structs.
-#[repr(C)]
-struct Message {
-    style: c_int,
-    message: *const c_char,
-}
-
-#[repr(C)]
-struct Response {
-    response: *mut c_char,
-    code: c_int,
-}
-
-#[repr(C)]
-struct Conv {
-    callback: Conversation,
-    data: *mut c_void,
-}
+// Require the library's exact field types in addition to the layout check.
+const _: fn(Message, Response, Conv) = |message, response, conv| {
+    let _: c_int = message.style;
+    let _: *const c_char = message.message;
+    let _: *mut c_char = response.response;
+    let _: c_int = response.code;
+    let _: Option<
+        unsafe extern "C" fn(c_int, *mut *const Message, *mut *mut Response, *mut c_void) -> c_int,
+    > = conv.callback;
+    let _: *mut c_void = conv.data;
+};
 
 fn require_helpers() {
     // Check the actual declarations and require the linker and loader to
@@ -231,6 +224,7 @@ fn main() {
     println!("items {service} {user} {tty} {host} {conv} {token} {display}");
     let [off, on, error, info] = STYLES;
     println!("styles {off} {on} {error} {info}");
+    println!("batch {PAM_MAX_NUM_MSG} {PAM_MAX_MSG_SIZE}");
     println!("cleanup 536870912 1073741824");
     flags();
 }

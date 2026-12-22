@@ -85,3 +85,20 @@ with direct C calls on independent handles. It interleaves a second
 transaction between deferral and resumption, ends that second transaction
 while pending, and checks exact event order and counts without printing
 reply bytes. Rust unit tests separately observe cleanup during unwinding.
+
+## Batch conversations
+
+The isolated `stack-conversation` service compares one Rust module and
+one C caller on separate handles. Both submit the same four-message
+form and a 32-field request. The callback checks the vector length, each
+style and literal, and one call per non-silent operation. A pending
+request resumes on the original handle with the same complete form.
+Only three successful reads are expected across 12 operations per caller.
+The Rust fixture checks its reader count on each return, including zero
+reads on cancellation, malformed output, pending input or silence. The
+transcript records statuses and counts only. Run this service solely
+inside the disposable offline guest.
+
+Rust tests separately check that the original array and each synthetic
+string are cleared and released once, including on a reader panic or
+invalid response metadata. See [batch ownership](ownership.md#when-to-submit-a-batch).

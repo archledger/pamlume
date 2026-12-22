@@ -8,7 +8,7 @@ CASES = (
     "stack-full", "stack-repeat", "stack-missing", "stack-empty", "stack-parallel",
     "stack-required", "stack-sufficient", "stack-optional", "stack-prelim-stop",
     "stack-session", "stack-user", "stack-message", "stack-env", "stack-data",
-    "stack-token", "stack-first", "stack-reply", "stack-prompt",
+    "stack-token", "stack-first", "stack-reply", "stack-prompt", "stack-conversation",
 )
 
 
@@ -29,6 +29,7 @@ def policy(case):
         "stack-token": ("auth",),
         "stack-reply": ("auth",),
         "stack-prompt": ("auth",),
+        "stack-conversation": ("auth",),
         "stack-prelim-stop": ("password",),
     }.get(case, ("account",))
     return "".join(f"{group} required /fixture.so A {case}\n" for group in groups)
@@ -61,6 +62,15 @@ EXPECTED = {
     "stack-missing": operation("acct_mgmt", user=0),
     "stack-empty": operation("acct_mgmt", user=2),
     "stack-parallel": ACCOUNT + operation("acct_mgmt", 0x8000),
+    "stack-conversation": {
+        "1": [*operation("authenticate", 32768, 9), *operation("authenticate", 0, 6),
+              *operation("authenticate", 0, 19), *operation("authenticate", 0, 4),
+              *operation("authenticate", 0, 4), *operation("authenticate", 0, 4),
+              *operation("authenticate", 0, 4), *operation("authenticate", 0, 7),
+              *operation("authenticate", 0, 5), *operation("authenticate", 1, 31, detail=1),
+              *operation("authenticate", 1, 6, detail=1), *operation("authenticate", 0, 6),
+              "batches 11 reference 11 reads 3"],
+    },
     "stack-prompt": {
         "1": [*operation("authenticate", 32768, 9), *operation("authenticate", 1, 31, detail=1),
               *operation("authenticate", 1, 6, detail=1), "prompts 2 reference 2"],
@@ -145,7 +155,7 @@ def check_stack(case, selected_digest, stdout, stderr):
     for line in rows[:-1].split("\n"):
         handle, _, row = line.partition(" ")
         handles.setdefault(handle, []).append(row)
-    if case in ("stack-message", "stack-token", "stack-first", "stack-reply"):
+    if case in ("stack-message", "stack-token", "stack-first", "stack-reply", "stack-conversation"):
         ordered = "".join(f"{handle} {row}\n" for handle, events in EXPECTED[case].items()
                           for row in events)
         if rows != ordered:

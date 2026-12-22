@@ -52,19 +52,27 @@
 //! Pamlume cannot detect the attempt or pin the module.
 //!
 //! [`Context::acquire_user`], [`Context::acquire_token`],
-//! [`Context::prompt`], [`Context::info`] and [`Context::error`] can
-//! invoke the application's conversation. Keep its function and data valid
-//! through the transaction. Never re-enter the handle, modify or retain
-//! borrowed messages, or unwind across the C boundary. On success supply a
-//! contiguous, initialized response array with one entry per message and
-//! zero response codes. Supply each input reply as a separate writable
-//! C string, readable through the first NUL within a single allocation of
-//! at most `isize::MAX` bytes. Display replies may be null. Transfer only
-//! disjoint allocation bases compatible with C `free` and relinquish all
-//! access. On failure or pending input, clean up any partial response and
-//! return no array. Linux-PAM releases the array. For [`Context::prompt`],
-//! Pamlume takes ownership of the successful reply string and releases
-//! it after the reader. Linux-PAM manages the other responses.
+//! [`Context::prompt`], [`Context::converse`], [`Context::info`] and
+//! [`Context::error`] can invoke the application's conversation. Keep
+//! the aligned, initialized `pam_conv`, its callback and its application
+//! data valid through the transaction. Never re-enter the handle, retain
+//! or change borrowed messages or pointers, or unwind across C.
+//!
+//! Success requires a non-null, aligned, writable array containing one
+//! initialized `pam_response` per message in order, with zero response
+//! codes. Supply a non-null string for each input and null for display.
+//! Every non-null string, even an unexpected one, must be writable and
+//! readable through the first NUL. Each string and the array must occupy
+//! separate, contiguous allocations within `isize::MAX` bytes. Transfer
+//! only original bases compatible with C `free` and relinquish all access.
+//! Failure and pending input require application cleanup and no output.
+//!
+//! [`Context::prompt`] defensively reports [`Error::InvalidOutput`] for a
+//! missing successful string. Linux-PAM releases the helper's array and
+//! Pamlume releases the returned string. [`Context::converse`] owns and
+//! disposes of the entire successful response, even if metadata or null
+//! checks fail. Such checks cannot detect invalid native storage.
+//! Linux-PAM manages responses for the remaining helpers.
 //!
 //! # Dispatch failures
 //!
@@ -99,8 +107,8 @@ mod native;
 mod status;
 
 pub use context::{
-    Arguments, AuthToken, Context, Echo, EnvError, MessageOutcome, PromptOutcome, Reply,
-    TokenAcquisition, TokenError, UserAcquisition,
+    Arguments, AuthToken, Context, ConversationError, Echo, EnvError, Message, MessageOutcome,
+    PromptOutcome, Replies, Reply, TokenAcquisition, TokenError, UserAcquisition,
 };
 pub use flags::{
     AccountFlags, AuthFlags, CredentialFlags, CredentialOperation, PasswordFlags, PasswordPhase,

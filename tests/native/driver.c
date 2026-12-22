@@ -82,7 +82,8 @@ static void verify_policy(const char *path, const char *service)
         expect_rule(file, "auth required " MODULE " A ", service);
         expect_rule(file, "password required " MODULE " A ", service);
     } else if (!strcmp(service, "stack-message") || !strcmp(service, "stack-token") ||
-               !strcmp(service, "stack-reply") || !strcmp(service, "stack-prompt")) {
+               !strcmp(service, "stack-reply") || !strcmp(service, "stack-prompt") ||
+               !strcmp(service, "stack-conversation")) {
         expect_rule(file, "auth required " MODULE " A ", service);
     } else if (!strcmp(service, "stack-first")) {
         expect_bytes(file, "auth required " MODULE " A stack-first use_first_pass\n");
@@ -474,6 +475,7 @@ static int step(pam_handle_t *handle, int op, int flags, int action)
 #include "token.h"
 #include "reply.h"
 #include "prompt.h"
+#include "conversation.h"
 
 static void expect_env(pam_handle_t *handle, const char *key, const char *expected)
 {
@@ -620,6 +622,8 @@ int main(int argc, char **argv)
             message_stack();
         } else if (!strcmp(name, "stack-token") || !strcmp(name, "stack-first")) {
             token_stack(name);
+        } else if (!strcmp(name, "stack-conversation")) {
+            conversation_stack(name);
         } else if (!strcmp(name, "stack-reply")) {
             reply_stack(name);
         } else if (!strcmp(name, "stack-prompt")) {

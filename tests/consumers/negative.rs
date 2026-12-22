@@ -46,3 +46,10 @@ pub fn prompt_control(ctx: &mut Context<'_>) {
     check_reply::<pamlume::Reply<'_>>();
     let _ = ctx.prompt(pamlume::Echo::Off, c"", |reply| reply.expose_bytes().len());
 }
+
+pub fn batch_control(ctx: &mut Context<'_>) {
+    fn check_batch<T: 'static + Sized>() {}
+    check_batch::<pamlume::Replies<'static>>();
+    let messages = [pamlume::Message::EchoOff(c"")];
+    let _ = ctx.converse(&messages, |batch| batch.get(0).is_some());
+}

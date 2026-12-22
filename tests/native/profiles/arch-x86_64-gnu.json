@@ -73,6 +73,7 @@
     "stack-token": "auth required /fixture.so A stack-token\n",
     "stack-reply": "auth required /fixture.so A stack-reply\n",
     "stack-prompt": "auth required /fixture.so A stack-prompt\n",
+    "stack-conversation": "auth required /fixture.so A stack-conversation\n",
     "stack-first": "auth required /fixture.so A stack-first use_first_pass\n"
   }
 }
