@@ -101,4 +101,4 @@ inside the disposable offline guest.
 
 Rust tests separately check that the original array and each synthetic
 string are cleared and released once, including on a reader panic or
-invalid response metadata. See [batch ownership](ownership.md#when-to-submit-a-batch).
+invalid response metadata. See [batch ownership](https://github.com/archledger/pamlume/blob/2c658b4149ff21c62c64d7d5fc13d4fc83399459/docs/ownership.md#when-to-submit-a-batch).

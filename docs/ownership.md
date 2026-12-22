@@ -49,13 +49,20 @@ present. Neither the response array nor its strings are cached.
 
 ## Trusted application contract
 
-Keep the aligned, initialized `pam_conv` and its function and application
-state live throughout the transaction.
+Linux-PAM [copies the `pam_conv` descriptor](https://github.com/linux-pam/linux-pam/blob/28fce1fd55b003fec90f34e5bc785e9439b216f2/libpam/pam_start.c#L129-L140)
+at `pam_start`. Keep the handle's active `PAM_CONV` item aligned and
+initialized, with a valid callback and application data throughout the
+transaction.
 Do not re-enter the handle, retain or change borrowed messages, or unwind
 across the C boundary. On success, supply one initialized contiguous array
 of aligned writable responses with an entry for each message in order
-and zero response codes. Supply a non-null string for each input and null
-for display. Every non-null string, including an unexpected reply, must
+and zero response codes. Supply a non-null string for each input.
+`Context::converse` requires null for each display slot, even in a batch
+of one. With `Context::info` or `Context::error`, the display slot may be
+null or contain a string that Linux-PAM
+[disposes of](https://github.com/linux-pam/linux-pam/blob/28fce1fd55b003fec90f34e5bc785e9439b216f2/libpam/pam_vprompt.c#L85-L94).
+
+Every non-null string, including an unexpected reply, must
 be writable and readable through its first NUL in one allocation. Keep
 each allocation within `isize::MAX` bytes. The array and strings must be
 disjoint original allocation bases compatible with C `free`. Relinquish

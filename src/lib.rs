@@ -54,13 +54,17 @@
 //! [`Context::acquire_user`], [`Context::acquire_token`],
 //! [`Context::prompt`], [`Context::converse`], [`Context::info`] and
 //! [`Context::error`] can invoke the application's conversation. Keep
-//! the aligned, initialized `pam_conv`, its callback and its application
-//! data valid through the transaction. Never re-enter the handle, retain
-//! or change borrowed messages or pointers, or unwind across C.
+//! the handle's active `PAM_CONV` item aligned and initialized, with a
+//! valid callback and application data throughout the transaction.
+//! Linux-PAM copies the `pam_conv` descriptor at `pam_start`. Never
+//! re-enter the handle, retain or change borrowed messages or pointers,
+//! or unwind across C.
 //!
 //! Success requires a non-null, aligned, writable array containing one
 //! initialized `pam_response` per message in order, with zero response
-//! codes. Supply a non-null string for each input and null for display.
+//! codes. Supply a non-null string for each input. [`Context::converse`]
+//! requires null for display slots. For [`Context::info`] and
+//! [`Context::error`], Linux-PAM frees any returned display string.
 //! Every non-null string, even an unexpected one, must be writable and
 //! readable through the first NUL. Each string and the array must occupy
 //! separate, contiguous allocations within `isize::MAX` bytes. Transfer

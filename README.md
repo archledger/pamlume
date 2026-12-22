@@ -318,13 +318,16 @@ assignment inputs and conversation storage independent of replaced items.
 Keep each PAM-owned token string readable and unchanged through the reader,
 including unwinding. Exclude re-entry from readers, destructors and panic hooks.
 
-Keep the conversation function and its data valid through `pam_end`. Never
-retain or change borrowed messages, re-enter the handle or unwind through
-C. On success return a `free`-compatible array with one response per message
-and zero response codes. Use null for display slots and separate writable,
-NUL-terminated, `free`-compatible strings for input. Pamlume releases the
-successful string from `Context::prompt` and the complete successful array
-and strings from `Context::converse`. See the [ownership contract](docs/ownership.md).
+Keep the active `PAM_CONV` item, its callback and its data valid through
+`pam_end`. Never retain or change borrowed messages, re-enter the handle
+or unwind through C. On success return a `free`-compatible array with one
+response per message and zero response codes. Each input requires a string.
+`Context::converse` requires null display slots. For `Context::info` and
+`Context::error`, Linux-PAM frees any returned display string. All strings
+must be separate writable, NUL-terminated, `free`-compatible allocations.
+Pamlume releases the successful string from `Context::prompt` and the
+complete successful array and strings from `Context::converse`. See the
+[ownership contract](docs/ownership.md).
 If the conversation fails or remains pending, including when a display-only
 message yields `PAM_CONV_AGAIN`,
 clean up any partial response and return no response array.
@@ -340,10 +343,14 @@ a caught payload panics, the guard catches that unwind and leaks the second
 payload. Side effects survive. Recovery excludes invalid pointers, foreign
 exceptions, allocation aborts, aborting builds and panics during unwinding.
 
-This API omits general conversations, old and password-change token access,
-safe typed data lookup, environment enumeration and application
-bindings. Pamlume delegates authentication, fallback and lockout policy to
-its consumer; see [SECURITY.md](SECURITY.md),
+`Context::info` and `Context::error` request display of one message.
+`Context::prompt` requests one reply with echo on or off.
+`Context::converse` accepts 1–32 text messages per call, each at most 512
+bytes including the terminating NUL. The API excludes binary messages,
+non-Linux PAM layouts, old and password-change token access, safe typed
+data lookup, environment enumeration and application bindings.
+The consumer controls authentication,
+fallback and lockout policy. See [SECURITY.md](SECURITY.md),
 [docs/provenance.md](docs/provenance.md) and the
 [evidence and limitations](docs/evidence.md) for platform details and
 remaining boundaries.
