@@ -1,5 +1,8 @@
 # Support
 
+Pamlume targets Linux-PAM. See the [backend decisions](backends.md)
+for FreeBSD, macOS and illumos.
+
 ## v0.1.0
 
 These results apply to Pamlume
