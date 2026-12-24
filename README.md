@@ -50,12 +50,29 @@ If registration fails to compile, check the `:` after the module type.
 The [`export_module!` examples](src/module.rs) in this checkout show how to
 fix a missing group trait (`E0277`) or a missing callback (`E0046`).
 
-Build all four examples with `cargo build --examples --locked --offline`.
+Build the examples with `cargo build --examples --locked --offline`.
 Each produces a separate `cdylib` that reports failure or defers.
-See [session](examples/session.rs), [account](examples/account.rs),
+Never install or load these examples. You can
+[check their exports](#checking-module-exports) offline.
+
+For a single group, see [session](examples/session.rs),
+[account](examples/account.rs),
 [authentication and credentials](examples/authentication.rs) and
-[password phases](examples/password.rs). Never install or load these examples.
-You can [check their exports](#checking-module-exports) offline.
+[password phases](examples/password.rs).
+
+The [maintenance example](examples/maintenance.rs) registers two groups with
+`export_module!(Maintenance: Account, Session)`. Its callbacks share no state
+and can run in any order.
+
+- With no arguments, `check_account` and `open_session` both return `IGNORE`.
+- With `maintenance` as the only argument, `check_account` returns
+  `PERM_DENIED` and `open_session` returns `SESSION_ERR`.
+- Both return `SERVICE_ERR` for any other argument list.
+- `close_session` always returns `IGNORE` because the module has no resources
+  to release.
+
+Run the pure policy tests with
+`cargo test --example maintenance --locked --offline`.
 
 | Trait and method | Export | Input |
 | --- | --- | --- |
@@ -111,13 +128,15 @@ python3 -B tests/check_exports.py target/debug/examples/libsession.so Session
 
 For your own uninstalled Linux `cdylib`, pass the path to the ELF `.so`
 and list each group from `export_module!` once. The group names are
-`Authentication`, `Account`, `Session` and `Password`. For a module that
-implements both `Authentication` and `Account`, pass both names as separate
-arguments.
+`Authentication`, `Account`, `Session` and `Password`. To check the maintenance
+example, pass both groups as separate arguments.
 
 ```sh
-python3 -B tests/check_exports.py /path/to/libexample.so Authentication Account
+python3 -B tests/check_exports.py target/debug/examples/libmaintenance.so Account Session
 ```
+
+The maintenance example exports exactly three PAM functions,
+`pam_sm_acct_mgmt`, `pam_sm_open_session` and `pam_sm_close_session`.
 
 The checker compares the visible `pam_sm_*` functions in the dynamic symbol
 table without loading the module. If the exports differ, check the group
