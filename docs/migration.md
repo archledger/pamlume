@@ -37,6 +37,10 @@ previously relied on a default, return an explicit `Status::SERVICE_ERR`
 or `Status::IGNORE` to preserve that decision. Verify the actual stack
 result. Missing symbols and ignored results can behave differently.
 
+Use this checkout's maintenance example to
+[practice preserving the `PAM_IGNORE` result](migration-walkthrough.md)
+that `PamHooks::sm_close_session` returns by default.
+
 ## Compare the exports
 
 You can use the [optional checker](../README.md#checking-module-exports)
