@@ -85,6 +85,9 @@ and can run in any order.
 
 Run the pure policy tests with
 `cargo test --example maintenance --locked --offline`.
+In the [offline walkthrough](docs/multi-group-testing.md), trace a
+repeated argument through the policy and fix a missing group in the
+export check.
 
 | Trait and method | Export | Input |
 | --- | --- | --- |

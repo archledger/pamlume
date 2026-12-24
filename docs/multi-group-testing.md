@@ -4,8 +4,9 @@ Test how the [maintenance example](../examples/maintenance.rs) checks
 accounts, opens sessions and closes them. Run the commands from the root
 of a current Pamlume checkout. The v0.1.0 tag predates this example.
 
-Use an unprivileged shell on Linux with Rust 1.88.0 or later, Cargo, a C
-linker and runtime, and Linux-PAM development files including `libpam.so`.
+Use an unprivileged shell on Linux with Rust 1.88.0 or later and its
+matching Cargo, a C linker and runtime, and Linux-PAM development files
+including `libpam.so`.
 Do not install or load the example, change PAM policy or use credentials.
 
 ## Predict the result for a repeated argument
@@ -61,3 +62,44 @@ exported hooks or verify the order in which PAM calls them.
 In your own module, pass the operation explicitly so you can test each
 decision in isolation. If your module acquires session resources, test
 what close must do with them even when the arguments are malformed.
+
+## Find a missing group in the export check
+
+The [checker](../tests/check_exports.py) reads the shared library's
+dynamic symbol table without loading the module. You need Python 3.10 or
+later and GNU `readelf` at `/usr/bin/readelf`. These commands assume
+Cargo's default target and output directory. Run each block separately.
+The `&&` skips the check if the build fails, so you won't inspect an
+old library by mistake.
+
+First, deliberately omit `Account` from the checker arguments. Expect
+the build to succeed and the checker to exit with **status 1**.
+
+```sh
+cargo build --example maintenance --locked --offline &&
+  python3 -B tests/check_exports.py target/debug/examples/libmaintenance.so Session
+```
+
+Compare the lists on stderr, ignoring order. The `expected` list contains
+only the two session hooks. The `found` list also contains
+`pam_sm_acct_mgmt` because the module registers `Account`. A missing file
+or a `readelf` failure also gives status 1. Resolve any
+[build path](troubleshooting.md#missing-file-or-unexpected-exports)
+or `readelf` error before continuing.
+
+Pass both groups from `export_module!` to fix the check. Leave the
+module unchanged.
+
+```sh
+cargo build --example maintenance --locked --offline &&
+  python3 -B tests/check_exports.py target/debug/examples/libmaintenance.so Account Session
+```
+
+Expect status 0 and `Matched PAM exports` with `pam_sm_acct_mgmt`,
+`pam_sm_open_session` and `pam_sm_close_session`.
+
+For your own build, pass the path to the uninstalled `.so` and list each
+registered group once as a separate argument. Matching names cannot
+verify the ABI, callback behavior or how a PAM stack runs the module.
+The [migration walkthrough](migration-walkthrough.md) shows how
+`close_session` can return a different status even when all names match.
