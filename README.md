@@ -55,6 +55,7 @@ Each produces a separate `cdylib` that reports failure or defers.
 See [session](examples/session.rs), [account](examples/account.rs),
 [authentication and credentials](examples/authentication.rs) and
 [password phases](examples/password.rs). Never install or load these examples.
+You can [check their exports](#checking-module-exports) offline.
 
 | Trait and method | Export | Input |
 | --- | --- | --- |
@@ -96,6 +97,32 @@ through 31 and preserves other integers in `Error::UnknownStatus`.
 `Status::code()` returns the recognized integer. Every explicit status
 passes through unchanged, including `IGNORE` and `INCOMPLETE`. Pamlume
 never retries. Stack controls determine the application result.
+
+### Checking module exports
+
+This optional check needs Python 3.10 or later and GNU `readelf` at
+`/usr/bin/readelf`. If you built the examples above with Cargo's default
+target directory, run this command from the root of this checkout to
+check the session example.
+
+```sh
+python3 -B tests/check_exports.py target/debug/examples/libsession.so Session
+```
+
+For your own uninstalled Linux `cdylib`, pass the path to the ELF `.so`
+and list each group from `export_module!` once. The group names are
+`Authentication`, `Account`, `Session` and `Password`. For a module that
+implements both `Authentication` and `Account`, pass both names as separate
+arguments.
+
+```sh
+python3 -B tests/check_exports.py /path/to/libexample.so Authentication Account
+```
+
+The checker compares the visible `pam_sm_*` functions in the dynamic symbol
+table without loading the module. If the exports differ, check the group
+list and the path to the latest build. A match does not verify the ABI or
+runtime behavior.
 
 ## Acquiring a username
 
