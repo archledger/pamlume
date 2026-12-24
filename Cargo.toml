@@ -39,6 +39,10 @@ crate-type = ["cdylib"]
 name = "password"
 crate-type = ["cdylib"]
 
+[[example]]
+name = "maintenance"
+crate-type = ["cdylib"]
+
 [lints.rust]
 missing_docs = "warn"
 unsafe_op_in_unsafe_fn = "warn"

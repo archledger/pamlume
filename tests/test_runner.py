@@ -264,18 +264,24 @@ class RunnerTests(unittest.TestCase):
             isolate.run_case(path, module, "session required /other.so\n", "pam_sm_open_session", GUEST)
 
     def test_examples_are_standalone(self):
-        names = {"account", "authentication", "session", "password"}
+        examples = {
+            "account": run.ENTRIES["Account"],
+            "authentication": run.ENTRIES["Authentication"],
+            "session": run.ENTRIES["Session"],
+            "password": run.ENTRIES["Password"],
+            "maintenance": ("pam_sm_acct_mgmt", "pam_sm_open_session", "pam_sm_close_session"),
+        }
         files = {p.stem: p for p in (run.ROOT / "examples").glob("*.rs")}
-        self.assertEqual(files.keys(), names)
+        self.assertEqual(files.keys(), examples.keys())
         manifest = tomllib.loads((run.ROOT / "Cargo.toml").read_text())
         self.assertCountEqual([(item["name"], item["crate-type"]) for item in manifest["example"]],
-                              [(name, ["cdylib"]) for name in names])
+                              [(name, ["cdylib"]) for name in examples])
         cases = run.compile_cases()
         for name, path in files.items():
             example = path.read_text()
             builds = [(opts["edition"], opts["with_fixture"], symbols)
                       for _, source, symbols, opts in cases if source == example]
-            self.assertCountEqual(builds, [(edition, False, run.ENTRIES[name.title()])
+            self.assertCountEqual(builds, [(edition, False, examples[name])
                                            for edition in ("2021", "2024")])
 
     def test_exact_exports_for_every_group_set(self):
@@ -286,7 +292,8 @@ class RunnerTests(unittest.TestCase):
             "Password": ("pam_sm_chauthtok",),
         }
         cases = run.compile_cases()
-        self.assertEqual(len(cases), 133)
+        self.assertEqual(len(cases), 135)
+        self.assertEqual(sum("rejection" in opts for *_, opts in cases), 90)
         names = [name for name, *_ in cases]
         for required in ("README Session", "rejected missing close_session",
                          "rejected missing set_credentials", "renamed Session 2021",
