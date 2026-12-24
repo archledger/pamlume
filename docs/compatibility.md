@@ -1,19 +1,28 @@
-# Proposed compatibility terms for the v0.2.0 preview
+# Module API freeze for v0.2.0
 
-The API remains open for feedback. Compare the released
+The [merged preview](https://github.com/archledger/pamlume/tree/30f02836928d124c5348384e403ecc4ad18cded0)
+defines the frozen Rust source API for v0.2.0. It covers the documented
+public items and implementations with default features, including the
+`export_module!` invocation syntax. Keep Rust 1.88.0 as the minimum and
+zero Cargo dependencies, including build and test dependencies.
+
+Defer API additions until after v0.2.0. Any change to the frozen API
+requires explicit review and a fresh
+[interface comparison](releasing.md#compare-the-public-interface).
+
 [v0.1.0](https://github.com/archledger/pamlume/tree/8982f74df8257ec09bfb69dad43fed0da1899627)
-with the unreleased
-[preview snapshot](https://github.com/archledger/pamlume/tree/c61a908a2d69adceeb275abcc4bc48938f0ad92e).
-Both manifests say `0.1.0`. Use the [full GitHub pins](preview.md#verify-both-pins-online)
-and retain each consumer's lockfile. Keep Rust 1.88.0 as the minimum
-and zero Cargo dependencies, including build and test dependencies.
+remains the release and rollback point. The
+[earlier preview](https://github.com/archledger/pamlume/tree/c61a908a2d69adceeb275abcc4bc48938f0ad92e)
+and merged preview have identical `src/` trees. All three manifests say
+`0.1.0`. The untagged candidate uses `0.2.0-rc.1` and needs its
+[own verified GitHub pin](releasing.md#freeze-the-inputs).
 
-## What module authors can rely on at both pins
+## What carries over from v0.1.0
 
 - The four [service traits and six callbacks](../README.md#writing-a-module)
   keep their signatures. `export_module!` emits the same Linux-PAM C
-  symbols for the selected groups. The preview adds a compile-time check
-  of each function type. Omitting a group differs from returning
+  symbols for the selected groups. The v0.2.0 macro adds a compile-time
+  check of each function type. Omitting a group differs from returning
   `Status::IGNORE`. Rebuild the module for each pin. Rust layout and
   hidden macro helpers are outside this contract.
 - `bits()` retains the original flags and `unknown_bits()` preserves
@@ -28,7 +37,7 @@ and zero Cargo dependencies, including build and test dependencies.
   [Private data](ownership.md#private-transaction-data) still requires
   unsafe access and proof of residency through cleanup.
 
-## What changes at the preview pin
+## Additions since v0.1.0
 
 `UserSource` and `DisplaySink` let [policy tests](testing.md) substitute
 scripted username and display outcomes. `Context::prompt` and
@@ -42,12 +51,12 @@ only in the password callback. Existing authentication token methods stay
 authentication-only. Readers borrow PAM-owned tokens. A cached replacement
 does not prove confirmation or an account change.
 
-The optional [client](client-consumer.md) is absent from v0.1.0 and off
-by default in the preview. Assess it separately. Its unsafe start is
-limited to the private synthetic `pamlume-probe` fixture in a disposable
-offline Linux-PAM 1.7.3 guest.
+The experimental [client](client-consumer.md) is outside the freeze.
+It is absent from v0.1.0 and disabled by default. Review it separately.
+Its unsafe start is limited to the private synthetic `pamlume-probe`
+fixture in a disposable offline Linux-PAM 1.7.3 guest.
 
-## Proposed rules for changes
+## Compatibility across pre-1.0 releases
 
 Follow [Cargo's compatibility guidance](https://doc.rust-lang.org/cargo/reference/semver.html).
 Reserve breaking changes for a new pre-1.0 minor line and document the
@@ -62,8 +71,9 @@ shadow extensions and glob imports can collide. Use explicit imports and
 qualified calls like `NamePrompt::prompt(ctx)` in the
 [two-pin check](preview.md#optional-compatibility-check).
 
-That check exercises representative Rust policies. [Runtime evidence](support.md)
-applies only to the listed revisions and operations. Before any freeze,
-compare the [public interfaces](releasing.md#compare-the-public-interface).
-The [six acceptance gates](releasing.md#apply-the-six-gates) and separate
-release approval remain open for a future candidate.
+That check exercises representative Rust policies. Verify the native ABI
+and runtime behavior separately. [Runtime evidence](support.md) applies
+only to the listed revisions and operations. The
+[comparison of consecutive candidates](releasing.md#compare-the-public-interface),
+[six acceptance gates](releasing.md#apply-the-six-gates) and separate
+release approval remain open.

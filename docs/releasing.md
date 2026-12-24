@@ -6,7 +6,7 @@ Keep the [support table](support.md) scoped to the recorded builds.
 
 ## Freeze the inputs
 
-Use a trusted, clean, full-history Pamlume checkout at the proposed final
+Use a trusted, clean, full-history Pamlume checkout at the exact candidate
 commit. Keep the Git configuration, index and files static. Include untracked files in the cleanliness check.
 Inspect ignored inputs separately. Record the repository, branch, version, commit, tree,
 lockfile hash and signer. From that checkout, with an isolated keyring
@@ -23,6 +23,15 @@ test "$(git rev-parse refs/tags/v0.1.0)" = 328fc71c3bdbb8dadd44b8d6baba80874e6f1
 test "$(git rev-parse 'refs/tags/v0.1.0^{commit}')" = 8982f74df8257ec09bfb69dad43fed0da1899627
 ```
 
+For the untagged `0.2.0-rc.1` candidate, match the full HEAD commit
+against the independently reviewed GitHub revision. Confirm that
+`Cargo.toml` and `Cargo.lock` both name that version. In a fresh copy
+of the [session demo](getting-started.md), change only Pamlume's `rev`
+to that full commit. After fetching, check the Pamlume entry in the
+consumer lockfile for `0.2.0-rc.1`, the GitHub URL and that same commit
+in both `?rev=` and the `#` fragment. Keep the original demo and lock
+for rollback. Run the demo's locked offline build, export check and test.
+
 Preserve the signed tag, Git history, toolchains, verified guest inputs,
 consumer source, manifests, locks, clean source caches and signed installed
 packages with independent backups. Keep sanitized evidence outside Git.
@@ -32,8 +41,9 @@ squash with the same tree. Stop on stale, missing or mixed evidence.
 
 ## Compare the public interface
 
-Use the [proposed preview compatibility terms](compatibility.md) and
-[two-pin exercise](preview.md) as a starting point.
+Compare each candidate with the [frozen default module API](compatibility.md).
+The [two-pin exercise](preview.md) uses an earlier development snapshot.
+Neither preview counts toward the two consecutive release candidates.
 
 Compare v0.1.0 and two consecutive candidates using the same compiler,
 target and features. Save rustdoc declarations, methods, variants, trait

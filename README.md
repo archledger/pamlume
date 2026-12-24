@@ -5,17 +5,18 @@ Use a full commit pin from GitHub. For v0.1.0, start with the
 [standalone build and synthetic test](docs/getting-started.md) or
 [migrate an existing module](docs/migration.md).
 
-**[Try the v0.2.0 preview](docs/preview.md)** to build the same session
-module at both pins, test pending input and return to v0.1.0 offline.
-Review the [proposed compatibility terms](docs/compatibility.md) before
-updating an existing module.
+**0.2.0-rc.1** is an untagged release candidate. The
+[default module API is frozen](docs/compatibility.md) for v0.2.0.
+See [how to check the candidate](docs/releasing.md#freeze-the-inputs).
+The [historical preview exercise](docs/preview.md) compares v0.1.0
+with an earlier snapshot and rehearses a return to v0.1.0 offline.
 
 Pamlume v0.1.0 has runtime evidence for four x86-64 glibc builds.
 Installation and hardware trials with Irlume cover only the Arch and
 Fedora families. See the [support table](docs/support.md#v010) for
 exact versions and exclusions.
 
-The unreleased `client` feature adds [transaction support](docs/client-consumer.md)
+The experimental `client` feature adds [transaction support](docs/client-consumer.md)
 for one synthetic Linux-PAM 1.7.3 service in a disposable offline guest.
 It is disabled by default. Read the [unsafe start contract](docs/client-design.md#ownership)
 before enabling it. The v0.1.0 release covers modules only.
