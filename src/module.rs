@@ -49,6 +49,8 @@ pub trait Password {
 ///
 /// Invoke once at module scope. Put `:` after the module type and separate
 /// group names with commas, as in `export_module!(Module: Account, Session);`.
+/// The module type can be a path such as `crate::Module`. Write `Account`
+/// in the group list even if your `impl` uses `pamlume::Account`.
 /// List one or more of [`Authentication`], [`Account`], [`Session`] and [`Password`]
 /// in any order, each at most once. A trailing comma is optional.
 /// Implement every required callback of each selected trait for the module type.
@@ -176,6 +178,12 @@ macro_rules! export_module {
     ($module:ty $(, $group:ident)* $(,)?) => {
         $crate::__private::compile_error!(
             "use `:` after the module type, for example `export_module!(Module: Account);`"
+        );
+    };
+    ($module:ty: $($invalid:tt)+) => {
+        $crate::__private::compile_error!(
+            "separate bare PAM service group names with commas, \
+             as in `export_module!(Module: Account, Session);`"
         );
     };
 }

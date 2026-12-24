@@ -21,12 +21,20 @@ class RegistrationTests(unittest.TestCase):
 
     def register(self, selection):
         source = """
-            use renamed::{Account, AccountFlags, Arguments, Context, Status};
+            use renamed::{Account, AccountFlags, Arguments, Context, Session, SessionFlags, Status};
             pub struct Unimplemented;
             struct Probe;
             impl Account for Probe {
                 fn check_account(_: &mut Context<'_>, _: AccountFlags, _: Arguments<'_>) -> Status {
                     Status::PERM_DENIED
+                }
+            }
+            impl Session for Probe {
+                fn open_session(_: &mut Context<'_>, _: SessionFlags, _: Arguments<'_>) -> Status {
+                    Status::IGNORE
+                }
+                fn close_session(_: &mut Context<'_>, _: SessionFlags, _: Arguments<'_>) -> Status {
+                    Status::IGNORE
                 }
             }
         """ + f"renamed::export_module!({selection});"
@@ -44,6 +52,12 @@ class RegistrationTests(unittest.TestCase):
     def test_renamed_crate_with_path_and_trailing_comma(self):
         result = self.register("crate::Probe: Account,")
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_bare_groups_in_either_order(self):
+        for selection in ("Probe: Account, Session", "crate::Probe: Session, Account,"):
+            with self.subTest(selection=selection):
+                result = self.register(selection)
+                self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_missing_trait_names_required_methods(self):
         for group, methods in (
@@ -66,6 +80,26 @@ class RegistrationTests(unittest.TestCase):
                 error, = self.rejection(selection)
                 self.assertIn("`:`", error["message"])
                 self.assertIn("export_module!(Module: Account)", error["message"])
+
+    def test_malformed_groups_show_bare_names_and_comma_separator(self):
+        for selection in (
+            "Probe: renamed::Account",
+            "crate::Probe: Account, renamed::Session",
+            'Probe: "Account"',
+            "Probe: Account Session",
+            "Probe: Account; Session",
+            "Probe: Account,, Session",
+            "Probe: ,Account",
+        ):
+            with self.subTest(selection=selection):
+                error, = self.rejection(selection)
+                self.assertIn("bare", error["message"])
+                self.assertIn("comma", error["message"])
+                self.assertIn("export_module!(Module: Account, Session)", error["message"])
+
+    def test_repeated_group_still_reports_duplicate_definition(self):
+        error, = self.rejection("Probe: Account, Account")
+        self.assertEqual(error["code"]["code"], "E0428")
 
     def test_empty_and_unknown_groups_keep_their_own_errors(self):
         for selection, message in (
