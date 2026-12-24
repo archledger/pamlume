@@ -168,6 +168,9 @@ Check the ABI and behavior separately. Both examples export
 `pam_sm_close_session`, yet the session example returns `SESSION_ERR`
 and the maintenance example returns `IGNORE`.
 
+In the [offline migration walkthrough](docs/migration-walkthrough.md),
+you catch a changed `close_session` result even when all export names match.
+
 ## Acquiring a username
 
 Use `ctx.cached_user()` to inspect the cache. When a module needs a name,
