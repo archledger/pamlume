@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Added an [offline preview and rollback exercise](docs/preview.md),
+  synthetic compatibility, prompt and password tests, and
+  [proposed compatibility terms](docs/compatibility.md).
 - Added [release checks and rollback](docs/releasing.md) for exact Git
   revisions, including a receipt verifier and an offline library rehearsal.
 - Added `UserSource`, `DisplaySink`, single and batched

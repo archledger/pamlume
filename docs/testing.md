@@ -110,7 +110,9 @@ In a checkout containing `tests/prompt_password.rs`, run
 compiles the example and tests its policies with synthetic outcomes.
 The tests never invoke the exported hooks or call PAM.
 
-The authentication hook asks for a session label once per invocation.
+The authentication hook calls `Context::prompt` once per invocation for
+a session label. Under `PAM_SILENT` it skips the conversation and reader.
+Otherwise the application decides whether to display the prompt.
 Only `PromptOutcome::Pending` warrants returning `Status::INCOMPLETE` here.
 Keep irreversible work out of the path that runs again on resumption.
 An empty label, silence and a conversation error each have their own

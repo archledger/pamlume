@@ -7,6 +7,8 @@ Use a full commit pin from GitHub. For v0.1.0, start with the
 
 **[Try the v0.2.0 preview](docs/preview.md)** to build the same session
 module at both pins, test pending input and return to v0.1.0 offline.
+Review the [proposed compatibility terms](docs/compatibility.md) before
+updating an existing module.
 
 Pamlume v0.1.0 has runtime evidence for four x86-64 glibc builds.
 Installation and hardware trials with Irlume cover only the Arch and

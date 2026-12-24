@@ -3,6 +3,8 @@
 Build the same module twice and add a scripted policy test to the second
 copy. The preview uses an unreleased code snapshot at `c61a908`. Both
 manifests say `0.1.0`, so identify Pamlume by the full GitHub revision.
+See the [proposed compatibility terms](compatibility.md) for the changes
+that can affect existing modules.
 
 | Pin | What you can try |
 | --- | --- |
@@ -18,8 +20,9 @@ change PAM policy or supply credentials.
 ## Verify both pins online
 
 Start in an empty directory outside any workspace. Use the unprivileged
-[Getting started](getting-started.md) environment plus sed and grep. Use
-an isolated keyring and check each signing fingerprint against the
+[Getting started](getting-started.md) environment plus sed and grep.
+Install both Rust 1.88.0 and stable in the guest before disconnecting.
+Use an isolated keyring and check each signing fingerprint against the
 independently trusted signer for that pin. Stop on any mismatch or failed
 command.
 
@@ -132,3 +135,16 @@ Expect three passing tests per run. The consumer registers all four
 service groups and calls its extension as `NamePrompt::prompt(ctx)` so the
 preview's `Context::prompt` cannot shadow it. Only synthetic user, notice
 and token outcomes reach the tests. No exported callback runs.
+
+## Test prompt and password decisions
+
+The [prompt and password consumer](../tests/prompt_password.rs) comes
+from this guide's revision. It builds against `c61a908` and requires
+`Context::prompt` and `Context::password`, both absent from v0.1.0.
+Neither dependency pin includes this test. The preparation script
+extracts the earlier `docs/testing.md` from `c61a908` for the downstream test.
+
+From the root of the Pamlume checkout containing this guide, run
+`cargo test --locked --offline --test prompt_password`. Expect four
+passing [policy tests](testing.md#test-prompt-and-password-decisions)
+with synthetic outcomes. No PAM callback runs.
