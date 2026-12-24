@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Check a module's Linux-PAM exports without loading it."""
+"""Check one module's Linux-PAM exports or compare two modules' hook names
+without loading either file."""
 
 import argparse
 import subprocess
@@ -10,8 +11,71 @@ import run
 from native import isolate
 
 
+def inventory(path):
+    names, stderr = isolate.read_exports(path)
+    if stderr:
+        raise ValueError(f"readelf: {stderr}")
+    if not names:
+        raise ValueError("no PAM exports")
+    exports = set()
+    for name in names:
+        if name not in run.ALL_ENTRIES:
+            raise ValueError(f"unexpected PAM export: {name}")
+        if name in exports:
+            raise ValueError(f"duplicate PAM export: {name}")
+        exports.add(name)
+    return exports
+
+
+def check(module, expected=None):
+    try:
+        if not module.is_file():
+            raise ValueError("expected a regular file")
+        if expected is None:
+            return inventory(module.absolute())
+        isolate.inspect_module(module.absolute(), expected)
+        return expected
+    except subprocess.TimeoutExpired as error:
+        detail = f"readelf timed out after {error.timeout} seconds"
+    except subprocess.CalledProcessError as error:
+        detail = f"readelf failed ({error.returncode}): {error.stderr or ''}"
+    except (OSError, ValueError) as error:
+        detail = str(error)
+    print(f"Cannot check {module}: {detail}".rstrip(": \n"), file=sys.stderr)
+    return None
+
+
+def compare(baseline, candidate):
+    before = check(baseline)
+    if before is None:
+        return 1
+    after = check(candidate)
+    if after is None:
+        return 1
+    if before == after:
+        print("Matched PAM exports:", *sorted(before))
+        return 0
+    if removed := before - after:
+        print("Removed PAM exports:", *sorted(removed), file=sys.stderr)
+    if added := after - before:
+        print("Added PAM exports:", *sorted(added), file=sys.stderr)
+    return 1
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        allow_abbrev=False,
+        usage="%(prog)s MODULE GROUP [GROUP ...]\n       %(prog)s --compare BASELINE CANDIDATE",
+    )
+    if argv is None:
+        argv = sys.argv[1:]
+    if argv and argv[0] == "--compare":
+        parser.add_argument("baseline", metavar="BASELINE", type=Path)
+        parser.add_argument("candidate", metavar="CANDIDATE", type=Path)
+        args = parser.parse_args(argv[1:])
+        return compare(args.baseline, args.candidate)
+
     parser.add_argument("module", metavar="MODULE", type=Path)
     parser.add_argument(
         "groups",
@@ -25,22 +89,10 @@ def main(argv=None):
         parser.error("specify each group only once")
 
     expected = [name for group in args.groups for name in run.ENTRIES[group]]
-    try:
-        if not args.module.is_file():
-            raise ValueError("expected a regular file")
-        isolate.inspect_module(args.module.absolute(), expected)
-    except subprocess.TimeoutExpired as error:
-        detail = f"readelf timed out after {error.timeout} seconds"
-    except subprocess.CalledProcessError as error:
-        detail = f"readelf failed ({error.returncode}): {error.stderr or ''}"
-    except (OSError, ValueError) as error:
-        detail = str(error)
-    else:
-        print("Matched PAM exports:", *expected)
-        return 0
-
-    print(f"Cannot check {args.module}: {detail}".rstrip(": \n"), file=sys.stderr)
-    return 1
+    if check(args.module, expected) is None:
+        return 1
+    print("Matched PAM exports:", *expected)
+    return 0
 
 
 if __name__ == "__main__":

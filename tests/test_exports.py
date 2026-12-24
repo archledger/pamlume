@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import check_exports
+from native import isolate
 
 
 def symbols(*names):
@@ -21,11 +22,17 @@ def symbols(*names):
     )
 
 
+def output(rows, stderr=""):
+    return subprocess.CompletedProcess([], 0, rows, stderr)
+
+
 class ExportTests(unittest.TestCase):
     def setUp(self):
         self.directory = Path(self.enterContext(TemporaryDirectory()))
         self.module = self.directory / "module.so"
         self.module.touch()
+        self.candidate = self.directory / "candidate.so"
+        self.candidate.touch()
 
     def invoke(self, *args, status=0):
         out, err = StringIO(), StringIO()
@@ -139,3 +146,126 @@ class ExportTests(unittest.TestCase):
                 error = self.invoke(self.module, "Account", status=1)
                 self.assertIn("readelf", error)
                 self.assertIn(detail, error)
+
+    def test_compare_usage_and_mixed_modes(self):
+        help_text = self.invoke("--help")
+        self.assertIn("MODULE GROUP", help_text)
+        self.assertIn("--compare BASELINE CANDIDATE", help_text)
+        with patch("subprocess.run") as readelf:
+            for args in (
+                ("--compare",),
+                ("--compare", self.module),
+                ("--compare", self.module, self.candidate, "Account"),
+                ("--compare", "--compare", self.module, self.candidate),
+                (self.module, "--compare", "Account"),
+                ("--comp", self.module, self.candidate),
+            ):
+                with self.subTest(args=args):
+                    self.invoke(*args, status=2)
+            readelf.assert_not_called()
+
+    def test_compare_matches_reordered_individual_hooks_and_handles_paths(self):
+        names = ("pam_sm_setcred", "pam_sm_acct_mgmt")
+        results = [output(symbols(*names)), output(symbols(*reversed(names)))]
+        paths = ("@old build.so", "-new build.so")
+        with (
+            chdir(self.directory),
+            patch("subprocess.run", side_effect=results) as tool,
+        ):
+            for path in paths:
+                Path(path).touch()
+            result = self.invoke("--compare", "--", *paths)
+        self.assertEqual(
+            result, "Matched PAM exports: pam_sm_acct_mgmt pam_sm_setcred\n"
+        )
+        self.assertEqual(
+            [call.args[0][-1] for call in tool.call_args_list],
+            [self.directory / path for path in paths],
+        )
+
+    def test_compare_reports_only_changes_relative_to_baseline(self):
+        common = ("pam_sm_chauthtok",)
+        old = (*common, "pam_sm_setcred", "pam_sm_authenticate")
+        new = (*common, "pam_sm_open_session", "pam_sm_close_session")
+        removed = "Removed PAM exports: pam_sm_authenticate pam_sm_setcred\n"
+        added = "Added PAM exports: pam_sm_close_session pam_sm_open_session\n"
+        for before, after, expected in (
+            (old, new, removed + added),
+            (old, common, removed),
+            (common, new, added),
+        ):
+            results = [output(symbols(*before)), output(symbols(*after))]
+            with (
+                self.subTest(expected=expected),
+                patch("subprocess.run", side_effect=results),
+            ):
+                error = self.invoke("--compare", self.module, self.candidate, status=1)
+                self.assertEqual(error, expected)
+
+    def test_compare_rejects_invalid_inventory_or_tool_failure_on_either_side(self):
+        name = "pam_sm_authenticate"
+        rows = symbols(name)
+        for failure, detail in (
+            (output(""), "no PAM exports"),
+            (output(symbols(name, name)), "duplicate"),
+            (output(symbols(name, "pam_sm_other")), "pam_sm_other"),
+            (output(symbols(name + "@@VER")), "@@VER"),
+            (output(symbols(name + " extra")), "extra"),
+            (output(rows + "bad pam_sm_setcred\n"), "pam_sm_setcred"),
+            (output(rows.replace("FUNC", "OBJECT")), "OBJECT"),
+            (output(rows.replace("GLOBAL", "WEAK")), "WEAK"),
+            (output(rows.replace("DEFAULT", "PROTECTED")), "PROTECTED"),
+            (output(rows, "warning"), "warning"),
+            (subprocess.TimeoutExpired(["readelf"], 30), "timed out"),
+            (
+                subprocess.CalledProcessError(1, ["readelf"], stderr="bad ELF"),
+                "bad ELF",
+            ),
+        ):
+            for index, path in enumerate((self.module, self.candidate)):
+                results = [output(rows), output(rows)]
+                results[index] = failure
+                with (
+                    self.subTest(path=path, detail=detail),
+                    patch("subprocess.run", side_effect=results),
+                ):
+                    error = self.invoke(
+                        "--compare", self.module, self.candidate, status=1
+                    )
+                    self.assertIn(str(path), error)
+                    self.assertIn(detail, error)
+                    self.assertNotRegex(error, r"(Added|Removed|Matched) PAM exports")
+
+    def test_compare_requires_two_regular_files(self):
+        result = output(symbols("pam_sm_setcred"))
+        for before, after, bad in (
+            (self.directory, self.module, self.directory),
+            (self.module, self.directory / "absent", self.directory / "absent"),
+        ):
+            with self.subTest(bad=bad), patch("subprocess.run", return_value=result):
+                error = self.invoke("--compare", before, after, status=1)
+                self.assertIn(str(bad), error)
+                self.assertIn("regular file", error)
+
+    def test_inspector_keeps_preinspection_digest_and_strict_inventory(self):
+        name = "pam_sm_acct_mgmt"
+        original = isolate.Module(self.module, isolate.digest(self.module))
+
+        def change_file(*args, **kwargs):
+            self.module.write_bytes(b"changed")
+            return output(symbols(name))
+
+        with patch("subprocess.run", side_effect=change_file):
+            self.assertEqual(isolate.inspect_module(self.module, [name]), original)
+        for result, expected in (
+            (output(""), []),
+            (output(symbols(name), "warning"), [name]),
+            (output(symbols(name, name)), [name]),
+            (output(symbols(name)), [name, name]),
+        ):
+            with (
+                self.subTest(result=result, expected=expected),
+                patch("subprocess.run", return_value=result),
+                self.assertRaises(ValueError),
+            ):
+                isolate.inspect_module(self.module, expected)
