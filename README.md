@@ -46,6 +46,10 @@ impl Session for Refuse {
 export_module!(Refuse: Session);
 ```
 
+If registration fails to compile, check the `:` after the module type.
+The [`export_module!` examples](src/module.rs) in this checkout show how to
+fix a missing group trait (`E0277`) or a missing callback (`E0046`).
+
 Build all four examples with `cargo build --examples --locked --offline`.
 Each produces a separate `cdylib` that reports failure or defers.
 See [session](examples/session.rs), [account](examples/account.rs),
