@@ -29,25 +29,42 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def inspect_module(path, expected):
-    selected = Module(path, digest(path))
+def read_exports(path):
     result = subprocess.run(
         ["/usr/bin/readelf", "--wide", "--dyn-syms", path], env={}, timeout=30,
         capture_output=True, text=True, check=True,
     )
     exports = []
     for line in result.stdout.splitlines():
-        fields = line.split()
-        if len(fields) < 8 or not fields[7].startswith("pam_sm_"):
+        if "pam_sm_" not in line:
             continue
-        kind, binding, visibility, index, name = fields[3:8]
+        fields = line.split(maxsplit=6)
+        if len(fields) != 7:
+            raise ValueError(f"malformed PAM symbol: {line}")
+        kind, binding, visibility, tail = fields[3:]
+        # GNU readelf may insert [attributes] before Ndx. Only one space
+        # separates Ndx from the name, which can itself start with spaces.
+        match = re.fullmatch(r"(\[[^]]*\]\s+)?(\S+) (.*)", tail)
+        if not match:
+            raise ValueError(f"malformed PAM symbol: {line}")
+        attributes, index, name = match.groups()
+        if not name.lstrip().startswith("pam_sm_"):
+            continue
         if index == "UND" or binding == "LOCAL" or visibility in ("HIDDEN", "INTERNAL"):
             continue
+        if attributes or name[0].isspace():
+            raise ValueError(f"malformed PAM symbol: {line}")
         if kind != "FUNC" or binding != "GLOBAL" or visibility != "DEFAULT":
             raise ValueError(f"unexpected PAM symbol: {line}")
         exports.append(name)
-    if result.stderr or not exports or sorted(exports) != sorted(expected):
-        raise ValueError(f"expected {expected}, found {exports}: {result.stderr}")
+    return exports, result.stderr
+
+
+def inspect_module(path, expected):
+    selected = Module(path, digest(path))
+    exports, stderr = read_exports(path)
+    if stderr or not exports or sorted(exports) != sorted(expected):
+        raise ValueError(f"expected {expected}, found {exports}: {stderr}")
     return selected
 
 

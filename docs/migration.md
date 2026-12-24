@@ -37,6 +37,25 @@ previously relied on a default, return an explicit `Status::SERVICE_ERR`
 or `Status::IGNORE` to preserve that decision. Verify the actual stack
 result. Missing symbols and ignored results can behave differently.
 
+## Compare the exports
+
+You can use the [optional checker](../README.md#checking-module-exports)
+from this checkout while keeping your consumer pinned to v0.1.0. The
+v0.1.0 tag predates the checker. From this checkout's root, substitute
+paths to your uninstalled Linux builds, first the original module
+(baseline) and then the port (candidate).
+
+```sh
+python3 -B tests/check_exports.py --compare ./before/libmodule.so ./after/libmodule.so
+```
+
+Status 0 means only that the names match. Verify the ABI and test each
+hook's behavior separately. For status 1, read stderr. Resolve any
+inspection error or review each hook the candidate adds or removes,
+including hooks that previously used defaults. The checker accepts partial
+groups but rejects empty sets, duplicates and unsupported PAM exports.
+Status 2 means incorrect usage.
+
 ## Check the behavior
 
 - Pass `&mut Context`, the operation's flag type and `Arguments` in that

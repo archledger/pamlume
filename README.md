@@ -117,10 +117,12 @@ never retries. Stack controls determine the application result.
 
 ### Checking module exports
 
-This optional check needs Python 3.10 or later and GNU `readelf` at
-`/usr/bin/readelf`. If you built the examples above with Cargo's default
-target directory, run this command from the root of this checkout to
-check the session example.
+This checkout includes an optional checker that reads the dynamic symbol
+table without loading the module. It needs Python 3.10 or later and GNU
+`readelf` at `/usr/bin/readelf`. The v0.1.0 tag predates the checker.
+
+If you built the examples above with Cargo's default target directory,
+run this command from the checkout root to check the session example.
 
 ```sh
 python3 -B tests/check_exports.py target/debug/examples/libsession.so Session
@@ -138,10 +140,33 @@ python3 -B tests/check_exports.py target/debug/examples/libmaintenance.so Accoun
 The maintenance example exports exactly three PAM functions,
 `pam_sm_acct_mgmt`, `pam_sm_open_session` and `pam_sm_close_session`.
 
-The checker compares the visible `pam_sm_*` functions in the dynamic symbol
-table without loading the module. If the exports differ, check the group
-list and the path to the latest build. A match does not verify the ABI or
-runtime behavior.
+If the exports differ, check the group list and the path to the latest build.
+
+#### Comparing two builds
+
+For a [migration](docs/migration.md#compare-the-exports), pass your two
+uninstalled builds to `--compare`, baseline first and candidate second.
+This offline example intentionally exits with status 1. The maintenance
+example adds only `pam_sm_acct_mgmt` and removes nothing.
+
+```sh
+python3 -B tests/check_exports.py --compare \
+  target/debug/examples/libsession.so target/debug/examples/libmaintenance.so
+```
+
+Each build must export at least one of the six hooks above as a global
+function with default visibility. The comparison accepts partial groups,
+such as `pam_sm_setcred` alone. It rejects duplicate names and unsupported
+`pam_sm_*` exports, including unknown names, versioned symbols and weak
+definitions.
+
+Exit status 0 means the names match in any order. Status 1 means the
+candidate added or removed names, or inspection failed. Check stderr to
+tell which happened. Status 2 means incorrect usage.
+
+Check the ABI and behavior separately. Both examples export
+`pam_sm_close_session`, yet the session example returns `SESSION_ERR`
+and the maintenance example returns `IGNORE`.
 
 ## Acquiring a username
 
