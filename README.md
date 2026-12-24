@@ -46,9 +46,18 @@ impl Session for Refuse {
 export_module!(Refuse: Session);
 ```
 
-If registration fails to compile, check the `:` after the module type.
-The [`export_module!` examples](src/module.rs) in this checkout show how to
-fix a missing group trait (`E0277`) or a missing callback (`E0046`).
+If registration fails, check the `:` after the module type. List each group
+once, using bare names separated by commas, as in
+`export_module!(Module: Account, Session);`.
+
+The [`export_module!` examples](src/module.rs) show how to fix these errors.
+
+- For `E0277` at registration, implement the named group trait for your module.
+- For `E0046`, add the missing callback to the `impl`.
+- For `E0053`, match the trait's parameter and return types. In particular,
+  use `AuthFlags` for `authenticate` and `CredentialFlags` for `set_credentials`.
+- For `E0185`, remove the `self` parameter. Callbacks take `&mut Context<'_>`
+  first and return `Status`.
 
 Build the examples with `cargo build --examples --locked --offline`.
 Each produces a separate `cdylib` that reports failure or defers.

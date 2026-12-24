@@ -7,7 +7,9 @@ use crate::{
 
 /// Authentication and credential management.
 #[diagnostic::on_unimplemented(
-    note = "`Authentication` requires `authenticate` and `set_credentials`"
+    note = "`Authentication` requires `authenticate` and `set_credentials`",
+    note = "use `fn(&mut Context<'_>, AuthFlags, Arguments<'_>) -> Status` for `authenticate` \
+            and change the flags to `CredentialFlags` for `set_credentials`"
 )]
 pub trait Authentication {
     /// Return the authentication result for `pam_sm_authenticate`.
@@ -22,14 +24,20 @@ pub trait Authentication {
 }
 
 /// Account management.
-#[diagnostic::on_unimplemented(note = "`Account` requires `check_account`")]
+#[diagnostic::on_unimplemented(
+    note = "`Account` requires `check_account`",
+    note = "use `fn(&mut Context<'_>, AccountFlags, Arguments<'_>) -> Status`"
+)]
 pub trait Account {
     /// Check account eligibility for `pam_sm_acct_mgmt`.
     fn check_account(ctx: &mut Context<'_>, flags: AccountFlags, args: Arguments<'_>) -> Status;
 }
 
 /// Session management.
-#[diagnostic::on_unimplemented(note = "`Session` requires `open_session` and `close_session`")]
+#[diagnostic::on_unimplemented(
+    note = "`Session` requires `open_session` and `close_session`",
+    note = "use `fn(&mut Context<'_>, SessionFlags, Arguments<'_>) -> Status` for both callbacks"
+)]
 pub trait Session {
     /// Set up the session for `pam_sm_open_session`.
     fn open_session(ctx: &mut Context<'_>, flags: SessionFlags, args: Arguments<'_>) -> Status;
@@ -39,7 +47,10 @@ pub trait Session {
 }
 
 /// Authentication token management.
-#[diagnostic::on_unimplemented(note = "`Password` requires `change_token`")]
+#[diagnostic::on_unimplemented(
+    note = "`Password` requires `change_token`",
+    note = "use `fn(&mut Context<'_>, PasswordFlags, Arguments<'_>) -> Status`"
+)]
 pub trait Password {
     /// Handle only the [`PasswordFlags::phase`] requested by `pam_sm_chauthtok`.
     fn change_token(ctx: &mut Context<'_>, flags: PasswordFlags, args: Arguments<'_>) -> Status;
@@ -72,20 +83,48 @@ pub trait Password {
 /// # Registration errors
 ///
 /// `E0277` at this macro call means `Deny` has no [`Account`] implementation.
-/// Add the `impl` block shown above.
+/// The compiler may include Pamlume's notes about the required callbacks
+/// and their signatures. Add the `impl` block shown above.
 ///
 /// ```compile_fail,E0277
 /// struct Deny;
 /// pamlume::export_module!(Deny: Account);
 /// ```
 ///
-/// `E0046` on this `impl` means a required callback is missing.
-/// Add [`Account::check_account`] to the block.
+/// Once you write an `impl`, Rust checks it against the trait. For `E0046`,
+/// add the missing callback, here [`Account::check_account`].
 ///
 /// ```compile_fail,E0046
 /// struct Deny;
 /// impl pamlume::Account for Deny {}
 /// pamlume::export_module!(Deny: Account);
+/// ```
+///
+/// For `E0053`, compare the parameter and return types with the trait.
+/// Here, change the second parameter from `AuthFlags` to [`AccountFlags`]
+/// as in the working example above.
+///
+/// ```compile_fail,E0053
+/// # use pamlume::{Account, Arguments, AuthFlags, Context, Status};
+/// # struct Deny;
+/// impl Account for Deny {
+///     fn check_account(_: &mut Context<'_>, _: AuthFlags, _: Arguments<'_>) -> Status {
+///         Status::PERM_DENIED
+///     }
+/// }
+/// ```
+///
+/// For `E0185`, remove `&self`. Each callback is an associated function
+/// with `&mut Context<'_>` as its first parameter.
+///
+/// ```compile_fail,E0185
+/// # use pamlume::{Account, AccountFlags, Arguments, Context, Status};
+/// # struct Deny;
+/// impl Account for Deny {
+///     fn check_account(&self, _: &mut Context<'_>, _: AccountFlags, _: Arguments<'_>) -> Status {
+///         Status::PERM_DENIED
+///     }
+/// }
 /// ```
 ///
 /// # Safety

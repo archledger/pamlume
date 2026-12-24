@@ -60,11 +60,11 @@ class RegistrationTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_missing_trait_names_required_methods(self):
-        for group, methods in (
-            ("Authentication", "`authenticate` and `set_credentials`"),
-            ("Account", "`check_account`"),
-            ("Session", "`open_session` and `close_session`"),
-            ("Password", "`change_token`"),
+        for group, methods, flags in (
+            ("Authentication", "`authenticate` and `set_credentials`", "AuthFlags"),
+            ("Account", "`check_account`", "AccountFlags"),
+            ("Session", "`open_session` and `close_session`", "SessionFlags"),
+            ("Password", "`change_token`", "PasswordFlags"),
         ):
             with self.subTest(group=group):
                 for error in self.rejection(f"Unimplemented: {group}"):
@@ -73,6 +73,12 @@ class RegistrationTests(unittest.TestCase):
                                      f"the trait bound `Unimplemented: {group}` is not satisfied")
                     notes = [c["message"] for c in error["children"] if c["level"] == "note"]
                     self.assertIn(f"`{group}` requires {methods}", notes)
+                    signature = f"`fn(&mut Context<'_>, {flags}, Arguments<'_>) -> Status`"
+                    hints = [note for note in notes if signature in note]
+                    self.assertEqual(len(hints), 1, notes)
+                    if group == "Authentication":
+                        self.assertIn(f"{signature} for `authenticate`", hints[0])
+                        self.assertIn("`CredentialFlags` for `set_credentials`", hints[0])
 
     def test_missing_colon_shows_correct_syntax(self):
         for selection in ("Probe", "Probe, Account", "crate::Probe, Account, Session,"):
