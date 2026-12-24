@@ -6,6 +6,9 @@ use crate::{
 };
 
 /// Authentication and credential management.
+#[diagnostic::on_unimplemented(
+    note = "`Authentication` requires `authenticate` and `set_credentials`"
+)]
 pub trait Authentication {
     /// Return the authentication result for `pam_sm_authenticate`.
     fn authenticate(ctx: &mut Context<'_>, flags: AuthFlags, args: Arguments<'_>) -> Status;
@@ -19,12 +22,14 @@ pub trait Authentication {
 }
 
 /// Account management.
+#[diagnostic::on_unimplemented(note = "`Account` requires `check_account`")]
 pub trait Account {
     /// Check account eligibility for `pam_sm_acct_mgmt`.
     fn check_account(ctx: &mut Context<'_>, flags: AccountFlags, args: Arguments<'_>) -> Status;
 }
 
 /// Session management.
+#[diagnostic::on_unimplemented(note = "`Session` requires `open_session` and `close_session`")]
 pub trait Session {
     /// Set up the session for `pam_sm_open_session`.
     fn open_session(ctx: &mut Context<'_>, flags: SessionFlags, args: Arguments<'_>) -> Status;
@@ -34,6 +39,7 @@ pub trait Session {
 }
 
 /// Authentication token management.
+#[diagnostic::on_unimplemented(note = "`Password` requires `change_token`")]
 pub trait Password {
     /// Handle only the [`PasswordFlags::phase`] requested by `pam_sm_chauthtok`.
     fn change_token(ctx: &mut Context<'_>, flags: PasswordFlags, args: Arguments<'_>) -> Status;
@@ -145,5 +151,10 @@ macro_rules! export_module {
     };
     ($($module:ty:)?) => {
         $crate::__private::compile_error!("select at least one PAM service group");
+    };
+    ($module:ty $(, $group:ident)* $(,)?) => {
+        $crate::__private::compile_error!(
+            "use `:` after the module type, for example `export_module!(Module: Account);`"
+        );
     };
 }

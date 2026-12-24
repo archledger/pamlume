@@ -49,6 +49,9 @@ jobs:
       - name: Print toolchain version
         run: rustc -vV
 
+      - name: Module registration diagnostics
+        run: python3 -B -m unittest discover -s tests -p 'test_registration.py'
+
       - name: Dependency and distribution policy
         run: |
           python3 -B tests/policy.py
