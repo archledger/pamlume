@@ -88,6 +88,45 @@ reply bytes. Rust unit tests separately observe cleanup during unwinding.
 
 ## Batch conversations
 
+`tests/batch_conversation.rs` uses the frozen v0.2.0 module API.
+The v0.1.0 release predates `Context::converse`. You need Rust 1.88.0
+or later, Cargo, a C linker and runtime, and the Linux-PAM development
+library. Run the test from the root of a checkout containing the example.
+
+```sh
+cargo test --locked --offline --test batch_conversation
+```
+
+Cargo compiles the exported hooks. The tests check message positions and
+policy with synthetic inputs, without invoking the hooks or calling PAM.
+
+The `authenticate` hook calls `Context::converse` once per invocation.
+`Replies::get` uses zero-based message indices. Displays occupy 0 and 2,
+so read the label at 1 and the code at 3. The form requests echo for
+the label and no echo for the code. The application controls actual
+visibility. The reader borrows bytes through `Reply::expose_bytes`
+without copying, logging or decoding them. It returns only field states.
+The non-UTF-8 reply `b"\xff"` counts as nonempty.
+
+Pamlume rejects missing prompt replies before calling the reader. The
+example also checks for a missing field in case it selects a display or
+an out-of-range index. It has no verifier and never grants access.
+
+| Conversation outcome | Status from `authenticate` |
+| --- | --- |
+| `Silent` | `AUTHINFO_UNAVAIL` |
+| `Pending` | `INCOMPLETE` |
+| `InvalidResponse` or a missing field | `CONV_ERR` |
+| Both fields present, at least one empty | `AUTH_ERR` |
+| Both fields nonempty | `CRED_INSUFFICIENT` |
+| `Access` with PAM status `CONV_ERR` or `ABORT` | The same status |
+| `InvalidCount` or any other `Access` (including raw `INCOMPLETE`) | `SERVICE_ERR` |
+
+Only `PromptOutcome::Pending` defers the decision. Pamlume never retries
+automatically. To resume, the application must explicitly repeat the
+operation on the same handle with the same flags. On re-entry the hook
+submits the full form in the same order.
+
 The isolated `stack-conversation` service compares one Rust module and
 one C caller on separate handles. Both submit the same four-message
 form and a 32-field request. The callback checks the vector length, each
