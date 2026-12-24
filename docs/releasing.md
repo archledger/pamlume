@@ -32,6 +32,9 @@ squash with the same tree. Stop on stale, missing or mixed evidence.
 
 ## Compare the public interface
 
+Use the [proposed preview compatibility terms](compatibility.md) and
+[two-pin exercise](preview.md) as a starting point.
+
 Compare v0.1.0 and two consecutive candidates using the same compiler,
 target and features. Save rustdoc declarations, methods, variants, trait
 implementations and macro expansion checks. Compare default builds first.
