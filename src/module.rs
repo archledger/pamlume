@@ -6,6 +6,9 @@ use crate::{
 };
 
 /// Authentication and credential management.
+#[diagnostic::on_unimplemented(
+    note = "`Authentication` requires `authenticate` and `set_credentials`"
+)]
 pub trait Authentication {
     /// Return the authentication result for `pam_sm_authenticate`.
     fn authenticate(ctx: &mut Context<'_>, flags: AuthFlags, args: Arguments<'_>) -> Status;
@@ -19,12 +22,14 @@ pub trait Authentication {
 }
 
 /// Account management.
+#[diagnostic::on_unimplemented(note = "`Account` requires `check_account`")]
 pub trait Account {
     /// Check account eligibility for `pam_sm_acct_mgmt`.
     fn check_account(ctx: &mut Context<'_>, flags: AccountFlags, args: Arguments<'_>) -> Status;
 }
 
 /// Session management.
+#[diagnostic::on_unimplemented(note = "`Session` requires `open_session` and `close_session`")]
 pub trait Session {
     /// Set up the session for `pam_sm_open_session`.
     fn open_session(ctx: &mut Context<'_>, flags: SessionFlags, args: Arguments<'_>) -> Status;
@@ -34,6 +39,7 @@ pub trait Session {
 }
 
 /// Authentication token management.
+#[diagnostic::on_unimplemented(note = "`Password` requires `change_token`")]
 pub trait Password {
     /// Handle only the [`PasswordFlags::phase`] requested by `pam_sm_chauthtok`.
     fn change_token(ctx: &mut Context<'_>, flags: PasswordFlags, args: Arguments<'_>) -> Status;
@@ -41,9 +47,11 @@ pub trait Password {
 
 /// Export selected Linux-PAM service groups from a consumer `cdylib`.
 ///
-/// Invoke once at module scope. List one or more of `Authentication`, `Account`,
-/// `Session` and `Password` in any order, each at most once. The type must
-/// implement every selected trait. A trailing comma is optional.
+/// Invoke once at module scope. Put `:` after the module type and separate
+/// group names with commas, as in `export_module!(Module: Account, Session);`.
+/// List one or more of [`Authentication`], [`Account`], [`Session`] and [`Password`]
+/// in any order, each at most once. A trailing comma is optional.
+/// Implement every required callback of each selected trait for the module type.
 ///
 /// # Examples
 ///
@@ -57,6 +65,25 @@ pub trait Password {
 ///     }
 /// }
 /// export_module!(Deny: Account);
+/// ```
+///
+/// # Registration errors
+///
+/// `E0277` at this macro call means `Deny` has no [`Account`] implementation.
+/// Add the `impl` block shown above.
+///
+/// ```compile_fail,E0277
+/// struct Deny;
+/// pamlume::export_module!(Deny: Account);
+/// ```
+///
+/// `E0046` on this `impl` means a required callback is missing.
+/// Add [`Account::check_account`] to the block.
+///
+/// ```compile_fail,E0046
+/// struct Deny;
+/// impl pamlume::Account for Deny {}
+/// pamlume::export_module!(Deny: Account);
 /// ```
 ///
 /// # Safety
@@ -145,5 +172,10 @@ macro_rules! export_module {
     };
     ($($module:ty:)?) => {
         $crate::__private::compile_error!("select at least one PAM service group");
+    };
+    ($module:ty $(, $group:ident)* $(,)?) => {
+        $crate::__private::compile_error!(
+            "use `:` after the module type, for example `export_module!(Module: Account);`"
+        );
     };
 }
