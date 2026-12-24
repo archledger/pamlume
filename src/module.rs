@@ -127,6 +127,27 @@ pub trait Password {
 /// }
 /// ```
 ///
+/// If `E0428` names a `pam_sm_*` function, check for a repeated group.
+/// Both `Account` entries below generate `pam_sm_acct_mgmt`.
+/// List `Account` once, as in the working example above.
+///
+/// ```compile_fail,E0428
+/// # use pamlume::{export_module, Account, AccountFlags, Arguments, Context, Status};
+/// # struct Deny;
+/// # impl Account for Deny {
+/// #     fn check_account(_: &mut Context<'_>, _: AccountFlags, _: Arguments<'_>) -> Status {
+/// #         Status::PERM_DENIED
+/// #     }
+/// # }
+/// export_module!(Deny: Account, Account);
+/// ```
+///
+/// If `cargo build` reports a duplicate `pamlume_module_registration` symbol,
+/// look for a second `export_module!` call in the same `cdylib`. Check nested
+/// Rust modules even if they register disjoint groups.
+/// `cargo check` can miss this collision because it skips code generation.
+/// Combine the groups in one call, as in `export_module!(Module: Account, Session);`.
+///
 /// # Safety
 ///
 /// Reserve the selected `pam_sm_*` names and `pamlume_module_registration`
