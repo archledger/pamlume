@@ -1,0 +1,69 @@
+# Troubleshooting a PAM module
+
+Use these checks on an uninstalled Linux `cdylib`.
+
+## A name or symbol is already defined
+
+- If `E0428` names a `pam_sm_*` function, check `export_module!` for
+  repeated groups. Listing `Account` twice defines `pam_sm_acct_mgmt`
+  twice. Keep just one `Account`.
+- If the build reports a duplicate `pamlume_module_registration` symbol,
+  look for a second `export_module!` call, including in nested Rust modules.
+  Even calls with no groups in common define the same marker. Combine
+  the groups in one call per `cdylib`.
+- If a duplicate symbol remains with just one call, check Rust code and
+  linked native objects and libraries. Remove or rename any other
+  definition of the marker or a selected `pam_sm_*` hook.
+
+The [maintenance example](../examples/maintenance.rs) implements both
+`Account` and `Session` on one type.
+
+```rust
+export_module!(Maintenance: Account, Session);
+```
+
+If Rust cannot find your type in a module named
+`pamlume_module_registration`, qualify its path in the macro. Use
+`crate::pamlume_module_registration::Maintenance` for a module at the
+crate root or prefix the path with `self::` for a local module.
+
+## `cargo check` passes but the build fails or produces no `.so`
+
+`cargo check` skips code generation and can miss duplicate symbols.
+In your module's `Cargo.toml`, set `crate-type = ["cdylib"]` under
+`[lib]`. Run `cargo build --lib` in that package. From a workspace
+root, use `-p` with the module's package name.
+
+If the linker cannot find `-lpam`, check that the target's Linux-PAM
+development files provide `libpam.so` on the linker search path.
+The runtime file `libpam.so.0` alone won't satisfy `-lpam`.
+
+## Check the maintenance example offline
+
+Run this from the root of a current Pamlume checkout with Cargo's default
+target and output directory. Pamlume v0.1.0 predates the checker.
+You need Rust 1.88.0 or later, Cargo, a C linker, Linux-PAM development
+files, Python 3.10 or later and GNU `readelf` at `/usr/bin/readelf`.
+Never install or load the example.
+
+```sh
+cargo build --example maintenance --locked --offline &&
+  python3 -B tests/check_exports.py target/debug/examples/libmaintenance.so Account Session
+```
+
+Expect `Matched PAM exports` with `pam_sm_acct_mgmt`, `pam_sm_open_session`
+and `pam_sm_close_session`. A match does not verify callback signatures
+or behavior.
+
+## Missing file or unexpected exports
+
+A failed build can leave an old `.so` behind. Inspect only after a
+successful build. If the path is unclear, repeat the same build with
+`--message-format=json`. In the module target's `compiler-artifact`
+message, use the `.so` path in `filenames`. This accounts for the
+workspace, profile, target, output directory and library name.
+
+From the Pamlume checkout, pass that path to the
+[export checker](../README.md#checking-module-exports). Give each group
+in `export_module!` once as a separate argument. Passing just `Session`
+for maintenance leaves `pam_sm_acct_mgmt` out of the expected list.

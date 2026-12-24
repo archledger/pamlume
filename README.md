@@ -59,6 +59,9 @@ The [`export_module!` examples](src/module.rs) show how to fix these errors.
 - For `E0185`, remove the `self` parameter. Callbacks take `&mut Context<'_>`
   first and return `Status`.
 
+For `E0428` or a duplicate `pamlume_module_registration` symbol, see
+[Troubleshooting a PAM module](docs/troubleshooting.md).
+
 Build the examples with `cargo build --examples --locked --offline`.
 Each produces a separate `cdylib` that reports failure or defers.
 Never install or load these examples. You can
@@ -149,7 +152,8 @@ python3 -B tests/check_exports.py target/debug/examples/libmaintenance.so Accoun
 The maintenance example exports exactly three PAM functions,
 `pam_sm_acct_mgmt`, `pam_sm_open_session` and `pam_sm_close_session`.
 
-If the exports differ, check the group list and the path to the latest build.
+If the exports differ, check the
+[build path and group list](docs/troubleshooting.md#missing-file-or-unexpected-exports).
 
 #### Comparing two builds
 
