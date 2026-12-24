@@ -102,3 +102,22 @@ inside the disposable offline guest.
 Rust tests separately check that the original array and each synthetic
 string are cleared and released once, including on a reader panic or
 invalid response metadata. See [batch ownership](https://github.com/archledger/pamlume/blob/2c658b4149ff21c62c64d7d5fc13d4fc83399459/docs/ownership.md#when-to-submit-a-batch).
+
+## Test prompt and password decisions
+
+In a checkout containing `tests/prompt_password.rs`, run
+`cargo test --locked --offline --test prompt_password`. This command
+compiles the example and tests its policies with synthetic outcomes.
+The tests never invoke the exported hooks or call PAM.
+
+The authentication hook asks for a session label once per invocation.
+Only `PromptOutcome::Pending` warrants returning `Status::INCOMPLETE` here.
+Keep irreversible work out of the path that runs again on resumption.
+An empty label, silence and a conversation error each have their own
+outcome. Even a nonempty label supplies no credentials.
+
+The password hook selects `acquire_old` during the preliminary check and
+`acquire_new` during update. Either can prompt on a cache miss unless
+`PAM_SILENT` applies. Neither reader inspects the password. A cached
+replacement may be unconfirmed. The example never updates an account or
+infers pending input from `AUTHTOK_ERR`.
