@@ -1,10 +1,10 @@
-# Try the v0.2.0 preview with a session module
+# Replay the v0.2.0 preview with a session module
 
 Build the same module twice and add a scripted policy test to the second
-copy. The preview uses an unreleased code snapshot at `c61a908`. Both
-manifests say `0.1.0`, so identify Pamlume by the full GitHub revision.
-See the [proposed compatibility terms](compatibility.md) for the changes
-that can affect existing modules.
+copy. This historical exercise uses the earlier snapshot at `c61a908`.
+Both manifests say `0.1.0`, so identify Pamlume by the full GitHub
+revision. For `0.2.0-rc.1`, see the [module API freeze](compatibility.md)
+and [candidate checks](releasing.md#freeze-the-inputs).
 
 | Pin | What you can try |
 | --- | --- |

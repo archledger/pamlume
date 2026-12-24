@@ -1,16 +1,17 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.0-rc.1] - Unreleased
 
-- Added an [offline preview and rollback exercise](docs/preview.md),
-  synthetic compatibility, prompt and password tests, and
-  [proposed compatibility terms](docs/compatibility.md).
+- Froze the [default module API](docs/compatibility.md) at the merged
+  preview for v0.2.0. This candidate is untagged. Use v0.1.0 for rollback.
+- Added an [offline preview and rollback exercise](docs/preview.md) and
+  synthetic compatibility, prompt and password tests.
 - Added [release checks and rollback](docs/releasing.md) for exact Git
   revisions, including a receipt verifier and an offline library rehearsal.
 - Added `UserSource`, `DisplaySink`, single and batched
   [conversations](docs/ownership.md) and
   [phase-specific password access](README.md#password-changes).
-- Added the optional [`client` feature](docs/client-consumer.md) for
+- Added the experimental [`client` feature](docs/client-consumer.md) for
   synthetic Linux-PAM 1.7.3 transactions. It requires an unsafe start in
   a private guest and reports the first failure and each cleanup outcome.
   Default features and module exports are unchanged.
