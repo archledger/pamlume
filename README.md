@@ -393,6 +393,8 @@ bytes including the terminating NUL. The API excludes binary messages,
 non-Linux PAM layouts, explicit password setters and split verification, safe typed
 data lookup, environment enumeration and general-purpose application bindings.
 The consumer controls authentication, fallback and lockout policy.
+Try the [batch conversation example](docs/testing.md#batch-conversations)
+to test a form with visible and hidden inputs offline.
 See [SECURITY.md](SECURITY.md),
 [docs/provenance.md](docs/provenance.md) and the
 [evidence and limitations](docs/evidence.md) for platform details and
