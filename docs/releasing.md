@@ -4,6 +4,9 @@ Pamlume uses exact GitHub commits, with `publish = false`. This procedure
 does not authorize a release, consumer change, installation or device trial.
 Keep the [support table](support.md) scoped to the recorded builds.
 
+Use [the F5 decision table](#when-to-rerun-f5) to decide when a change
+requires release qualification and rollback checks.
+
 ## Freeze the inputs
 
 Use a trusted, clean, full-history Pamlume checkout at the exact candidate
@@ -36,8 +39,8 @@ Preserve the signed tag, Git history, toolchains, verified guest inputs,
 consumer source, manifests, locks, clean source caches and signed installed
 packages with independent backups. Keep sanitized evidence outside Git.
 Record image and file hashes, exact tools, commands, exit codes, counts,
-failures, reviewers and exclusions. Repeat on **each new commit**, even a
-squash with the same tree. Stop on stale, missing or mixed evidence.
+failures, reviewers and exclusions. Freeze the inputs for each nominated
+candidate. Stop on stale, missing or mixed evidence.
 
 ## Compare the public interface
 
@@ -72,6 +75,60 @@ unsafe preconditions and behavior even when signatures match. Record every
 break, replacement, version decision and migration. Keep pre-1.0 pins exact.
 An additive inventory alone cannot establish compatibility.
 
+## Choose the Irlume reference for F5
+
+Gate 3 requires signed [Irlume v0.19.0](https://github.com/archledger/irlume/tree/91e5346396db82354e63d35207b537bc5b234a45)
+at tag object `514dcde467e40db5ace53bb8c5761e8a357b0f0f` and commit
+`91e5346396db82354e63d35207b537bc5b234a45`. New releases never
+advance the reference automatically. For example,
+[v0.19.1](https://github.com/archledger/irlume/tree/83f4a58e254b8401a0ccefdf3ca40fbeb25ae943)
+predates the fixture changes in [Irlume #1654](https://github.com/archledger/irlume/pull/1654).
+Use the [merged commit](https://github.com/archledger/irlume/commit/8e45bec6959d8471d886bae5c2373fce67b9107d)
+or another exact snapshot for supplemental comparisons only. Keep those
+results separate. They cannot satisfy gate 3 or clear a failed v0.19.0 case.
+
+To change the reference, open a Pamlume GitHub pull request updating this
+section with the next proposed Irlume release, its signed annotated tag
+object ID and full peeled commit. Explain why it represents the supported
+consumer. Review changes to the wrapper, dependencies, tests and packaging.
+Describe how to retest each outstanding failure. Require independent
+approval and merge before qualifying against the new reference. The
+decision applies only to future comparisons. Production migration still
+requires gate 6.
+
+Verify the approved release tag and its commit against independently
+trusted signing fingerprints. For supplemental runs, verify the exact
+signed commit. Record the object IDs and signers, tree, manifest hash
+and lockfile hash. Confirm that the manifest and lock both pin the
+verified Pamlume v0.1.0 GitHub commit above.
+Freeze these inputs before testing and stop on any mismatch.
+
+## When to rerun F5
+
+| Change | Required action |
+| --- | --- |
+| Ordinary merge to `main` in either project | Run normal CI and checks for the risks introduced. A merge alone requires no full F5 rerun and extends no qualification claim. The Irlume reference stays frozen. |
+| New Pamlume commit nominated for release, including a docs-only change or a squash with the same tree | Repeat all candidate checks for that commit, including the paired gate 3 comparison, rollback and independent review. Produce fresh receipts for each scope. Never relabel earlier evidence. |
+| Newly approved Irlume reference | Run a fresh gate 3 comparison and rollback. Retest the failures recorded against the earlier reference. |
+| Same candidate and approved Irlume reference | Reuse a complete paired result only for its original scope after the independent checks below. |
+| Changed qualification inputs, including dependencies, locks, fixtures, packages, integration, environment or target | Reopen each affected claim and rerun its checks. If the consumer comparison is affected, repeat both sides and rollback under matching conditions. |
+
+A [receipt](../tests/check_release.py) binds both the commit and the tree.
+Even a documentation edit can change the [packaged files](../Cargo.toml).
+Before reuse, independently verify the signed manifest, exact revisions,
+trees, artifact hashes and origin. Match the toolchain, target, profiles,
+features, runtime, test harness and coverage. Confirm the result still
+applies to the claimed operations. If you cannot bound the impact of a
+change, repeat full qualification. Failed or skipped required cases
+keep their gates open. Keep runtime, installed and hardware evidence
+separate. All gates and separate approvals still apply.
+
+For each qualification decision, record the revisions, changes, affected
+scopes, checks repeated or reused, reasons, open cases and reviewer.
+Cover this note with the new evidence manifest. Reference earlier signed
+manifests by digest and keep them unchanged. Keep the note outside the
+[v1 receipt and reports](#assemble-a-receipt).
+
 ## Apply the six gates
 
 Record a disposition and evidence for each gate. A missing required case
@@ -87,12 +144,21 @@ native tests. Keep live policy and credentials out of the lab.
    applicable. Cover Rust 1.88.0 and stable, debug and release, consumer
    editions 2021 and 2024, all 15 group sets, renamed imports, negative
    fixtures, loaded object identity, concurrency and output privacy.
-3. **Consumer.** Compare two isolated copies of signed Irlume v0.19.0
-   (`91e5346396db82354e63d35207b537bc5b234a45`), first confirming its
-   v0.1.0 pin. Vary only the Pamlume source and necessary lock resolution.
+3. **Consumer.** Compare two fresh, isolated copies of the
+   [approved Irlume reference](#choose-the-irlume-reference-for-f5) under
+   identical conditions. Keep v0.1.0 in one. Change only the Pamlume pin
+   and necessary lock resolution in the other to test the exact candidate.
    Run wrapper, shared-greeter, workspace and packaging checks. Compare
    grant, refusal, cancellation, password fallback, credential delivery,
    sessions, both intentional aborts, prompts, retries and lockouts.
+   For rollback, restore the changed copy's source, manifest and lock
+   together. Compare them byte for byte with the frozen originals.
+   Rebuild with the same compiler and build inputs, verify the module
+   hash matches the v0.1.0 build and rerun the focused release PAM checks.
+   A failure on either side or during rollback keeps the gate open.
+   Preserve the failure against its original inputs and investigate the
+   cause. After a fix or reference change, repeat the full comparison
+   with two fresh copies and the focused rollback above.
 4. **Independent acceptance.** Resolve all findings and require independent
    review of API, ABI, failure handling, provenance, advisories and evidence,
    plus all applicable hosted checks on the exact revision. With separate
