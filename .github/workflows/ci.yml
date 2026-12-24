@@ -61,6 +61,8 @@ jobs:
           python3 -B tests/check_exports.py "$examples/libaccount.so" Account
           python3 -B tests/check_exports.py "$examples/libsession.so" Session
           python3 -B tests/check_exports.py "$examples/libpassword.so" Password
+          python3 -B tests/check_exports.py "$examples/libmaintenance.so" Account Session
+          cargo test --example maintenance --locked --offline
 
       - name: Dependency and distribution policy
         run: |

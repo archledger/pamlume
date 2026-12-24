@@ -107,8 +107,8 @@ batch limits with
 [the C structs](https://github.com/linux-pam/linux-pam/blob/v1.7.3/libpam/include/security/_pam_types.h).
 Agreement alone cannot establish response ownership.
 
-Require zero exit status for each full run. The 133 compile cases cover
-43 successful builds with exact symbol sets and 90 expected rejections
+Require zero exit status for each full run. The 135 compile cases cover
+45 successful builds with exact symbol sets and 90 expected rejections
 with matching diagnostics. The 31 native cases cover 10 direct cases and
 21 private services.
 

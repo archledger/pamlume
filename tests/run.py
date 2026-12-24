@@ -399,6 +399,7 @@ def password_rejections():
 
 def compile_cases():
     cases = []
+    examples = {**ENTRIES, "Maintenance": ENTRIES["Account"] + ENTRIES["Session"]}
 
     def add(name, source, symbols, **options):
         cases.append((name, source, symbols, options))
@@ -417,9 +418,9 @@ def compile_cases():
                     name = f"{', '.join(groups)} {edition}"
                 symbols = tuple(s for group in groups for s in ENTRIES[group])
                 add(name, module_source(groups), symbols, edition=edition)
-        for group, symbols in ENTRIES.items():
-            source = (ROOT / "examples" / f"{group.lower()}.rs").read_text()
-            add(f"example {group} {edition}", source, symbols, edition=edition, with_fixture=False)
+        for name, symbols in examples.items():
+            source = (ROOT / "examples" / f"{name.lower()}.rs").read_text()
+            add(f"example {name} {edition}", source, symbols, edition=edition, with_fixture=False)
         add(f"renamed Session {edition}", (CONSUMERS / "session.rs").read_text(), ENTRIES["Session"],
             dependency="renamed", edition=edition)
 
@@ -444,8 +445,8 @@ def compile_cases():
                 add(f"rejected {kind} {name} {edition}", control.replace(before, after), None,
                     edition=edition, rejection=("prompt", (site, errors)))
 
-    # 30 group sets, 8 examples, 2 renamed, README, 2 controls and 90 rejections.
-    if len(cases) != 133:
+    # 30 group sets, 10 examples, 2 renamed, README, 2 controls and 90 rejections.
+    if len(cases) != 135:
         raise ValueError("incomplete consumer selection")
     return cases
 
