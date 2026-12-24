@@ -103,3 +103,32 @@ Run `check_session baseline` again in the same shell and resume work in
 together, without the preview-only tests. Keep the preview copy intact
 for comparison. For an existing project, preserve its own known-good
 revision and cache before trying the [migration](migration.md#upgrade-and-roll-back).
+
+## Optional compatibility check
+
+Bring [compatibility.rs](../tests/compatibility.rs) from this guide's
+revision to the offline guest alongside `baseline/` and `preview/`.
+Neither dependency pin contains the test. From that directory, use a
+fresh copy of each consumer for each Rust edition.
+
+```bash
+set -euo pipefail
+export CARGO_HOME="$PWD/cache"
+for pin in baseline preview; do
+    for edition in 2021 2024; do
+        copy="$pin-$edition"
+        mkdir "$copy" "$copy/tests"
+        cp -R "$pin/src" "$pin/Cargo.lock" "$copy/"
+        sed "s/^edition = \"2021\"$/edition = \"$edition\"/" "$pin/Cargo.toml" > "$copy/Cargo.toml"
+        cp compatibility.rs "$copy/tests/"
+        for T in 1.88.0 stable; do
+            cargo +"$T" test --manifest-path "$copy/Cargo.toml" --test compatibility --locked --offline
+        done
+    done
+done
+```
+
+Expect three passing tests per run. The consumer registers all four
+service groups and calls its extension as `NamePrompt::prompt(ctx)` so the
+preview's `Context::prompt` cannot shadow it. Only synthetic user, notice
+and token outcomes reach the tests. No exported callback runs.
