@@ -38,14 +38,22 @@ def read_exports(path):
     for line in result.stdout.splitlines():
         if "pam_sm_" not in line:
             continue
-        fields = line.split(maxsplit=7)
-        if len(fields) != 8:
+        fields = line.split(maxsplit=6)
+        if len(fields) != 7:
             raise ValueError(f"malformed PAM symbol: {line}")
-        kind, binding, visibility, index, name = fields[3:]
-        if not name.startswith("pam_sm_"):
+        kind, binding, visibility, tail = fields[3:]
+        # GNU readelf may insert [attributes] before Ndx. Only one space
+        # separates Ndx from the name, which can itself start with spaces.
+        match = re.fullmatch(r"(\[[^]]*\]\s+)?(\S+) (.*)", tail)
+        if not match:
+            raise ValueError(f"malformed PAM symbol: {line}")
+        attributes, index, name = match.groups()
+        if not name.lstrip().startswith("pam_sm_"):
             continue
         if index == "UND" or binding == "LOCAL" or visibility in ("HIDDEN", "INTERNAL"):
             continue
+        if attributes or name[0].isspace():
+            raise ValueError(f"malformed PAM symbol: {line}")
         if kind != "FUNC" or binding != "GLOBAL" or visibility != "DEFAULT":
             raise ValueError(f"unexpected PAM symbol: {line}")
         exports.append(name)

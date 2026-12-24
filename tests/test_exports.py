@@ -166,7 +166,13 @@ class ExportTests(unittest.TestCase):
 
     def test_compare_matches_reordered_individual_hooks_and_handles_paths(self):
         names = ("pam_sm_setcred", "pam_sm_acct_mgmt")
-        results = [output(symbols(*names)), output(symbols(*reversed(names)))]
+        unrelated = symbols("other_pam_sm_hook").replace(
+            "DEFAULT", "DEFAULT [VARIANT_PCS]"
+        )
+        results = [
+            output(symbols(*names) + unrelated),
+            output(symbols(*reversed(names))),
+        ]
         paths = ("@old build.so", "-new build.so")
         with (
             chdir(self.directory),
@@ -205,11 +211,16 @@ class ExportTests(unittest.TestCase):
     def test_compare_rejects_invalid_inventory_or_tool_failure_on_either_side(self):
         name = "pam_sm_authenticate"
         rows = symbols(name)
+        annotated = symbols("pam_sm_setcred").replace(
+            "DEFAULT", "DEFAULT [VARIANT_PCS]"
+        )
         for failure, detail in (
             (output(""), "no PAM exports"),
             (output(symbols(name, name)), "duplicate"),
             (output(symbols(name, "pam_sm_other")), "pam_sm_other"),
             (output(symbols(name + "@@VER")), "@@VER"),
+            (output(symbols(" " + name)), "malformed"),
+            (output(rows + annotated), "VARIANT_PCS"),
             (output(symbols(name + " extra")), "extra"),
             (output(rows + "bad pam_sm_setcred\n"), "pam_sm_setcred"),
             (output(rows.replace("FUNC", "OBJECT")), "OBJECT"),
