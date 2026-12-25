@@ -1,9 +1,29 @@
 # Migrate a service module to Pamlume v0.1.0
 
 Save your current consumer revision, exact dependency pin, lockfile and
-known-good artifact. Inventory the PAM symbols the stack actually calls,
-including hooks supplied by defaults. For each one, record expected
-statuses, prompts, side effects and fallback behavior before porting.
+known-good artifact.
+
+## Inspect the original module
+
+You can use the [export checker](../README.md#listing-one-build) from
+a current Pamlume checkout while keeping your consumer pinned to v0.1.0.
+The v0.1.0 tag predates the checker. From the checkout root, pass the
+path to your original uninstalled Linux build.
+
+```sh
+python3 -B tests/check_exports.py --list ./before/libmodule.so
+```
+
+For example, `Authentication (partial): pam_sm_setcred` means the
+original exports `pam_sm_setcred` without `pam_sm_authenticate`.
+Registering `Authentication` in Pamlume would add `pam_sm_authenticate`.
+Before selecting that group, decide whether the stack can accept the
+new hook and what it should return.
+
+Export names alone cannot tell you which hooks the stack calls or
+verify their ABI or behavior. For each hook the stack calls, including
+those supplied by defaults, record expected statuses, prompts, side
+effects and fallback behavior before porting.
 
 ## Replace the hooks
 
@@ -43,11 +63,9 @@ that `PamHooks::sm_close_session` returns by default.
 
 ## Compare the exports
 
-You can use the [optional checker](../README.md#checking-module-exports)
-from this checkout while keeping your consumer pinned to v0.1.0. The
-v0.1.0 tag predates the checker. From this checkout's root, substitute
-paths to your uninstalled Linux builds, first the original module
-(baseline) and then the port (candidate).
+From the same checkout,
+[compare your uninstalled builds](../README.md#comparing-two-builds).
+Pass the original module (baseline) first and the port (candidate) second.
 
 ```sh
 python3 -B tests/check_exports.py --compare ./before/libmodule.so ./after/libmodule.so

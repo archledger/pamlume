@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Check one module's Linux-PAM exports or compare two modules' hook names
+"""Check or list one module's Linux-PAM exports or compare two modules' hook names
 without loading either file."""
 
 import argparse
@@ -45,6 +45,18 @@ def check(module, expected=None):
     return None
 
 
+def list_exports(module):
+    exports = check(module)
+    if exports is None:
+        return 1
+    for group, hooks in run.ENTRIES.items():
+        present = [hook for hook in hooks if hook in exports]
+        if present:
+            status = "complete" if len(present) == len(hooks) else "partial"
+            print(f"{group} ({status}):", *present)
+    return 0
+
+
 def compare(baseline, candidate):
     before = check(baseline)
     if before is None:
@@ -66,7 +78,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         description=__doc__,
         allow_abbrev=False,
-        usage="%(prog)s MODULE GROUP [GROUP ...]\n       %(prog)s --compare BASELINE CANDIDATE",
+        usage=(
+            "%(prog)s MODULE GROUP [GROUP ...]\n"
+            "       %(prog)s --list MODULE\n"
+            "       %(prog)s --compare BASELINE CANDIDATE"
+        ),
     )
     if argv is None:
         argv = sys.argv[1:]
@@ -77,6 +93,10 @@ def main(argv=None):
         return compare(args.baseline, args.candidate)
 
     parser.add_argument("module", metavar="MODULE", type=Path)
+    if argv and argv[0] == "--list":
+        args = parser.parse_args(argv[1:])
+        return list_exports(args.module)
+
     parser.add_argument(
         "groups",
         metavar="GROUP",

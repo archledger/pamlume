@@ -134,7 +134,8 @@ never retries. Stack controls determine the application result.
 
 This checkout includes an optional checker that reads the dynamic symbol
 table without loading the module. It needs Python 3.10 or later and GNU
-`readelf` at `/usr/bin/readelf`. The v0.1.0 tag predates the checker.
+`readelf` at `/usr/bin/readelf`. The v0.1.0 tag predates both the checker
+and the maintenance example.
 
 If you built the examples above with Cargo's default target directory,
 run this command from the checkout root to check the session example.
@@ -152,11 +153,38 @@ example, pass both groups as separate arguments.
 python3 -B tests/check_exports.py target/debug/examples/libmaintenance.so Account Session
 ```
 
-The maintenance example exports exactly three PAM functions,
-`pam_sm_acct_mgmt`, `pam_sm_open_session` and `pam_sm_close_session`.
-
 If the exports differ, check the
 [build path and group list](docs/troubleshooting.md#missing-file-or-unexpected-exports).
+
+#### Listing one build
+
+Use `--list MODULE` to
+[inspect the original module](docs/migration.md#inspect-the-original-module)
+before choosing groups. Try it offline from the root of this checkout
+with Cargo's default Linux target. Use the default output directory or
+set `CARGO_TARGET_DIR`. The `&&` skips inspection if the build fails.
+
+```sh
+cargo build --example maintenance --locked --offline &&
+  python3 -B tests/check_exports.py --list \
+    "${CARGO_TARGET_DIR:-target}/debug/examples/libmaintenance.so"
+```
+
+```text
+Account (complete): pam_sm_acct_mgmt
+Session (complete): pam_sm_open_session pam_sm_close_session
+```
+
+The checker lists only the names it found and omits absent groups.
+A group is `complete` when every hook appears and `partial` when only
+one hook of a pair appears. In either case, `--list` exits with status 0.
+
+For `--list` and `--compare`, each build must export at least one of the
+six hooks above as a global function with default visibility. Both modes
+accept partial groups but reject duplicate names and unsupported
+`pam_sm_*` exports, including unknown names, versioned symbols and weak
+definitions. If inspection fails, `--list` exits with status 1 and
+prints only a diagnostic on stderr. Status 2 means incorrect usage.
 
 #### Comparing two builds
 
@@ -169,12 +197,6 @@ example adds only `pam_sm_acct_mgmt` and removes nothing.
 python3 -B tests/check_exports.py --compare \
   target/debug/examples/libsession.so target/debug/examples/libmaintenance.so
 ```
-
-Each build must export at least one of the six hooks above as a global
-function with default visibility. The comparison accepts partial groups,
-such as `pam_sm_setcred` alone. It rejects duplicate names and unsupported
-`pam_sm_*` exports, including unknown names, versioned symbols and weak
-definitions.
 
 Exit status 0 means the names match in any order. Status 1 means the
 candidate added or removed names, or inspection failed. Check stderr to
