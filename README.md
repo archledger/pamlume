@@ -1,7 +1,10 @@
 # Pamlume
 
 Pamlume lets a Rust `cdylib` implement selected Linux-PAM service groups.
-Use a full commit pin from GitHub. For v0.1.0, start with the
+[Choose a revision](docs/choosing-a-revision.md) to build a session module,
+try two prompts or replay the historical preview. Pin the full GitHub commit.
+
+For v0.1.0, start with the
 [standalone build and synthetic test](docs/getting-started.md) or
 [migrate an existing module](docs/migration.md).
 

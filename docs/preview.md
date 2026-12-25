@@ -5,6 +5,7 @@ copy. This historical exercise uses the earlier snapshot at `c61a908`.
 Both manifests say `0.1.0`, so identify Pamlume by the full GitHub
 revision. For `0.2.0-rc.1`, see the [module API freeze](compatibility.md)
 and [candidate checks](releasing.md#freeze-the-inputs).
+To try two prompts, use the [candidate example](choosing-a-revision.md#try-the-candidate).
 
 | Pin | What you can try |
 | --- | --- |

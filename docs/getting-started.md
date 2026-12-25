@@ -4,6 +4,9 @@ This exercise builds a shared library, inspects its two PAM entry points
 and tests a decision with synthetic arguments. It never installs or loads
 the module. Do not change PAM policy or use credentials.
 
+To try two prompts or replay the preview, [choose a revision](choosing-a-revision.md)
+before creating the project.
+
 Pamlume is GPL-3.0-or-later and distributed only through GitHub. There
 is no crates.io publication. Pin the exact Git commit and keep
 `publish = false` in this example project.
