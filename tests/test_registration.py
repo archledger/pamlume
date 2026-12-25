@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Check registration, callback borrows and Context traits without linking a PAM module."""
+"""Check registration, callback borrows and trait bounds without linking a PAM module."""
 
 import json
 import subprocess
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+VIEW_TRAITS = ("Clone", "Copy", "Send", "Sync", "std::fmt::Debug", "std::fmt::Display")
 
 
 def primary_lines(diag):
@@ -125,28 +127,44 @@ class RegistrationTests(unittest.TestCase):
         source = f"""
             fn require<T: {trait}>() {{}}
             pub fn check() {{
-                require::<renamed::{ty}>();
+                require::<{ty}>();
             }}
         """
         return self.compile_consumer(source, edition)
 
-    def test_context_rejects_clone_send_and_sync_bounds(self):
-        site = "require::<renamed::Context<'_>>();"
+    def check_rejected_bound(self, edition, trait, ty):
+        with self.subTest(edition=edition, trait=trait, ty=ty):
+            result = self.compile_bound(edition, trait, f"renamed::{ty}")
+            site = f"require::<renamed::{ty}>();"
+            for error in self.errors_at(result, "E0277", site):
+                notes = [
+                    primary_lines(child)
+                    for child in error["children"]
+                    if child["level"] == "note"
+                ]
+                self.assertIn({f"fn require<T: {trait}>() {{}}"}, notes, error)
+
+    def test_trait_bound_controls(self):
         for edition in ("2021", "2024"):
-            for trait in ("Clone", "Send", "Sync"):
-                with self.subTest(edition=edition, trait=trait, ty="Status"):
-                    result = self.compile_bound(edition, trait, "Status")
+            for trait in VIEW_TRAITS:
+                ty = "u8" if trait == "std::fmt::Display" else "renamed::Status"
+                with self.subTest(edition=edition, trait=trait, ty=ty):
+                    result = self.compile_bound(edition, trait, ty)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(result.stderr, "")
-                with self.subTest(edition=edition, trait=trait, ty="Context"):
-                    result = self.compile_bound(edition, trait, "Context<'_>")
-                    for error in self.errors_at(result, "E0277", site):
-                        notes = [
-                            primary_lines(child)
-                            for child in error["children"]
-                            if child["level"] == "note"
-                        ]
-                        self.assertIn({f"fn require<T: {trait}>() {{}}"}, notes, error)
+
+    def test_context_rejects_clone_send_and_sync_bounds(self):
+        for edition in ("2021", "2024"):
+            for trait in ("Clone", "Send", "Sync"):
+                self.check_rejected_bound(edition, trait, "Context<'_>")
+
+    def test_reader_view_bounds(self):
+        for edition in ("2021", "2024"):
+            for trait in VIEW_TRAITS:
+                for view in ("AuthToken", "OldPassword", "NewPassword", "Reply"):
+                    self.check_rejected_bound(edition, trait, f"{view}<'_>")
+            for trait in ("Send", "Sync"):
+                self.check_rejected_bound(edition, trait, "Replies<'_>")
 
     def test_renamed_crate_with_path_and_trailing_comma(self):
         result = self.register("crate::Probe: Account,")
