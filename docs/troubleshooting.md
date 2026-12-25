@@ -50,6 +50,23 @@ use Python 3.10 or later and `rustc` 1.88.0 or later on `PATH`.
 python3 -B -m unittest discover -s tests -p 'test_registration.py'
 ```
 
+## A reader view fails a trait bound
+
+If `rustc` reports `E0277`, look for a trait your helper requires
+when formatting, copying or sharing a value across threads. The
+[registration tests](../tests/test_registration.py) check each bound
+separately.
+
+- `AuthToken`, `OldPassword`, `NewPassword` and `Reply` lack `Clone`,
+  `Copy`, `Debug`, `Display`, `Send` and `Sync`.
+- The `Replies` batch also lacks `Send` and `Sync`.
+- The callback's `Context` lacks `Clone`, `Send` and `Sync`.
+
+Keep the view on the callback thread. Perform the check inside the
+reader and return only an owned, nonsensitive result. Never print or
+retain the [exposed bytes](../README.md#current-authentication-token).
+Their presence or length alone cannot verify identity.
+
 ## A name or symbol is already defined
 
 - If `E0428` names a `pam_sm_*` function, check `export_module!` for
