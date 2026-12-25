@@ -14,8 +14,11 @@ requires explicit review and a fresh
 remains the release and rollback point. The
 [earlier preview](https://github.com/archledger/pamlume/tree/c61a908a2d69adceeb275abcc4bc48938f0ad92e)
 and merged preview have identical `src/` trees. All three manifests say
-`0.1.0`. The untagged candidate uses `0.2.0-rc.1` and needs its
-[own verified GitHub pin](releasing.md#freeze-the-inputs).
+`0.1.0`. The first candidate used `0.2.0-rc.1`. The proposed second
+candidate uses the intended package version `0.2.0` and remains untagged
+and unreleased. The owner has yet to nominate a reviewed commit for
+[comparison](releasing.md#compare-the-public-interface). Verify each
+[exact GitHub pin](releasing.md#freeze-the-inputs) independently.
 
 ## What carries over from v0.1.0
 
