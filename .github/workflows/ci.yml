@@ -55,6 +55,7 @@ jobs:
       - name: Check module exports without loading the examples
         run: |
           python3 -B -m unittest discover -s tests -p 'test_exports.py'
+          python3 -B -m unittest discover -s tests -p 'test_group_exports.py'
           cargo build --examples --locked --offline
           examples="${CARGO_TARGET_DIR:-target}/debug/examples"
           python3 -B tests/check_exports.py "$examples/libauthentication.so" Authentication
