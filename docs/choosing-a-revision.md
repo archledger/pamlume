@@ -25,6 +25,11 @@ Use the [session demo prerequisites](getting-started.md) including Rust
 1.88.0 and the Linux-PAM development library. Start in an empty directory
 outside any workspace. Keep your working v0.1.0 demo and cache separate.
 
+GitHub signed `b882576` with its
+[`web-flow` key](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification).
+The v0.1.0 tag has a different signer. Export `GNUPGHOME` pointing to a new,
+private GnuPG directory for this shell and import GitHub's public key there.
+
 ```bash
 set -eu
 pin=b88257669f782d52f97d2a53c8bbd4aab9f129ac

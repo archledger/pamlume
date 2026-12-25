@@ -4,6 +4,8 @@
 
 - Froze the [default module API](docs/compatibility.md) at the merged
   preview for v0.2.0. This candidate is untagged. Use v0.1.0 for rollback.
+- Added a [revision guide](docs/choosing-a-revision.md) with an offline
+  two-prompt test for the candidate.
 - Added an [offline preview and rollback exercise](docs/preview.md) and
   synthetic compatibility, prompt and password tests.
 - Added [release checks and rollback](docs/releasing.md) for exact Git
