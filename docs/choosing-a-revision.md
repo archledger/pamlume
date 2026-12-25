@@ -1,10 +1,14 @@
 # Choose a Pamlume revision
 
+**0.2.0 is unreleased and untagged.** The proposed second candidate
+awaits [nomination of an exact commit](releasing.md#compare-the-public-interface).
+If you already use v0.1.0, [review the upgrade steps](migration.md#upgrade-and-roll-back).
+
 - **Write a session rule.** Start with the [session demo](getting-started.md).
   It builds against the release and rollback point, [v0.1.0](https://github.com/archledger/pamlume/tree/8982f74df8257ec09bfb69dad43fed0da1899627)
   (`8982f74df8257ec09bfb69dad43fed0da1899627`). The guide came after the tag.
 - **Try two prompts in one conversation.** Use the
-  [untagged 0.2.0-rc.1 example](#try-the-candidate).
+  [fixed 0.2.0-rc.1 example](#try-the-candidate).
   The release predates `Context::converse`.
 - **Replay the earlier comparison.** Follow the [historical walkthrough](preview.md)
   with its original [preview](https://github.com/archledger/pamlume/tree/c61a908a2d69adceeb275abcc4bc48938f0ad92e)
@@ -13,9 +17,10 @@
 
 ## Try the candidate
 
-This [untagged snapshot](https://github.com/archledger/pamlume/tree/b88257669f782d52f97d2a53c8bbd4aab9f129ac)
-of `0.2.0-rc.1` is a fixed example for evaluation. It does not nominate
-or qualify a release candidate. Keep the full GitHub revision even if
+The [candidate comparison](releasing.md#compare-the-public-interface)
+uses `17791b2` for the first candidate. This exercise uses a later
+[untagged snapshot at `b882576`](https://github.com/archledger/pamlume/tree/b88257669f782d52f97d2a53c8bbd4aab9f129ac).
+Both say `0.2.0-rc.1`. Keep the example's full GitHub revision even if
 `main` moves. Use only synthetic inputs. Never install or load a module,
 change PAM policy or supply credentials.
 
@@ -114,6 +119,6 @@ user and display outcomes independently of the two-prompt form.
 
 Switch back to the saved release project and its Cargo cache. Restore
 source, manifest, lockfile and any matching test helpers together.
-Leave the candidate's downstream test and helper in `demo/`. Repeat the
+Leave the example's downstream test and helper in `demo/`. Repeat the
 [release checks](getting-started.md#build-inspect-and-test-offline) with
 the saved lockfile, skipping lockfile generation.
