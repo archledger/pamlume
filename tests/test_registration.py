@@ -123,6 +123,55 @@ class RegistrationTests(unittest.TestCase):
                     result = self.compile_account(edition, value)
                     self.errors_at(result, "E0521", f"require_static({value});")
 
+    def check_reader(self, edition, receiver, call, owned, borrowed):
+        def compile_capture(value):
+            source = f"""
+                pub fn check(reader: &mut renamed::{receiver}<'_>) {{
+                    let mut saved = None;
+                    let _ = reader.{call}|view| {{
+                        saved = Some({value});
+                    }});
+                    let _ = saved.is_some();
+                }}
+            """
+            return self.compile_consumer(source, edition)
+
+        with self.subTest(edition=edition, call=call, value=owned):
+            result = compile_capture(owned)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stderr, "")
+        for value in borrowed:
+            with self.subTest(edition=edition, call=call, value=value):
+                result = compile_capture(value)
+                self.errors_at(result, "E0521", f"saved = Some({value});")
+
+    def test_reader_borrows_cannot_escape(self):
+        single_views = (
+            ("Context", "with_cached_token("),
+            ("Context", "acquire_token(None, "),
+            ("Context", 'prompt(renamed::Echo::Off, c"", '),
+            ("PasswordAccess", "with_cached_old("),
+            ("PasswordAccess", "acquire_old(None, "),
+            ("PasswordAccess", "with_cached_new("),
+            ("PasswordAccess", "acquire_new(None, "),
+        )
+        for edition in ("2021", "2024"):
+            for receiver, call in single_views:
+                self.check_reader(
+                    edition,
+                    receiver,
+                    call,
+                    "view.expose_bytes().is_empty()",
+                    ("view", "view.expose_bytes()"),
+                )
+            self.check_reader(
+                edition,
+                "Context",
+                'converse(&[renamed::Message::EchoOff(c"")], ',
+                "view.get(0).is_some()",
+                ("view", "view.get(0)", "view.get(0).unwrap().expose_bytes()"),
+            )
+
     def compile_bound(self, edition, trait, ty):
         source = f"""
             fn require<T: {trait}>() {{}}
