@@ -50,6 +50,19 @@ use Python 3.10 or later and `rustc` 1.88.0 or later on `PATH`.
 python3 -B -m unittest discover -s tests -p 'test_registration.py'
 ```
 
+## Borrowed data escapes a reader closure
+
+If `E0521` points to an assignment inside a token, password or reply
+reader, check what you're saving in an outer variable. The view and its
+byte slice are valid only for that reader call, even if the variable
+stays inside the PAM callback.
+
+For example, `saved = Some(view.expose_bytes())` saves a borrowed slice.
+Run the check inside the reader and save only its owned, nonsensitive
+outcome. The borrow checker allows byte copies, so take care to keep
+secret bytes out of logs and saved results. See
+`test_reader_borrows_cannot_escape` in the [registration tests](../tests/test_registration.py).
+
 ## A reader view fails a trait bound
 
 If `rustc` reports `E0277`, look for a trait your helper requires
