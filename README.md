@@ -109,6 +109,8 @@ Each method borrows a mutable `Context` and receives `Arguments` by value.
 including duplicates, empty strings and non-UTF-8 bytes. Borrowed inputs last
 one callback. The application owns the transaction. The context cannot be
 cloned, sent or shared. Allow calls to repeat or arrive in any order.
+For `E0521`, see how to
+[keep a decision after the borrow ends](docs/troubleshooting.md#borrowed-data-escapes-the-callback).
 
 The `Context` snapshot methods read each item afresh without prompting.
 Each present value is an owned `CString` snapshot that preserves empty

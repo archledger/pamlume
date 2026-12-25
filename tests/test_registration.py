@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Check export_module! diagnostics without linking or running a PAM module."""
+"""Check registration and callback borrows without linking or running a PAM module."""
 
 import json
 import subprocess
@@ -13,11 +13,27 @@ class RegistrationTests(unittest.TestCase):
     def setUpClass(cls):
         scratch = TemporaryDirectory()
         cls.addClassCleanup(scratch.cleanup)
-        rustc = ["rustc", "--edition=2021", "--emit=metadata", "--out-dir", scratch.name]
+        rustc = ["rustc", "--emit=metadata", "--out-dir", scratch.name]
         library = Path(__file__).resolve().parents[1] / "src/lib.rs"
-        subprocess.run([*rustc, "--crate-name=pamlume", "--crate-type=lib", library], check=True)
-        cls.consumer = [*rustc, "--crate-type=cdylib", "--error-format=json",
-                        "--extern", f"renamed={scratch.name}/libpamlume.rmeta", "-"]
+        lib_args = ["--edition=2021", "--crate-name=pamlume", "--crate-type=lib"]
+        subprocess.run([*rustc, *lib_args, library], check=True, timeout=30)
+        cls.consumer = [
+            *rustc,
+            "--crate-type=cdylib",
+            "--error-format=json",
+            "--extern",
+            f"renamed={scratch.name}/libpamlume.rmeta",
+        ]
+
+    def compile_consumer(self, source, edition="2021"):
+        return subprocess.run(
+            [*self.consumer, f"--edition={edition}", "-"],
+            input=source,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
 
     def register(self, selection):
         source = """
@@ -38,8 +54,7 @@ class RegistrationTests(unittest.TestCase):
                 }
             }
         """ + f"renamed::export_module!({selection});"
-        return subprocess.run(self.consumer, input=source, capture_output=True,
-                              text=True, check=False)
+        return self.compile_consumer(source)
 
     def rejection(self, selection):
         result = self.register(selection)
@@ -48,6 +63,59 @@ class RegistrationTests(unittest.TestCase):
         errors = [d for d in diagnostics if d["level"] == "error" and d["spans"]]
         self.assertTrue(errors, result.stderr)
         return errors
+
+    def compile_account(self, edition, value):
+        source = f"""
+            use renamed::{{Account, AccountFlags, Arguments, Context, Status}};
+            use std::ffi::CStr;
+
+            fn require_static<T: 'static>(_: T) {{}}
+
+            struct Probe;
+            impl Account for Probe {{
+                fn check_account(ctx: &mut Context<'_>, _: AccountFlags, args: Arguments<'_>) -> Status {{
+                    let _service = ctx.service();
+                    let _first: Option<&CStr> = args.as_slice().first().copied();
+                    require_static({value});
+                    Status::PERM_DENIED
+                }}
+            }}
+            renamed::export_module!(Probe: Account);
+        """
+        return self.compile_consumer(source, edition)
+
+    def assert_borrow_rejected(self, result, value):
+        self.assertEqual(result.returncode, 1, result.stderr)
+        errors = []
+        for diag in map(json.loads, result.stderr.splitlines()):
+            if diag["level"] == "failure-note" and "E0521" in diag["message"]:
+                continue
+            self.assertEqual(diag["level"], "error", diag)
+            if diag["code"] is None and not diag["spans"]:
+                self.assertTrue(diag["message"].startswith("aborting due to "), diag)
+                continue
+            self.assertEqual((diag["code"] or {}).get("code"), "E0521", diag)
+            primary = {
+                line["text"].strip()
+                for span in diag["spans"]
+                if span["is_primary"]
+                for line in span["text"]
+            }
+            self.assertEqual(primary, {f"require_static({value});"}, diag)
+            errors.append(diag)
+        self.assertTrue(errors, result.stderr)
+
+    def test_account_callback_borrows_cannot_escape(self):
+        decision = 'args.as_slice() == [c"maintenance"]'
+        for edition in ("2021", "2024"):
+            with self.subTest(edition=edition, value="owned decision"):
+                result = self.compile_account(edition, decision)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, "")
+            for value in ("ctx", "args", "args.as_slice().first().copied()"):
+                with self.subTest(edition=edition, value=value):
+                    result = self.compile_account(edition, value)
+                    self.assert_borrow_rejected(result, value)
 
     def test_renamed_crate_with_path_and_trailing_comma(self):
         result = self.register("crate::Probe: Account,")
