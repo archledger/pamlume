@@ -32,7 +32,9 @@ class GroupExportTests(unittest.TestCase):
             timeout=60,
         )
 
-    def compile_module(self, edition, module, source, *, expect_error=False):
+    def compile_module(
+        self, edition, module, source, *, extern_name="pamlume", expect_error=False
+    ):
         flags = ["--error-format=json"] if expect_error else []
         return subprocess.run(
             [
@@ -41,7 +43,7 @@ class GroupExportTests(unittest.TestCase):
                 "--crate-type=cdylib",
                 *flags,
                 "--extern",
-                f"pamlume={self.library}",
+                f"{extern_name}={self.library}",
                 "-o",
                 module,
                 "-",
@@ -68,6 +70,15 @@ class GroupExportTests(unittest.TestCase):
         self.compile_module(edition, module, run.module_source(groups))
         expected = {name for group in groups for name in run.ENTRIES[group]}
         self.assertEqual(check_exports.inventory(module), expected)
+
+    def test_renamed_dependency_exports_only_session(self):
+        source = (run.CONSUMERS / "session.rs").read_text()
+        expected = set(run.ENTRIES["Session"])
+        for edition in ("2021", "2024"):
+            with self.subTest(edition=edition):
+                module = self.library.with_name(f"{edition}-renamed.so")
+                self.compile_module(edition, module, source, extern_name="renamed")
+                self.assertEqual(check_exports.inventory(module), expected)
 
     def test_disjoint_groups_require_one_registration(self):
         probe = (run.CONSUMERS / "module.rs").read_text()
