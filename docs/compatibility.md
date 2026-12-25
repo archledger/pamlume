@@ -66,6 +66,21 @@ migration. Preserve exhaustive matches on existing enums, including
 exhaustive too. Adding a variant or retrofitting `#[non_exhaustive]` breaks
 consumers. So do new required trait methods or stricter caller obligations.
 
+The [downstream fixture](../tests/consumers/exhaustive.rs) matches every
+variant explicitly. Compiling it in a separate crate catches a new
+`#[non_exhaustive]` attribute that a match inside Pamlume would accept.
+From the checkout root, run the [enum test](../tests/test_registration.py)
+offline with an installed Rust toolchain. It checks consumer editions
+2021 and 2024 and emits only compiler metadata.
+
+```sh
+(cd tests && python3 -B -m unittest test_registration.RegistrationTests.test_exhaustive_module_enums)
+```
+
+If the compiler reports a missing variant, compare the enum with the
+frozen API. Restore the frozen definition for an unintended API change.
+If the fixture omitted an existing variant, add its explicit match arm.
+
 Review even defaulted methods for ambiguity. New inherent methods can
 shadow extensions and glob imports can collide. Use explicit imports and
 qualified calls like `NamePrompt::prompt(ctx)` in the
