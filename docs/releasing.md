@@ -77,15 +77,51 @@ An additive inventory alone cannot establish compatibility.
 
 ## Choose the Irlume reference for F5
 
-Gate 3 requires signed [Irlume v0.19.0](https://github.com/archledger/irlume/tree/91e5346396db82354e63d35207b537bc5b234a45)
-at tag object `514dcde467e40db5ace53bb8c5761e8a357b0f0f` and commit
-`91e5346396db82354e63d35207b537bc5b234a45`. New releases never
-advance the reference automatically. For example,
-[v0.19.1](https://github.com/archledger/irlume/tree/83f4a58e254b8401a0ccefdf3ca40fbeb25ae943)
-predates the fixture changes in [Irlume #1654](https://github.com/archledger/irlume/pull/1654).
-Use the [merged commit](https://github.com/archledger/irlume/commit/8e45bec6959d8471d886bae5c2373fce67b9107d)
-or another exact snapshot for supplemental comparisons only. Keep those
-results separate. They cannot satisfy gate 3 or clear a failed v0.19.0 case.
+After independent approval and merge of this Pamlume change, use
+[Irlume v0.20.0](https://github.com/archledger/irlume/releases/tag/v0.20.0)
+for future gate 3 comparisons. Its signed annotated tag object
+`74849bbf6fb92b27d1274729856203b59b7063cd` peels to commit
+`df2620910a6e6af53a21627cce1b230d5379c835`. New releases never advance
+the reference automatically. Keep F5 paused until the owner nominates a
+Pamlume commit for release.
+
+Irlume v0.20.0 keeps the supported Pamlume v0.1.0 integration and includes
+the fixture changes from [Irlume #1654](https://github.com/archledger/irlume/pull/1654),
+which landed after [v0.19.1](https://github.com/archledger/irlume/tree/83f4a58e254b8401a0ccefdf3ca40fbeb25ae943).
+The [diff from v0.19.0](https://github.com/archledger/irlume/compare/91e5346396db82354e63d35207b537bc5b234a45...df2620910a6e6af53a21627cce1b230d5379c835)
+leaves the sources and tests in `irlume-pam` and `irlume-pam-view`
+unchanged. Only CycloneDX metadata changed in those crates. The workspace
+manifest and lock changed only Irlume versions. The release also changes
+paired camera startup, grouped capture, IR teardown and vision caching.
+CI and packaging now use `models-v2`.
+
+Preserve the original gate 3 failure and hold against signed
+[Irlume v0.19.0](https://github.com/archledger/irlume/tree/91e5346396db82354e63d35207b537bc5b234a45),
+tag object `514dcde467e40db5ace53bb8c5761e8a357b0f0f` and peeled commit
+`91e5346396db82354e63d35207b537bc5b234a45`. Keep comparisons at the
+[#1654 merge](https://github.com/archledger/irlume/commit/8e45bec6959d8471d886bae5c2373fce67b9107d)
+or other exact snapshots separate. These supplemental results cannot
+satisfy gate 3. No later comparison clears a v0.19.0 failure.
+
+At release qualification, repeat the full [gate 3 comparison and rollback](#apply-the-six-gates).
+For each compiler, retest these cases on both pins under matching conditions.
+
+- Run the paired BRIO hot-reopen test in the workspace and in isolation.
+  The fixture now holds the first synthetic IR frame until RGB starts its
+  trailing drain. Check that both probe rings clear.
+- Run TUI mouse parity and the key sweep separately and together. Check
+  the buffered mouse disable and enable bytes, match the exact test
+  inventory and reject control sequences in result lines.
+- Rerun the token-lock suite. Verify that Irlume refuses `disable` after
+  token publication and leaves the PAM stack unchanged. The new simulated
+  `systemctl` timings are diagnostic only.
+- Exercise synthetic lockouts directly through PAM and compare return codes.
+
+For each pin, test a matching set of actual standard, LiteRT-capable and
+add-on Debian packages. Check runtime digests and file modes. The v0.20.0
+offline builder requires Rust 1.88.0 and uses the signed v0.19.0 Debian
+package as a donor. Preseed `models/liveness_vit.onnx` with the quantized
+weight from `models-v2`.
 
 To change the reference, open a Pamlume GitHub pull request updating this
 section with the next proposed Irlume release, its signed annotated tag
@@ -109,7 +145,7 @@ Freeze these inputs before testing and stop on any mismatch.
 | --- | --- |
 | Ordinary merge to `main` in either project | Run normal CI and checks for the risks introduced. A merge alone requires no full F5 rerun and extends no qualification claim. The Irlume reference stays frozen. |
 | New Pamlume commit nominated for release, including a docs-only change or a squash with the same tree | Repeat all candidate checks for that commit, including the paired gate 3 comparison, rollback and independent review. Produce fresh receipts for each scope. Never relabel earlier evidence. |
-| Newly approved Irlume reference | Run a fresh gate 3 comparison and rollback. Retest the failures recorded against the earlier reference. |
+| Newly approved Irlume reference | At the next Pamlume release nomination, run a fresh gate 3 comparison and rollback. Retest the failures recorded against the earlier reference. |
 | Same candidate and approved Irlume reference | Reuse a complete paired result only for its original scope after the independent checks below. |
 | Changed qualification inputs, including dependencies, locks, fixtures, packages, integration, environment or target | Reopen each affected claim and rerun its checks. If the consumer comparison is affected, repeat both sides and rollback under matching conditions. |
 
