@@ -134,8 +134,8 @@ never retries. Stack controls determine the application result.
 
 This checkout includes an optional checker that reads the dynamic symbol
 table without loading the module. It needs Python 3.10 or later and GNU
-`readelf` at `/usr/bin/readelf`. The v0.1.0 tag predates both the checker
-and the maintenance example.
+`readelf` at `/usr/bin/readelf`. The v0.1.0 tag predates the checker,
+the maintenance example and the group export test.
 
 If you built the examples above with Cargo's default target directory,
 run this command from the checkout root to check the session example.
@@ -208,6 +208,18 @@ and the maintenance example returns `IGNORE`.
 
 In the [offline migration walkthrough](docs/migration-walkthrough.md),
 you catch a changed `close_session` result even when all export names match.
+
+#### Checking every group selection
+
+CI builds all 15 nonempty group combinations in Rust editions 2021 and 2024.
+It checks the exact `pam_sm_*` exports without loading the modules or running
+callbacks. To repeat the check from the root of this checkout, use Python
+3.10 or later, GNU `readelf` at `/usr/bin/readelf`, `rustc` 1.88.0 or later
+on `PATH` and the Linux-PAM development files.
+
+```sh
+python3 -B -m unittest discover -s tests -p 'test_group_exports.py'
+```
 
 ## Acquiring a username
 
@@ -522,7 +534,7 @@ The crate uses Rust 2021, requires Rust 1.88.0 or later and has no Rust
 dependencies. Use an unprivileged x86-64 Arch Linux glibc test environment
 with Git, rustup, Rust 1.88.0 and stable (tested with 1.100.1), Cargo,
 rustfmt and Clippy. The runner uses `$HOME/.cargo/bin/rustup` to locate
-installed tools and disables automatic installation. The Python regression
+installed tools and disables automatic installation. The `test_runner.py`
 builds use 1.88.0 in the default Rustup home or stable when `RUSTUP_HOME`
 is set. The runner CLI always uses the explicit `--toolchain` selection.
 Use the standard profiles and no extra build flags.
