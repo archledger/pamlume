@@ -62,6 +62,11 @@ jobs:
           python3 -B tests/check_exports.py "$examples/libsession.so" Session
           python3 -B tests/check_exports.py "$examples/libpassword.so" Password
           python3 -B tests/check_exports.py "$examples/libmaintenance.so" Account Session
+          python3 -B tests/check_exports.py --list "$examples/libmaintenance.so" > "$examples/maintenance.exports"
+          diff -u - "$examples/maintenance.exports" <<'EOF'
+          Account (complete): pam_sm_acct_mgmt
+          Session (complete): pam_sm_open_session pam_sm_close_session
+          EOF
           python3 -B tests/check_exports.py --compare "$examples/libsession.so" "$examples/libsession.so"
           # Inspection errors also exit 1. Require the single expected addition.
           status=0
