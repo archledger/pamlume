@@ -59,6 +59,16 @@ class RegistrationTests(unittest.TestCase):
             timeout=30,
         )
 
+    def test_exhaustive_module_enums(self):
+        fixture = Path(__file__).with_name("consumers") / "exhaustive.rs"
+        source = fixture.read_text(encoding="utf-8")
+        self.assertTrue(source.strip(), "empty exhaustive match fixture")
+        for edition in ("2021", "2024"):
+            with self.subTest(edition=edition):
+                result = self.compile_consumer(source, edition)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, "")
+
     def register(self, selection):
         source = """
             use renamed::{Account, AccountFlags, Arguments, Context, Session, SessionFlags, Status};
