@@ -8,14 +8,17 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 VIEW_TRAITS = ("Clone", "Copy", "Send", "Sync", "std::fmt::Debug", "std::fmt::Display")
+PASSWORD_READERS = (
+    ("with_cached_old(", "OldPassword", "NewPassword"),
+    ("acquire_old(None, ", "OldPassword", "NewPassword"),
+    ("with_cached_new(", "NewPassword", "OldPassword"),
+    ("acquire_new(None, ", "NewPassword", "OldPassword"),
+)
 SINGLE_READERS = (
     ("Context", "with_cached_token("),
     ("Context", "acquire_token(None, "),
     ("Context", 'prompt(renamed::Echo::Off, c"", '),
-    ("PasswordAccess", "with_cached_old("),
-    ("PasswordAccess", "acquire_old(None, "),
-    ("PasswordAccess", "with_cached_new("),
-    ("PasswordAccess", "acquire_new(None, "),
+    *(("PasswordAccess", call) for call, _, _ in PASSWORD_READERS),
 )
 BATCH_READER = ("Context", 'converse(&[renamed::Message::EchoOff(c"")], ')
 
@@ -198,6 +201,25 @@ class RegistrationTests(unittest.TestCase):
                     site = f"let _ = {target}.{call}|_| ctx.service());"
                     result = self.compile_consumer(source.replace(control, site), edition)
                     self.errors_at(result, codes, site)
+
+    def test_password_reader_view_types(self):
+        for edition in ("2021", "2024"):
+            for call, expected, other in PASSWORD_READERS:
+                with self.subTest(edition=edition, call=call):
+                    control = f"let _: renamed::{expected}<'_> = view;"
+                    source = f"""
+                        pub fn check(access: &mut renamed::PasswordAccess<'_>) {{
+                            let _ = access.{call}|view| {{
+                                {control}
+                            }});
+                        }}
+                    """
+                    result = self.compile_consumer(source, edition)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stderr, "")
+                    site = f"let _: renamed::{other}<'_> = view;"
+                    result = self.compile_consumer(source.replace(control, site), edition)
+                    self.errors_at(result, {"E0308"}, site)
 
     def compile_bound(self, edition, trait, ty):
         source = f"""
