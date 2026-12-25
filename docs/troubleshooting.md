@@ -21,6 +21,35 @@ use renamed::{export_module, Arguments, Context, Session, SessionFlags, Status};
 Leave `export_module!(Maintenance: Session);` unchanged, with `Session`
 unqualified. [Build and check the exports offline](getting-started.md#build-inspect-and-test-offline).
 
+## Borrowed data escapes the callback
+
+If `rustc` reports `E0521`, check whether you're passing `ctx`, `args` or
+an argument string to code that requires `'static`. Keep the `Context`,
+`Arguments` and borrowed strings inside the callback. You receive
+`Arguments` by value, but it borrows the strings.
+`args.as_slice().first().copied()` copies only the `&CStr` reference
+without extending its lifetime.
+
+If you need the result later, call `maintenance_requested(&args)` in the
+callback and keep the owned `bool`. It is true only when `maintenance` is
+the sole argument.
+
+```rust
+pub fn maintenance_requested(args: &pamlume::Arguments<'_>) -> bool {
+    args.as_slice() == [c"maintenance"]
+}
+```
+
+The [registration tests](../tests/test_registration.py) check that a
+function requiring `T: 'static` accepts this `bool` and rejects all three
+borrowed inputs in Rust editions 2021 and 2024. They run `rustc` without
+linking or loading a module. From the root of a current Pamlume checkout,
+use Python 3.10 or later and `rustc` 1.88.0 or later on `PATH`.
+
+```sh
+python3 -B -m unittest discover -s tests -p 'test_registration.py'
+```
+
 ## A name or symbol is already defined
 
 - If `E0428` names a `pam_sm_*` function, check `export_module!` for
