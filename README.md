@@ -221,6 +221,11 @@ on `PATH` and the Linux-PAM development files.
 python3 -B -m unittest discover -s tests -p 'test_group_exports.py'
 ```
 
+In both editions, the command also builds a `Session` module that
+[imports Pamlume as `renamed`](docs/troubleshooting.md#unresolved-import-after-renaming-pamlume).
+Without loading the module, it checks that the only `pam_sm_*` exports
+are `pam_sm_open_session` and `pam_sm_close_session`.
+
 The same command checks that the build rejects two `export_module!` calls
 in one `cdylib`, even when they share no groups. It covers calls in the
 same scope and in sibling Rust modules.
