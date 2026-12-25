@@ -1,11 +1,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Check registration and callback borrows without linking or running a PAM module."""
+"""Check registration, callback borrows and Context traits without linking a PAM module."""
 
 import json
 import subprocess
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+
+def primary_lines(diag):
+    return {
+        line["text"].strip()
+        for span in diag["spans"]
+        if span["is_primary"]
+        for line in span["text"]
+    }
 
 
 class RegistrationTests(unittest.TestCase):
@@ -84,26 +93,21 @@ class RegistrationTests(unittest.TestCase):
         """
         return self.compile_consumer(source, edition)
 
-    def assert_borrow_rejected(self, result, value):
+    def errors_at(self, result, code, site):
         self.assertEqual(result.returncode, 1, result.stderr)
         errors = []
         for diag in map(json.loads, result.stderr.splitlines()):
-            if diag["level"] == "failure-note" and "E0521" in diag["message"]:
+            if diag["level"] == "failure-note" and code in diag["message"]:
                 continue
             self.assertEqual(diag["level"], "error", diag)
             if diag["code"] is None and not diag["spans"]:
                 self.assertTrue(diag["message"].startswith("aborting due to "), diag)
                 continue
-            self.assertEqual((diag["code"] or {}).get("code"), "E0521", diag)
-            primary = {
-                line["text"].strip()
-                for span in diag["spans"]
-                if span["is_primary"]
-                for line in span["text"]
-            }
-            self.assertEqual(primary, {f"require_static({value});"}, diag)
+            self.assertEqual((diag["code"] or {}).get("code"), code, diag)
+            self.assertEqual(primary_lines(diag), {site}, diag)
             errors.append(diag)
         self.assertTrue(errors, result.stderr)
+        return errors
 
     def test_account_callback_borrows_cannot_escape(self):
         decision = 'args.as_slice() == [c"maintenance"]'
@@ -115,7 +119,34 @@ class RegistrationTests(unittest.TestCase):
             for value in ("ctx", "args", "args.as_slice().first().copied()"):
                 with self.subTest(edition=edition, value=value):
                     result = self.compile_account(edition, value)
-                    self.assert_borrow_rejected(result, value)
+                    self.errors_at(result, "E0521", f"require_static({value});")
+
+    def compile_bound(self, edition, trait, ty):
+        source = f"""
+            fn require<T: {trait}>() {{}}
+            pub fn check() {{
+                require::<renamed::{ty}>();
+            }}
+        """
+        return self.compile_consumer(source, edition)
+
+    def test_context_rejects_clone_send_and_sync_bounds(self):
+        site = "require::<renamed::Context<'_>>();"
+        for edition in ("2021", "2024"):
+            for trait in ("Clone", "Send", "Sync"):
+                with self.subTest(edition=edition, trait=trait, ty="Status"):
+                    result = self.compile_bound(edition, trait, "Status")
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stderr, "")
+                with self.subTest(edition=edition, trait=trait, ty="Context"):
+                    result = self.compile_bound(edition, trait, "Context<'_>")
+                    for error in self.errors_at(result, "E0277", site):
+                        notes = [
+                            primary_lines(child)
+                            for child in error["children"]
+                            if child["level"] == "note"
+                        ]
+                        self.assertIn({f"fn require<T: {trait}>() {{}}"}, notes, error)
 
     def test_renamed_crate_with_path_and_trailing_comma(self):
         result = self.register("crate::Probe: Account,")
