@@ -91,7 +91,7 @@ class ExportTests(unittest.TestCase):
         result = subprocess.CompletedProcess([], 0, symbols("pam_sm_acct_mgmt"), "")
         command = ["/usr/bin/readelf", "--wide", "--dyn-syms"]
         with chdir(self.directory):
-            for name in ("@module.so", "-module.so", "module file.so"):
+            for name in ("@module.so", "-module.so", "module file.so", "--list"):
                 Path(name).touch()
                 with (
                     self.subTest(name=name),
@@ -106,10 +106,11 @@ class ExportTests(unittest.TestCase):
     def test_missing_file_and_directory_stop_before_inspection(self):
         with patch("subprocess.run") as readelf:
             for path in (self.directory / "missing.so", self.directory):
-                with self.subTest(path=path):
-                    error = self.invoke(path, "Account", status=1)
-                    self.assertIn("regular file", error)
-                    self.assertIn(str(path), error)
+                for args in ((path, "Account"), ("--list", path)):
+                    with self.subTest(args=args):
+                        error = self.invoke(*args, status=1)
+                        self.assertIn("regular file", error)
+                        self.assertIn(str(path), error)
             readelf.assert_not_called()
 
     def test_rejects_mismatched_or_invalid_exports(self):
@@ -147,12 +148,21 @@ class ExportTests(unittest.TestCase):
                 self.assertIn("readelf", error)
                 self.assertIn(detail, error)
 
-    def test_compare_usage_and_mixed_modes(self):
+    def test_usage_and_mixed_modes(self):
         help_text = self.invoke("--help")
         self.assertIn("MODULE GROUP", help_text)
         self.assertIn("--compare BASELINE CANDIDATE", help_text)
+        self.assertIn("--list MODULE", help_text)
         with patch("subprocess.run") as readelf:
             for args in (
+                ("--list",),
+                ("--list", self.module, "Account"),
+                ("--list", self.module, self.candidate),
+                ("--list", "--list", self.module),
+                ("--list", "--compare", self.module, self.candidate),
+                ("--compare", self.module, "--list", self.candidate),
+                (self.module, "--list", "Account"),
+                ("--lis", self.module),
                 ("--compare",),
                 ("--compare", self.module),
                 ("--compare", self.module, self.candidate, "Account"),
@@ -163,6 +173,38 @@ class ExportTests(unittest.TestCase):
                 with self.subTest(args=args):
                     self.invoke(*args, status=2)
             readelf.assert_not_called()
+
+    def test_list_orders_groups_and_hooks_independently_of_symbol_order(self):
+        names = (
+            "pam_sm_close_session",
+            "pam_sm_setcred",
+            "pam_sm_open_session",
+            "pam_sm_acct_mgmt",
+            "pam_sm_chauthtok",
+        )
+        for order in (names, names[::-1]):
+            with (
+                self.subTest(order=order),
+                patch("subprocess.run", return_value=output(symbols(*order))) as tool,
+            ):
+                self.assertEqual(
+                    self.invoke("--list", self.module),
+                    "Authentication (partial): pam_sm_setcred\n"
+                    "Account (complete): pam_sm_acct_mgmt\n"
+                    "Session (complete): pam_sm_open_session pam_sm_close_session\n"
+                    "Password (complete): pam_sm_chauthtok\n",
+                )
+                tool.assert_called_once()
+
+    def test_list_shows_only_defined_hooks_for_option_like_filename(self):
+        rows = symbols("pam_sm_close_session")
+        rows += symbols("pam_sm_open_session").replace("12", "UND")
+        with chdir(self.directory), patch("subprocess.run", return_value=output(rows)):
+            Path("-module.so").touch()
+            self.assertEqual(
+                self.invoke("--list", "--", "-module.so"),
+                "Session (partial): pam_sm_close_session\n",
+            )
 
     def test_compare_matches_reordered_individual_hooks_and_handles_paths(self):
         names = ("pam_sm_setcred", "pam_sm_acct_mgmt")
@@ -208,7 +250,7 @@ class ExportTests(unittest.TestCase):
                 error = self.invoke("--compare", self.module, self.candidate, status=1)
                 self.assertEqual(error, expected)
 
-    def test_compare_rejects_invalid_inventory_or_tool_failure_on_either_side(self):
+    def test_list_and_compare_reject_invalid_inventory_or_tool_failure(self):
         name = "pam_sm_authenticate"
         rows = symbols(name)
         annotated = symbols("pam_sm_setcred").replace(
@@ -233,6 +275,13 @@ class ExportTests(unittest.TestCase):
                 "bad ELF",
             ),
         ):
+            with (
+                self.subTest(mode="--list", detail=detail),
+                patch("subprocess.run", side_effect=[failure]),
+            ):
+                error = self.invoke("--list", self.module, status=1)
+                self.assertIn(str(self.module), error)
+                self.assertIn(detail, error)
             for index, path in enumerate((self.module, self.candidate)):
                 results = [output(rows), output(rows)]
                 results[index] = failure
