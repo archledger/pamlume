@@ -63,6 +63,26 @@ outcome. The borrow checker allows byte copies, so take care to keep
 secret bytes out of logs and saved results. See
 `test_reader_borrows_cannot_escape` in the [registration tests](../tests/test_registration.py).
 
+## A reader tries to borrow the same context again
+
+If `rustc` reports `E0500` or `E0501`, check for a call like
+`ctx.service()` inside a token, password or reply reader. The reader
+call needs exclusive access to that `Context`. Call `ctx.service()`
+after the reader returns. The `PasswordAccess` from `ctx.password()?`
+keeps that borrow until its last use, so finish all calls on it first.
+
+## A password reader gets the wrong view type
+
+If `E0308` names both password types, check the type your helper or
+local variable expects. Match it to the method that calls the reader.
+
+- `with_cached_old` and `acquire_old` pass `OldPassword`.
+- `with_cached_new` and `acquire_new` pass `NewPassword`.
+
+Rust checks the view type at compile time. Check the
+[password changes table](../README.md#password-changes) separately
+to see which methods the current phase permits.
+
 ## A reader view fails a trait bound
 
 If `rustc` reports `E0277`, look for a trait your helper requires
