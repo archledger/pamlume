@@ -131,7 +131,7 @@ class RegistrationTests(unittest.TestCase):
                     let _ = reader.{call}|view| {{
                         saved = Some({value});
                     }});
-                    let _ = saved;
+                    let _ = saved.is_some();
                 }}
             """
             return self.compile_consumer(source, edition)
