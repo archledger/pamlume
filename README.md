@@ -221,6 +221,10 @@ on `PATH` and the Linux-PAM development files.
 python3 -B -m unittest discover -s tests -p 'test_group_exports.py'
 ```
 
+The same command checks that the build rejects two `export_module!` calls
+in one `cdylib`, even when they share no groups. It covers calls in the
+same scope and in sibling Rust modules.
+
 ## Acquiring a username
 
 Use `ctx.cached_user()` to inspect the cache. When a module needs a name,
