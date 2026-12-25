@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Check linked PAM exports for every group selection without loading modules."""
 
+import json
 import subprocess
 import unittest
 from itertools import combinations
@@ -12,12 +13,11 @@ import run
 
 
 class GroupExportTests(unittest.TestCase):
-    def test_only_selected_groups_are_exported(self):
-        groups = ("Authentication", "Account", "Session", "Password")
-        self.assertCountEqual(run.ENTRIES.keys(), groups)
+    @classmethod
+    def setUpClass(cls):
         scratch = TemporaryDirectory()
-        self.addCleanup(scratch.cleanup)
-        library = Path(scratch.name) / "libpamlume.rlib"
+        cls.addClassCleanup(scratch.cleanup)
+        cls.library = Path(scratch.name) / "libpamlume.rlib"
         subprocess.run(
             [
                 "rustc",
@@ -26,36 +26,76 @@ class GroupExportTests(unittest.TestCase):
                 "--crate-type=rlib",
                 run.ROOT / "src/lib.rs",
                 "-o",
-                library,
+                cls.library,
             ],
             check=True,
             timeout=60,
         )
 
-        for edition, order in (("2021", groups), ("2024", groups[::-1])):
-            for size in range(1, len(order) + 1):
-                for selected in combinations(order, size):
-                    with self.subTest(edition=edition, groups=selected):
-                        self.check_module(library, edition, selected)
-
-    def check_module(self, library, edition, groups):
-        module = library.with_name(f"{edition}-{'-'.join(groups)}.so")
-        subprocess.run(
+    def compile_module(self, edition, module, source, *, expect_error=False):
+        flags = ["--error-format=json"] if expect_error else []
+        return subprocess.run(
             [
                 "rustc",
                 f"--edition={edition}",
                 "--crate-type=cdylib",
+                *flags,
                 "--extern",
-                f"pamlume={library}",
+                f"pamlume={self.library}",
                 "-o",
                 module,
                 "-",
             ],
             cwd=run.CONSUMERS,
-            input=run.module_source(groups),
+            input=source,
             text=True,
-            check=True,
+            capture_output=expect_error,
+            check=not expect_error,
             timeout=60,
         )
+
+    def test_only_selected_groups_are_exported(self):
+        groups = ("Authentication", "Account", "Session", "Password")
+        self.assertCountEqual(run.ENTRIES.keys(), groups)
+        for edition, order in (("2021", groups), ("2024", groups[::-1])):
+            for size in range(1, len(order) + 1):
+                for selected in combinations(order, size):
+                    with self.subTest(edition=edition, groups=selected):
+                        self.check_module(edition, selected)
+
+    def check_module(self, edition, groups):
+        module = self.library.with_name(f"{edition}-{'-'.join(groups)}.so")
+        self.compile_module(edition, module, run.module_source(groups))
         expected = {name for group in groups for name in run.ENTRIES[group]}
         self.assertEqual(check_exports.inventory(module), expected)
+
+    def test_disjoint_groups_require_one_registration(self):
+        probe = (run.CONSUMERS / "module.rs").read_text()
+        account = "pamlume::export_module!(crate::Probe: Account);"
+        session = "pamlume::export_module!(crate::Probe: Session);"
+        for edition in ("2021", "2024"):
+            for scope, calls in (
+                ("same", f"{account}\n{session}"),
+                ("siblings", f"mod a {{ {account} }}\nmod b {{ {session} }}"),
+            ):
+                with self.subTest(edition=edition, scope=scope):
+                    module = self.library.with_name(f"{edition}-{scope}.so")
+                    result = self.compile_module(
+                        edition, module, f"{probe}\n{calls}\n", expect_error=True
+                    )
+                    self.assert_duplicate_registration(result)
+
+    def assert_duplicate_registration(self, result):
+        self.assertEqual(result.returncode, 1, result.stderr)
+        errors = []
+        for diagnostic in map(json.loads, result.stderr.splitlines()):
+            if not diagnostic["level"].startswith("error"):
+                continue
+            message = diagnostic["message"]
+            spans = diagnostic["spans"]
+            if not spans and message.startswith("aborting due to "):
+                continue
+            self.assertTrue(any(span["is_primary"] for span in spans), result.stderr)
+            errors.append(message)
+        expected = f"symbol `{run.MARKER}` is already defined"
+        self.assertEqual(errors, [expected], result.stderr)
