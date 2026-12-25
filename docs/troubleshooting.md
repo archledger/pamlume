@@ -67,3 +67,5 @@ From the Pamlume checkout, pass that path to the
 [export checker](../README.md#checking-module-exports). Give each group
 in `export_module!` once as a separate argument. Passing just `Session`
 for maintenance leaves `pam_sm_acct_mgmt` out of the expected list.
+[Reproduce and fix this mismatch](multi-group-testing.md#find-a-missing-group-in-the-export-check)
+without changing the module.
