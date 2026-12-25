@@ -1,7 +1,12 @@
 # Migrate a service module to Pamlume v0.1.0
 
+Already on v0.1.0? See [how to prepare for 0.2.0](#upgrade-and-roll-back).
+The port below targets v0.1.0, the only release and rollback point.
 Save your current consumer revision, exact dependency pin, lockfile and
-known-good artifact.
+known-good artifact. Use the [verified Git pin and offline build](getting-started.md)
+with Rust 1.88.0 or stable, consumer edition 2021 or 2024, Linux-PAM and
+the system C runtime. Check the [platform limits](support.md#v010),
+[caller obligations](../SECURITY.md) and GPL-3.0-or-later terms.
 
 ## Inspect the original module
 
@@ -89,7 +94,7 @@ Status 2 means incorrect usage.
   `acquire_token` check only the cache, `info` and `error` skip display,
   and `warning` still logs. Distinguish silence, absence, pending input
   and errors. There is no automatic retry. Never log sensitive data.
-- Check credential operations and both password phases. Current token
+- Check credential operations and both password phases. In v0.1.0, current token
   access is limited to `authenticate`. Old and password-change tokens,
   general conversation, environment enumeration and application bindings
   are unavailable. Stop the port if it relies on a missing facility.
@@ -105,18 +110,58 @@ Status 2 means incorrect usage.
 
 ## Upgrade and roll back
 
-Use the [verified Git pin and offline build](getting-started.md) with
-Rust 1.88.0 or stable, consumer edition 2021 or 2024, Linux-PAM and the
-system C runtime. Check the [exact platform limits](support.md#v010) and
-[caller obligations](../SECURITY.md). Review GPL-3.0-or-later terms.
+**0.2.0 is unreleased and untagged.** The second candidate awaits
+[nomination](releasing.md#compare-the-public-interface). Keep your v0.1.0
+source, manifest, lockfile, test helpers, clean Cargo cache and built
+module together. Work in a separate copy.
 
-For each upgrade verify the new signed tag, change the full Git revision,
-run `cargo fetch` during preparation and review the lockfile diff. Commit
-the manifest and lockfile together. Rebuild with `--locked --offline`,
-compare the selected exports and repeat synthetic tests. Run any native
-comparisons only in disposable offline guests with private policies.
+### Review your v0.1.0 callbacks
 
-If behavior changes unexpectedly, restore the prior consumer source,
-manifest pin and matching lockfile together. Use the retained cache to
-rebuild with the prior toolchain and `--locked --offline`. Repeat the
-same checks against the known-good result before continuing.
+The [four service traits](compatibility.md#what-carries-over-from-v010),
+six callback signatures and `export_module!` syntax carry over. Keep
+every method of each selected group. Default features are unchanged.
+Leave the [experimental client](client-consumer.md) off. Rust 1.88.0
+remains the minimum.
+
+- Check extension traits for `prompt`, `converse` or `password`. New
+  inherent methods on `Context` can shadow them. Call your trait
+  explicitly, as in [`NamePrompt::prompt(ctx)`](../tests/compatibility.rs).
+- Keep context and argument borrows inside the callback. Read reply and
+  token bytes only inside their readers. Preserve empty and non-UTF-8
+  input and distinguish an empty value from a missing one.
+- Before using `converse`, check the application's [reply contract](ownership.md#trusted-application-contract).
+  On success it must supply one slot per message, with non-null strings
+  for inputs and nulls for display messages. On failure or pending input
+  it must free partial results and return no response. Resume pending
+  input only when safe, repeating the whole batch in order on the same
+  handle with the same flags.
+- Use [`Context::password`](../README.md#password-changes) only in
+  `Password::change_token`. Acquire the old password in the preliminary
+  phase and the new one in the update phase. Existing authentication
+  token methods still require `authenticate`.
+
+### Rebuild and compare
+
+1. Once the owner nominates the second candidate for 0.2.0,
+   [verify its signed commit](releasing.md#freeze-the-inputs).
+   For a release, verify the signed tag and its target. In the
+   [consumer manifest](getting-started.md#create-the-consumer), keep
+   `git = "https://github.com/archledger/pamlume"` and set `rev` to the
+   full verified commit. Use the Git pin alone because a `version = "0.1"`
+   constraint would reject `0.2.0`.
+2. Run `cargo fetch` online. Check that Pamlume's entry in the consumer's
+   `Cargo.lock` says `0.2.0` and repeats that commit after both `?rev=`
+   and `#`. Review the diff and commit the manifest and lockfile together.
+3. Take examples and helpers such as [`tests/support/script.rs`](../tests/support/script.rs)
+   from that same commit. Rebuild with `cargo build --release --locked --offline`
+   and [compare the exports](#compare-the-exports) against v0.1.0.
+   Check the ABI separately.
+4. Repeat your [synthetic tests](testing.md) with `--locked --offline`.
+   Compare statuses and side effects for silent, pending, cancelled and
+   repeated calls. Keep native comparisons in disposable offline guests
+   with private policies.
+
+If a check fails, restore the saved source, helpers, manifest and matching
+lockfile together. Rebuild with the saved cache and prior toolchain using
+`--locked --offline`. Repeat the export and policy checks against the
+known-good build.

@@ -1,22 +1,33 @@
 # Changelog
 
-## [0.2.0-rc.1] - Unreleased
+## [0.2.0] - Unreleased
 
-- Froze the [default module API](docs/compatibility.md) at the merged
-  preview for v0.2.0. This candidate is untagged. Use v0.1.0 for rollback.
-- Added a [revision guide](docs/choosing-a-revision.md) with an offline
-  two-prompt test for the candidate.
-- Added an [offline preview and rollback exercise](docs/preview.md) and
-  synthetic compatibility, prompt and password tests.
-- Added [release checks and rollback](docs/releasing.md) for exact Git
-  revisions, including a receipt verifier and an offline library rehearsal.
-- Added `UserSource`, `DisplaySink`, single and batched
-  [conversations](docs/ownership.md) and
-  [phase-specific password access](README.md#password-changes).
-- Added the experimental [`client` feature](docs/client-consumer.md) for
-  synthetic Linux-PAM 1.7.3 transactions. It requires an unsafe start in
-  a private guest and reports the first failure and each cleanup outcome.
-  Default features and module exports are unchanged.
+Cargo names the intended version for a proposed second candidate. It is
+untagged and awaits [nomination of an exact commit](docs/releasing.md#compare-the-public-interface).
+v0.1.0 remains the only release and rollback point.
+
+- Froze the [default module API](docs/compatibility.md). Default features,
+  callback signatures and selected PAM exports carry over from v0.1.0.
+  See the [upgrade guide](docs/migration.md#upgrade-and-roll-back) for
+  method name conflicts and reply handling.
+- Added single prompts, bounded [text conversations](docs/ownership.md)
+  and [phase-specific password access](README.md#password-changes).
+  `UserSource` and `DisplaySink` let [policy tests](docs/testing.md)
+  script username and display outcomes.
+- Added registration diagnostics and compile-time checks of export
+  signatures. The [offline checker](README.md#checking-module-exports)
+  lists, checks and compares hook names without loading the module.
+- Added a [maintenance example](examples/maintenance.rs) combining
+  `Account` and `Session` and a [migration walkthrough](docs/migration-walkthrough.md)
+  that catches a changed result despite matching exports.
+- Expanded tests for all 15 group selections, callback and reader borrows,
+  exhaustive enum matches, mixed prompts and password decisions.
+- Added the experimental [`client` feature](docs/client-consumer.md),
+  disabled by default. Its unsafe start is limited to the synthetic
+  `pamlume-probe` service in a disposable offline Linux-PAM 1.7.3 guest.
+  It reports the first failure and each cleanup outcome.
+- Added a [revision guide](docs/choosing-a-revision.md), a release receipt
+  verifier and an [offline rollback rehearsal](docs/releasing.md#rehearse-the-library-rollback).
 
 ## [0.1.0] - 2026-12-21
 

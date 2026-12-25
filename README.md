@@ -4,15 +4,14 @@ Pamlume lets a Rust `cdylib` implement selected Linux-PAM service groups.
 [Choose a revision](docs/choosing-a-revision.md) to build a session module,
 try two prompts or replay the historical preview. Pin the full GitHub commit.
 
-For v0.1.0, start with the
+**v0.1.0** is the only release and rollback point. Start with the
 [standalone build and synthetic test](docs/getting-started.md) or
 [migrate an existing module](docs/migration.md).
 
-**0.2.0-rc.1** is an untagged release candidate. The
-[default module API is frozen](docs/compatibility.md) for v0.2.0.
-See [how to check the candidate](docs/releasing.md#freeze-the-inputs).
-The [historical preview exercise](docs/preview.md) compares v0.1.0
-with an earlier snapshot and rehearses a return to v0.1.0 offline.
+**0.2.0 is unreleased and untagged.** The [default module API](docs/compatibility.md)
+is frozen. The owner has yet to nominate an exact commit for the
+[second candidate](docs/releasing.md#compare-the-public-interface).
+Read [what changed](CHANGELOG.md) and [how to upgrade from v0.1.0](docs/migration.md#upgrade-and-roll-back).
 
 Pamlume v0.1.0 has runtime evidence for four x86-64 glibc builds.
 Installation and hardware trials with Irlume cover only the Arch and
