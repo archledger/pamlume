@@ -2,6 +2,25 @@
 
 Use these checks on an uninstalled Linux `cdylib`.
 
+## Unresolved import after renaming Pamlume
+
+If the [session demo](getting-started.md#create-the-consumer) reports
+`E0432` (unresolved import `pamlume`) after a Cargo rename, use the new
+dependency key in Rust.
+
+In `Cargo.toml`, edit the existing `[dependencies]` entry. Change the key
+from `pamlume` to `renamed` and add `package = "pamlume"` inside the braces.
+Keep the GitHub URL and exact `rev`. No second dependency is needed.
+
+In `src/lib.rs`, replace the Pamlume import with this line.
+
+```rust
+use renamed::{export_module, Arguments, Context, Session, SessionFlags, Status};
+```
+
+Leave `export_module!(Maintenance: Session);` unchanged, with `Session`
+unqualified. [Build and check the exports offline](getting-started.md#build-inspect-and-test-offline).
+
 ## A name or symbol is already defined
 
 - If `E0428` names a `pam_sm_*` function, check `export_module!` for
