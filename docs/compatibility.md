@@ -69,6 +69,11 @@ consumers. So do new required trait methods or stricter caller obligations.
 The [downstream fixture](../tests/consumers/exhaustive.rs) matches every
 variant explicitly. Compiling it in a separate crate catches a new
 `#[non_exhaustive]` attribute that a match inside Pamlume would accept.
+The match arms use `_` for payloads. The fixture checks their types by
+assigning each tuple variant's constructor to a typed function pointer.
+The `Reply` and `Available` constructors accept a generic `T`. Each
+`Message` constructor accepts `&'a CStr` and returns `Message<'a>`.
+
 From the checkout root, run the [enum test](../tests/test_registration.py)
 offline with an installed Rust toolchain. It checks consumer editions
 2021 and 2024 and emits only compiler metadata.
@@ -78,7 +83,9 @@ offline with an installed Rust toolchain. It checks consumer editions
 ```
 
 If the compiler reports a missing variant, compare the enum with the
-frozen API. Restore the frozen definition for an unintended API change.
+frozen API. For a constructor type mismatch, compare the variant's field
+type and lifetime with the frozen definition and the fixture's signature.
+Restore the frozen definition for an unintended API change.
 If the fixture omitted an existing variant, add its explicit match arm.
 
 Review even defaulted methods for ambiguity. New inherent methods can
