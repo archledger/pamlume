@@ -1,0 +1,23 @@
+name: Improve a guide
+description: Flag a missing step, unclear explanation or incorrect example.
+labels: [documentation]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue will be public.** [Report suspected vulnerabilities privately](https://github.com/archledger/pamlume/security/advisories/new).
+        Use small synthetic examples. Never share real credentials, biometric data, private keys or live host PAM logs, even in private reports.
+  - type: input
+    id: location
+    attributes:
+      label: Which page or section?
+      description: Link to the section or give the file name and heading.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: What could we explain better?
+      description: Tell us where you got stuck. If you have a correction in mind, include it here.
+    validations:
+      required: true

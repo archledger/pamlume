@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability privately
+    url: https://github.com/archledger/pamlume/security/advisories/new
+    about: Send suspected vulnerabilities to the maintainers through GitHub. Use synthetic data only.
