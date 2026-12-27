@@ -4,6 +4,9 @@ Build **Linux-PAM modules in Rust**. Pamlume has no Cargo dependencies. Implemen
 authentication, account checks, password changes or session hooks in one
 `cdylib`. Select the callbacks your module exports with `export_module!`.
 
+[Compare Rust libraries for Linux-PAM](docs/comparison.md) by module
+callbacks, application APIs and packaging.
+
 ## Try a module without installing it
 
 The [maintenance example](examples/maintenance.rs) denies account checks

@@ -9,6 +9,8 @@
   and check license metadata and files in source archives.
 - Add a [Rust session module starter](starter/README.md) with a pinned
   GitHub dependency, offline policy tests and a static check of both exports.
+- [Compare Rust PAM libraries](docs/comparison.md) for module authors
+  and application developers, including what happens if you omit a session hook.
 
 ## [0.2.0](https://github.com/archledger/pamlume/releases/tag/v0.2.0) - 2026-12-27
 
