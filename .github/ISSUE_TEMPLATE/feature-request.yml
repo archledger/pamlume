@@ -1,0 +1,23 @@
+name: Propose a feature
+description: Describe a task you want Pamlume to support.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue will be public.** [Report suspected vulnerabilities privately](https://github.com/archledger/pamlume/security/advisories/new).
+        Use small synthetic examples. Never share real credentials, biometric data, private keys or live host PAM logs, even in private reports.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: How should Pamlume help?
+      description: Give an example of the behavior you want.
+    validations:
+      required: true

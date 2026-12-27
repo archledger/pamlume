@@ -659,6 +659,10 @@ profile, target and header overrides, and rejects Cargo config files in
 the generated project's directory or any parent. Choose a scratch directory
 without such configuration. System build tools are resolved in `/usr/bin`.
 
+## Contributing
+
+[Find a first issue and open a pull request](CONTRIBUTING.md).
+
 ## License
 
 Use this revision under either the [MIT License](LICENSE-MIT) or the

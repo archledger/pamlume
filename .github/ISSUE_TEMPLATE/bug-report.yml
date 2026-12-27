@@ -1,0 +1,43 @@
+name: Report a bug
+description: Show how a build, test or example failed or behaved unexpectedly.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue will be public.** [Report suspected vulnerabilities privately](https://github.com/archledger/pamlume/security/advisories/new).
+        Use small synthetic examples. Never share real credentials, biometric data, private keys or live host PAM logs, even in private reports.
+  - type: input
+    id: revision
+    attributes:
+      label: Pamlume Git revision
+      description: Enter the full commit ID. Different commits can share the same Cargo package version.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Build environment
+      description: Include your Linux distribution, architecture, Rust and Cargo versions, and Linux-PAM version if known.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Describe the smallest example or test that shows the problem. Leave live PAM settings unchanged.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened?
+      description: Summarize the result and any relevant error in your own words.
+    validations:
+      required: true
