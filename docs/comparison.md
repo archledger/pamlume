@@ -35,9 +35,11 @@ Pamlume's [`Arguments::as_slice()`](../src/context.rs) gives your hook
 borrowed C strings with the original bytes, order, empty values and
 duplicates. The other three libraries also pass `&CStr` arguments.
 
-**Need the remote username?** [pam-bindings exposes `RUser`](https://docs.rs/pam-bindings/0.4.0/pam/items/index.html).
-Pamlume's `Context::remote_host()` reads `PAM_RHOST`. This revision has
-no `PAM_RUSER` getter.
+**Need the requesting username?** [pam-bindings exposes `RUser`](https://docs.rs/pam-bindings/0.4.0/pam/items/index.html).
+Pamlume at `2392545` and the v0.2.0 tag have no `PAM_RUSER` getter.
+[This development checkout](compatibility.md#requesting-user-in-development)
+adds `Context::requesting_user()` for the local or remote requester.
+`Context::remote_host()` reads the origin host (`PAM_RHOST`).
 
 ## Call PAM from an application
 

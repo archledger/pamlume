@@ -16,6 +16,9 @@
   Run the new authentication and account example tests in CI.
 - Add a [guide index](docs/README.md) and show how to
   [verify a fresh checkout and run the first offline test](README.md#try-a-module-without-installing-it).
+- Add `Context::requesting_user()` to read `PAM_RUSER` without prompting.
+  Check for [extension methods with the same name](docs/compatibility.md#requesting-user-in-development)
+  before updating your pin.
 
 ## [0.2.0](https://github.com/archledger/pamlume/releases/tag/v0.2.0) - 2026-12-27
 

@@ -43,9 +43,11 @@ Pamlume wraps selected Linux-PAM C entry points and items. It makes no
 authentication, authorization, locality, lockout or fallback decisions.
 
 - **Identity and locality:** `cached_user()`, `acquire_user()`, `service()`,
-  `remote_host()`, `tty()` and `x_display()` return unverified PAM item data.
-  A username lookup never grants access. Treat missing `PAM_RHOST` as unknown
-  origin; never conflate `PAM_TTY` with `PAM_XDISPLAY`.
+  `requesting_user()`, `remote_host()`, `tty()` and `x_display()` return
+  unverified PAM item data. A username lookup never grants access. Keep the
+  target account (`PAM_USER`) separate from the requester (`PAM_RUSER`).
+  Treat a missing requester or origin host (`PAM_RHOST`) as unknown.
+  Never conflate `PAM_TTY` with `PAM_XDISPLAY`.
 - **Secrets and tokens:** `with_cached_token()`, `acquire_token()`,
   `set_token()` and `clear_token()` are restricted to
   `Authentication::authenticate`. `AuthToken` borrows PAM-owned bytes without
