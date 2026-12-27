@@ -23,6 +23,7 @@ include = [
 
 [features]
 client = []
+test-support = []
 
 [[example]]
 name = "session"
