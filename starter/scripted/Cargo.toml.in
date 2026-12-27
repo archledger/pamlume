@@ -11,9 +11,9 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-pamlume = { git = "https://github.com/archledger/pamlume", rev = "2210031a3df1cee5efe251127fc723f89272492c" }
+pamlume = { git = "https://github.com/archledger/pamlume", rev = "644bcc965c947b2978e6d1367cec6323a1e2b213" }
 
 [dev-dependencies]
-pamlume = { git = "https://github.com/archledger/pamlume", rev = "2210031a3df1cee5efe251127fc723f89272492c", features = ["test-support"] }
+pamlume = { git = "https://github.com/archledger/pamlume", rev = "644bcc965c947b2978e6d1367cec6323a1e2b213", features = ["test-support"] }
 
 [workspace]

@@ -180,7 +180,7 @@ class IdentityStarterTests(SessionStarterTests):
 class ScriptedStarterTests(SessionStarterTests):
     flags = ("--scripted",)
     package = "pam_scripted_demo"
-    revision = "2210031a3df1cee5efe251127fc723f89272492c"
+    revision = "644bcc965c947b2978e6d1367cec6323a1e2b213"
     templates = ROOT / "starter/scripted"
     source = templates / "src/lib.rs"
     dev_features = ("test-support",)
