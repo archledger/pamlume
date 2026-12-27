@@ -104,6 +104,10 @@
 #![doc = include_str!("../docs/support.md")]
 #![doc = include_str!("../docs/testing.md")]
 
+// Keep the standalone fixture's imports valid when compiled inside this crate.
+#[cfg(feature = "test-support")]
+extern crate self as pamlume;
+
 #[cfg(feature = "client")]
 pub mod client;
 mod context;
@@ -114,6 +118,11 @@ mod interaction;
 mod module;
 mod native;
 mod status;
+
+/// Scripted user and display interactions for tests with synthetic inputs.
+#[cfg(feature = "test-support")]
+#[path = "../tests/support/script.rs"]
+pub mod test_support;
 
 pub use context::{
     Arguments, AuthToken, Context, ConversationError, Echo, EnvError, Message, MessageOutcome,

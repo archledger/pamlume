@@ -58,6 +58,14 @@ It is absent from v0.1.0 and disabled by default. Review it separately.
 Its unsafe start is limited to the private synthetic `pamlume-probe`
 fixture in a disposable offline Linux-PAM 1.7.3 guest.
 
+## Scripted tests on development pins
+
+Development pins with `test-support` export `pamlume::test_support::{Script, Step}`
+when enabled. The fixture adds no Cargo dependencies and works with Rust 1.88.
+It is outside the frozen default module API and independent of `client`.
+For the v0.2.0 preview, copy the fixture from the pinned source.
+[Set up either style of test](testing.md#script-ordered-interactions).
+
 ## Requesting user in development
 
 This development checkout adds `Context::requesting_user()` after the

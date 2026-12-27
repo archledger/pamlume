@@ -279,11 +279,11 @@ fn consumed(tx: Transaction<Handler>) {
     path.write_text(original)
 
 
-def verify_features(messages, enabled, package):
+def verify_features(messages, expected, package):
     run.require_finished(messages, True)
     crate, = [m for m in messages if m["reason"] == "compiler-artifact"
               and m["target"]["name"] == "pamlume"]
-    if sorted(crate["features"]) != (["client"] if enabled else []):
+    if sorted(crate["features"]) != expected:
         raise ValueError("unexpected feature unification")
     if crate["package_id"] != package["id"]:
         raise ValueError("wrong package revision")
@@ -332,12 +332,14 @@ def matrix(root, args, runtime, revision, link):
     metadata = json.loads(cargo("metadata", *manifest, "--format-version=1", "--all-features").stdout)
     package, = metadata["packages"]
     if (package["name"] != "pamlume" or package["dependencies"]
-            or package["features"] != {"client": []} or package["publish"] != []):
+            or package["features"] != {"client": [], "test-support": []} or package["publish"] != []):
         raise ValueError("unexpected package contract")
-    for options, enabled in (([], False), (["--no-default-features"], False),
-                             (["--features", "client"], True), (["--all-features"], True)):
-        verify_features(build(*manifest, *options), enabled, package)
-    print("ok: locked single package, default/no-default/client/all", flush=True)
+    for options, expected in (([], []), (["--no-default-features"], []),
+                              (["--features", "client"], ["client"]),
+                              (["--features", "test-support"], ["test-support"]),
+                              (["--all-features"], ["client", "test-support"])):
+        verify_features(build(*manifest, *options), expected, package)
+    print("ok: locked single package, default/no-default/client/test-support/all", flush=True)
 
     modules, source = workspace(project, revision, package["version"], link)
     # Cargo refuses a cold file:// cache with --offline. In this disconnected
@@ -354,7 +356,7 @@ def matrix(root, args, runtime, revision, link):
         confinement(cargo, project, app)
         application = ["-p", app, "--features", f"{app}/client"]
         standalone = build(*application)
-        verify_features(standalone, True, dependency)
+        verify_features(standalone, ["client"], dependency)
         consumer, = [p for p in graph["packages"] if p["name"] == app]
         executable = select_application(standalone, consumer["id"], app, target, unified=False)
         worker(runtime, executable)
@@ -368,7 +370,7 @@ def matrix(root, args, runtime, revision, link):
         selection = [flag for name in group for flag in ("-p", name)]
         for enabled in (False, True):
             messages = build(*selection, *(application if enabled else ()))
-            verify_features(messages, enabled, dependency)
+            verify_features(messages, ["client"] if enabled else [], dependency)
             for name, expected in group.items():
                 crate, = [p for p in graph["packages"] if p["name"] == name]
                 library = run.select_cdylib(messages, crate["id"], name, target)

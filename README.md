@@ -100,6 +100,10 @@ for one synthetic Linux-PAM 1.7.3 service in a disposable offline guest.
 It is disabled by default. Read the [unsafe start contract](docs/client-design.md#ownership)
 before enabling it. The v0.1.0 release covers modules only.
 
+On a development pin with `test-support`, you can import `Script` and `Step`
+into your module's tests to script username and display outcomes. Enable
+the feature on your dev dependency. [Test an ordered interaction](docs/testing.md#script-ordered-interactions).
+
 ## Writing a module
 
 Implement every method of each group you select. Call `export_module!` once

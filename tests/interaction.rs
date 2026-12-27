@@ -6,9 +6,13 @@ use UserAcquisition::{Name, Pending, Silent};
 
 #[path = "consumers/decision.rs"]
 mod decision;
+#[cfg(not(feature = "test-support"))]
 #[path = "support/script.rs"]
 mod script;
 use decision::decide;
+#[cfg(feature = "test-support")]
+use pamlume::test_support::{Script, Step};
+#[cfg(not(feature = "test-support"))]
 use script::{Script, Step};
 
 #[test]
@@ -71,6 +75,57 @@ fn display_outcomes_are_independent() {
     assert_eq!(sink.error(c"stop"), Err(Error::Pam(Status::CONV_ERR)));
     assert_eq!(sink.calls(), 2);
     sink.finish();
+}
+
+#[test]
+fn user_and_display_operations_share_one_script() {
+    let mut script = Script::new([
+        Step::User(None, Ok(Pending)),
+        Step::Info(Ok(MessageOutcome::Accepted)),
+        Step::User(Some(c"retry"), Ok(Silent)),
+        Step::Error(Err(Error::UnknownStatus(97))),
+    ]);
+    assert!(matches!(script.acquire_user(None), Ok(Pending)));
+    assert_eq!(script.info(c"notice"), Ok(MessageOutcome::Accepted));
+    assert!(matches!(script.acquire_user(Some(c"retry")), Ok(Silent)));
+    assert_eq!(script.error(c"stop"), Err(Error::UnknownStatus(97)));
+    assert_eq!(script.calls(), 4);
+    script.finish();
+}
+
+fn assert_script_panic(expected: &str, operation: impl FnOnce() + std::panic::UnwindSafe) {
+    let payload = std::panic::catch_unwind(operation).expect_err("expected script to panic");
+    let message = payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str));
+    assert!(message == Some(expected), "unexpected panic diagnostic");
+}
+
+#[test]
+fn diagnostics_omit_synthetic_arguments_and_replies() {
+    assert_script_panic("unexpected operation", || {
+        let mut script = Script::new([Step::Error(Ok(MessageOutcome::Accepted))]);
+        let _ = script.info(c"synthetic-notice");
+    });
+    assert_script_panic("unexpected operation", || {
+        let mut script = Script::new([Step::Info(Ok(MessageOutcome::Accepted))]);
+        let _ = script.error(c"synthetic-error");
+    });
+    let user_step = || {
+        Step::User(
+            Some(c"expected-prompt"),
+            Ok(Name(c"synthetic-name".to_owned())),
+        )
+    };
+    assert_script_panic("unexpected operation", || {
+        let mut script = Script::new([user_step()]);
+        let _ = script.acquire_user(Some(c"submitted-prompt"));
+    });
+    assert_script_panic("extra operation", || {
+        let _ = Script::new([]).info(c"extra-notice");
+    });
+    assert_script_panic("missing operation", || Script::new([user_step()]).finish());
 }
 
 #[test]

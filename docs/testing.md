@@ -56,17 +56,58 @@ Take a `&mut impl UserSource` in the function that decides how to handle a
 name. The module passes its borrowed `Context`. A test can pass a script
 instead. Use `DisplaySink` separately for code that sends notices or errors.
 
-For a downstream integration test, pin the Pamlume GitHub dependency's
-`rev` to a full commit hash that includes `UserSource`, `DisplaySink` and
-`tests/support/script.rs`. The v0.1.0 pin in [Getting started](https://github.com/archledger/pamlume/blob/c3116d54087756558454dd00f1dbd55b85ea58c1/docs/getting-started.md)
-predates all three. Copy `tests/support/script.rs` from that same pinned
-commit into your project's `tests/support/` directory. Save the example
-below as `tests/downstream.rs` and run `cargo test --test downstream`.
+### Use the development feature
 
-The script uses only Pamlume and the standard library. Each instance consumes one
-queue in order. It checks the operation, display style and optional prompt,
-discards submitted message text, and never logs arguments. Supply only
-synthetic inputs. Call `finish()` to catch any unused steps.
+Choose a verified GitHub commit whose `Cargo.toml` lists `test-support`
+under `[features]`. Follow the [revision guide](https://github.com/archledger/pamlume/blob/7c8bccaa20b89e11c97bcfc62f0a25daf1b3716f/docs/choosing-a-revision.md#pin-a-development-commit)
+to get the dependency line with its full commit hash. In your project's
+`Cargo.toml`, use that line under `[dependencies]`. Copy it under
+`[dev-dependencies]` with the same dependency name, Git URL and revision.
+Add `features = ["test-support"]` to the dev entry only. For example,
+replace both occurrences of `VERIFIED_FULL_SHA` with the hash from the guide.
+
+```toml
+[dependencies]
+pamlume = { git = "https://github.com/archledger/pamlume", rev = "VERIFIED_FULL_SHA" }
+
+[dev-dependencies]
+pamlume = { git = "https://github.com/archledger/pamlume", rev = "VERIFIED_FULL_SHA", features = ["test-support"] }
+```
+
+Save the test below as `tests/downstream.rs`. To use the feature, replace
+everything from `mod script` through `use script::{Script, Step};` with
+the following two imports. If you renamed the dependency, use its crate
+name in both imports. You can skip copying the fixture file.
+
+```text
+use pamlume::{DisplaySink, MessageOutcome, Status, UserAcquisition, UserSource};
+use pamlume::test_support::{Script, Step};
+```
+
+Keep fixture imports in your tests. The feature is disabled by default and
+independent of `client`. With Cargo resolvers 2 and 3, a dev entry alone
+enables the fixture when building targets that need dev dependencies, such
+as integration tests. Other selected workspace packages can also enable
+it. Resolver 1 can unify dev features even in ordinary builds.
+[Cargo feature resolution](https://doc.rust-lang.org/cargo/reference/resolver.html#feature-resolver-version-2)
+
+### Use a copied fixture
+
+The v0.1.0 and v0.2.0 tags and the existing starter pins predate the feature.
+If your pin contains `UserSource`, `DisplaySink` and `tests/support/script.rs`,
+copy that file from the same verified revision into your project's
+`tests/support/` directory. Use the complete example below as
+`tests/downstream.rs` with your usual `pamlume` dependency. The
+[v0.1.0 getting-started pin](https://github.com/archledger/pamlume/blob/c3116d54087756558454dd00f1dbd55b85ea58c1/docs/getting-started.md)
+predates both traits and the fixture.
+
+### Run the synthetic test
+
+For either setup, run `cargo fetch` online from the project root to cache
+the dependency and update `Cargo.lock`. Confirm the recorded Git commit
+matches your pin, then run `cargo test --locked --offline --test downstream`.
+Expect one passing test. It checks the decision before and after resuming
+a synthetic username request, then checks the outcomes of two display calls.
 
 ```rust,test_harness
 mod script {
@@ -111,7 +152,13 @@ cache miss returns `Silent` without prompting. Defer pending input only
 when the operation can safely resume on the same handle with the same
 flags and prompt.
 
-The script counts method calls and tests policy logic only. Linking tests
+Each script consumes one queue in order. A wrong operation or optional
+prompt panics with `unexpected operation`. A call after the queue is
+empty panics with `extra operation`. Call `finish()` explicitly to catch
+a skipped step as `missing operation`. The script ignores submitted display
+text and never logs arguments. Use synthetic values for all prompts and
+scripted results. These tests exercise policy decisions without credentials
+or native PAM calls. Linking tests
 still requires the system Linux-PAM development library and C runtime.
 Run `cargo test --locked --offline --test interaction` in Pamlume to test
 the same decision function used in the private guest stack. Only that
