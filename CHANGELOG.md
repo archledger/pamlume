@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Show how to [read both results](docs/client-consumer.md#read-both-results)
+  when opening a synthetic session fails and cleanup follows.
 - Add a [client starter](starter/README.md#client-starter) with six offline
   tests and a synthetic conversation demo. Use `./--client` for a destination
   literally named `--client`.

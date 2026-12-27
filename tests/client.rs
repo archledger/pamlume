@@ -256,10 +256,30 @@ fn session_error_releases_credentials() {
             delete,
             ..Script::default()
         });
-        assert_eq!(tx.open_session().unwrap_err().primary.step, Step::Open);
+        let open = tx.open_session().unwrap_err();
+        assert_eq!(open.primary.step, Step::Open);
+        assert_eq!(open.primary.cause, Cause::Native);
+        assert_eq!(open.primary.native, Some(SESSION_ERR));
+        assert_eq!(open.cleanup.close, Outcome::Uncertain);
+        assert_eq!(open.cleanup.delete, Outcome::Pending);
+
         let err = tx.finish().unwrap_err();
         assert_eq!(err.primary.step, Step::Open);
         assert_eq!(err.primary.native, Some(SESSION_ERR));
+        assert_eq!(err.primary, open.primary);
+        assert_eq!(err.cleanup.close, Outcome::Uncertain);
+        let expected_delete = if delete == SUCCESS {
+            Outcome::Success
+        } else {
+            Outcome::Failed(pamlume::client::Failure {
+                step: Step::Delete,
+                cause: Cause::Native,
+                native: Some(CRED_ERR),
+            })
+        };
+        assert_eq!(err.cleanup.delete, expected_delete);
+        assert_eq!(err.cleanup.end, Outcome::Success);
+        assert_eq!(err.cleanup.dispose, Outcome::Success);
         trace(&[
             Start,
             Auth(0),

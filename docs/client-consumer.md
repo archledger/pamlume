@@ -72,6 +72,20 @@ bytes without NUL. Return `Reply::Cancel` to stop.
    To abandon, `cancel()` consumes the transaction and reports cancellation
    or the earlier failure. Neither path prompts during teardown.
 
+### Read both results
+
+The [`ClientError` example](../src/client.rs) keeps the open error and the
+result of `finish()`. In the two open failure cases below, check
+`cleanup.delete` on the final error to distinguish successful deletion
+from a separate `Step::Delete` failure. Both keep `Step::Open` as primary.
+
+Replay both cases in one [Rust double test](../tests/client.rs) with the
+offline prerequisites above. Expect **1 passed**.
+
+```sh
+cargo test --features client --locked --offline --test client session_error_releases_credentials -- --exact
+```
+
 ## Expected traces
 
 Read each row left to right. Start once successfully unless shown.
