@@ -104,7 +104,8 @@ for one synthetic Linux-PAM 1.7.3 service in a disposable offline guest.
 It is disabled by default. Read the [unsafe start contract](docs/client-design.md#ownership)
 before enabling it. The v0.1.0 release covers modules only.
 You can [try a conversation offline](docs/client-consumer.md#try-a-conversation-offline)
-without starting a transaction.
+or [generate a client starter](starter/README.md#client-starter) to test
+your own handler without starting a transaction.
 
 On a development pin with `test-support`, you can import `Script` and `Step`
 into your module's tests to script username and display outcomes. Enable

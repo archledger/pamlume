@@ -28,6 +28,20 @@ class ArgumentTests(StarterTestCase):
             (),
             ("",),
             ("first", "second"),
+            ("--client",),
+            ("--client", ""),
+            ("--client", "demo", "extra"),
+            ("demo", "--client"),
+            ("--client", "--client"),
+            ("--client", "--client", "demo"),
+            ("--client", "--identity"),
+            ("--identity", "--client"),
+            ("--client", "--scripted"),
+            ("--scripted", "--client"),
+            ("--client", "--identity", "demo"),
+            ("--identity", "--client", "demo"),
+            ("--client", "--scripted", "demo"),
+            ("--scripted", "--client", "demo"),
             ("--identity", ""),
             ("--other", "demo"),
             ("demo", "--identity"),
@@ -48,10 +62,11 @@ class ArgumentTests(StarterTestCase):
                 result = self.create(*args)
                 self.assertEqual(result.returncode, 2)
                 self.assertIn("Usage", result.stderr)
+                self.assertIn("[--identity|--scripted|--client]", result.stderr)
                 self.assertEqual(list(self.directory.iterdir()), [])
 
     def test_explicit_relative_mode_names_create_session_projects(self):
-        for name in ("--identity", "--scripted"):
+        for name in ("--identity", "--scripted", "--client"):
             with self.subTest(name=name):
                 result = self.create(f"./{name}")
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -63,6 +78,8 @@ class ArgumentTests(StarterTestCase):
 
 class SessionStarterTests(StarterTestCase):
     flags = ()
+    entry = "src/lib.rs"
+    features = ()
     dev_features = ()
     package = "pam_session_demo"
     revision = "e2957b9d746d04855aac106c14a64b1ea13499d8"
@@ -80,7 +97,7 @@ class SessionStarterTests(StarterTestCase):
                 "Cargo.lock",
                 ".gitignore",
                 "src",
-                "src/lib.rs",
+                self.entry,
                 "LICENSE-APACHE",
                 "LICENSE-MIT",
             },
@@ -89,7 +106,7 @@ class SessionStarterTests(StarterTestCase):
         for name in ("LICENSE-APACHE", "LICENSE-MIT"):
             self.assertEqual((project / name).read_bytes(), (ROOT / name).read_bytes())
         self.assertEqual(
-            (project / "src/lib.rs").read_bytes(),
+            (project / self.entry).read_bytes(),
             self.source.read_bytes(),
         )
         for name in ("Cargo.toml", "Cargo.lock"):
@@ -113,9 +130,12 @@ class SessionStarterTests(StarterTestCase):
                 "publish": False,
             },
             "workspace": {},
-            "lib": {"crate-type": ["cdylib"]},
             "dependencies": {"pamlume": {"git": GIT, "rev": self.revision}},
         }
+        if self.entry == "src/lib.rs":
+            expected["lib"] = {"crate-type": ["cdylib"]}
+        if self.features:
+            expected["dependencies"]["pamlume"]["features"] = list(self.features)
         if self.dev_features:
             expected["dev-dependencies"] = {
                 "pamlume": {
@@ -184,6 +204,16 @@ class ScriptedStarterTests(SessionStarterTests):
     templates = ROOT / "starter/scripted"
     source = templates / "src/lib.rs"
     dev_features = ("test-support",)
+
+
+class ClientStarterTests(SessionStarterTests):
+    flags = ("--client",)
+    package = "pam_client_demo"
+    revision = "116a643d61171911e3d3d546bd94aa22f4bb90e0"
+    templates = ROOT / "starter/client"
+    entry = "src/main.rs"
+    source = templates / entry
+    features = ("client",)
 
 
 if __name__ == "__main__":

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Add a [client starter](starter/README.md#client-starter) with six offline
+  tests and a synthetic conversation demo. Use `./--client` for a destination
+  literally named `--client`.
 - Show how to [test a client conversation offline](docs/client-consumer.md#try-a-conversation-offline)
   with synthetic messages.
 - Add `Script::new_with_display_text` for [exact display checks](docs/testing.md#check-exact-display-text)

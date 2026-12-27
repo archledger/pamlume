@@ -10,6 +10,10 @@ the module API or adding Cargo dependencies. See the
 
 ## Try a conversation offline
 
+To edit a handler and test it against several batches, generate the
+[client starter](../starter/README.md#client-starter). For a quick check
+in the checkout, run the example below.
+
 The [`Conversation` example](../src/client.rs) calls `respond` directly.
 It checks the order of two synthetic answers, requests a wait for a
 separate prompt and cancels when a prompt changes. It makes no PAM calls.
@@ -128,7 +132,7 @@ python3 -B tests/client.py --toolchain "$T" --profile debug
 python3 -B tests/client.py --toolchain "$T" --profile release
 ```
 
-The client CI steps stop after the Cargo checks. The
+Client CI runs the Cargo checks and the synthetic starter binary. The
 [native comparison](../tests/client.py)
 uses Bubblewrap and separate workers. Never invoke a worker directly.
 Each run primes a fresh Cargo home with `cargo fetch --locked` from a
