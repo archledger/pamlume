@@ -1,6 +1,6 @@
 # Pamlume
 
-Build **Linux-PAM modules in Rust** with zero Cargo dependencies. Implement
+Build **Linux-PAM modules in Rust**. Pamlume has no Cargo dependencies. Implement
 authentication, account checks, password changes or session hooks in one
 `cdylib`. Select the callbacks your module exports with `export_module!`.
 
@@ -18,6 +18,27 @@ cargo test --example maintenance --locked --offline
 The tests call the Rust policy directly. They require no credentials or
 changes to your PAM configuration. [Walk through the results](docs/multi-group-testing.md)
 or [inspect the exported callbacks](#checking-module-exports).
+
+## Start your own session module
+
+The [session starter](starter/README.md) creates a separate project with
+Pamlume as its only dependency. From the root of a
+[clean, verified GitHub checkout](docs/choosing-a-revision.md#pin-a-development-commit),
+use a new directory beside it. Only the first fetch needs GitHub.
+
+```sh
+(
+    set -eu
+    sh starter/create.sh ../pam-session
+    cd ../pam-session
+    cargo fetch --locked
+    cargo test --lib --locked --offline
+    cargo build --locked --offline
+)
+```
+
+Expect three passing tests. Edit `../pam-session/src/lib.rs` to change
+the rule. Use synthetic inputs only. Never install or load the module.
 
 ## Choose a revision
 
