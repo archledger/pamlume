@@ -70,6 +70,7 @@ class ArgumentTests(StarterTestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertEqual(result.stdout, "")
                 self.assertIn(USAGE, result.stderr)
+                self.assertEqual(result.stderr.count(str(SCRIPT)), 1)
                 self.assertIn("--help", result.stderr)
                 self.assertEqual(list(self.directory.iterdir()), [])
 

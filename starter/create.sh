@@ -53,7 +53,7 @@ if [ "$#" -ne 1 ] || [ -z "$1" ] || [ "$1" = "-h" ] || [ "$1" = "--help" ] ||
     [ "$1" = "--identity" ] ||
     [ "$1" = "--scripted" ] || [ "$1" = "--client" ] || [ "$1" = "--password" ]; then
     usage >&2
-    printf 'Run sh %s --help for starter choices.\n' "$0" >&2
+    printf 'Run the generator with --help alone for starter choices.\n' >&2
     exit 2
 fi
 
