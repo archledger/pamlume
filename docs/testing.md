@@ -26,14 +26,20 @@ triggers a failure. Neither policy grants access based on an unverified name.
 Cargo compiles the callback adapters. Actual PAM reads, callback dispatch
 and stack decisions are outside these tests.
 
-To run the same example downstream, copy the linked file into a separate
+To start a standalone module from this policy, run
+`sh starter/create.sh --identity ../pam-identity` in a checkout containing
+the identity starter. It copies the policy and its three tests into
+`../pam-identity/src/lib.rs`. From that project, run `cargo fetch --locked`
+once, then `cargo test --lib --locked --offline`.
+
+To run it as a downstream integration test, copy the linked file into a separate
 copy of your module project as `tests/identity_policy.rs`. Use a Pamlume
 GitHub dependency with both getters. The tested `rev` is
 `b3aaae52836bb45b78f328f9b026af2f0034b832`. The v0.2.0 tag and default
 starter pin predate `requesting_user()`. If you change the pin in
 `Cargo.toml`, run `cargo fetch` while connected to update the lockfile and
-cache the dependency. With the locked dependency cached, run the same
-offline command from your module root.
+cache the dependency. From your module root, run
+`cargo test --locked --offline --test identity_policy`.
 
 To test your own rule, put the input fields and decision function beside
 your callback in `src/lib.rs`. Have the callback pass its owned lookup

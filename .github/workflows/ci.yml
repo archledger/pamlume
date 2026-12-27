@@ -99,22 +99,30 @@ jobs:
           CARGO_HOME="$build_dir/cargo" CARGO_TARGET_DIR="$build_dir/target" \
             cargo build --all-features --locked --offline
 
-      - name: Test and build the standalone session starter
+      - name: Test and build the standalone session and identity starters
         run: |
           set -eu
           python3 -B tests/test_starter.py
           sh starter/create.sh "$RUNNER_TEMP/pam-session"
-          cd "$RUNNER_TEMP/pam-session"
-          export CARGO_HOME="$RUNNER_TEMP/starter-cargo"
-          export CARGO_TARGET_DIR="$RUNNER_TEMP/starter-target"
-          cargo fetch --locked
-          export CARGO_NET_OFFLINE=true
-          cargo fmt --all -- --check
-          cargo clippy --all-targets --locked --offline -- -D warnings -D missing_docs
-          cargo test --lib --locked --offline
-          cargo build --locked --offline
-          python3 -B "$GITHUB_WORKSPACE/tests/check_exports.py" \
-            "$CARGO_TARGET_DIR/debug/libpam_session_demo.so" Session
+          sh starter/create.sh --identity "$RUNNER_TEMP/pam-identity"
+
+          check_starter() (
+            starter=$1
+            shift
+            cd "$RUNNER_TEMP/pam-$starter"
+            export CARGO_HOME="$RUNNER_TEMP/$starter-cargo"
+            export CARGO_TARGET_DIR="$RUNNER_TEMP/$starter-target"
+            cargo fetch --locked
+            export CARGO_NET_OFFLINE=true
+            cargo fmt --all -- --check
+            cargo clippy --all-targets --locked --offline -- -D warnings -D missing_docs
+            cargo test --lib --locked --offline
+            cargo build --locked --offline
+            python3 -B "$GITHUB_WORKSPACE/tests/check_exports.py" \
+              "$CARGO_TARGET_DIR/debug/libpam_${starter}_demo.so" "$@"
+          )
+          check_starter session Session
+          check_starter identity Account Session
 
       - name: Format (crate and edition 2021/2024 consumers)
         run: |

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Exercise the session starter without running Cargo or loading a module."""
+"""Exercise both starter modes without running Cargo or loading a module."""
 
 import subprocess
 import tomllib
@@ -10,10 +10,9 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "starter/create.sh"
 GIT = "https://github.com/archledger/pamlume"
-REV = "e2957b9d746d04855aac106c14a64b1ea13499d8"
 
 
-class StarterTests(unittest.TestCase):
+class StarterTestCase(unittest.TestCase):
     def setUp(self):
         self.directory = Path(self.enterContext(TemporaryDirectory()))
 
@@ -22,9 +21,44 @@ class StarterTests(unittest.TestCase):
             ["sh", SCRIPT, *args], cwd=self.directory, capture_output=True, text=True
         )
 
+
+class ArgumentTests(StarterTestCase):
+    def test_requires_one_nonempty_destination(self):
+        for args in (
+            (),
+            ("",),
+            ("first", "second"),
+            ("--identity", ""),
+            ("--other", "demo"),
+            ("demo", "--identity"),
+            ("--identity", "demo", "extra"),
+            ("--identity",),
+        ):
+            with self.subTest(args=args):
+                result = self.create(*args)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("Usage", result.stderr)
+                self.assertEqual(list(self.directory.iterdir()), [])
+
+    def test_explicit_relative_identity_name_creates_session_project(self):
+        result = self.create("./--identity")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            (self.directory / "--identity/src/lib.rs").read_bytes(),
+            (ROOT / "starter/src/lib.rs").read_bytes(),
+        )
+
+
+class SessionStarterTests(StarterTestCase):
+    flags = ()
+    package = "pam_session_demo"
+    revision = "e2957b9d746d04855aac106c14a64b1ea13499d8"
+    templates = ROOT / "starter"
+    source = ROOT / "starter/src/lib.rs"
+
     def test_creates_standalone_project_from_another_directory(self):
-        project = self.directory / "-session demo"
-        result = self.create(project.name)
+        project = self.directory / "-starter demo"
+        result = self.create(*self.flags, project.name)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
             {str(path.relative_to(project)) for path in project.rglob("*")},
@@ -38,24 +72,29 @@ class StarterTests(unittest.TestCase):
                 "LICENSE-MIT",
             },
         )
-        self.assertEqual((project / ".gitignore").read_text(), "/target/\n")
+        self.assertEqual((project / ".gitignore").read_bytes(), b"/target/\n")
         for name in ("LICENSE-APACHE", "LICENSE-MIT"):
             self.assertEqual((project / name).read_bytes(), (ROOT / name).read_bytes())
         self.assertEqual(
             (project / "src/lib.rs").read_bytes(),
-            (ROOT / "starter/src/lib.rs").read_bytes(),
+            self.source.read_bytes(),
         )
+        for name in ("Cargo.toml", "Cargo.lock"):
+            self.assertEqual(
+                (project / name).read_bytes(),
+                (self.templates / f"{name}.in").read_bytes(),
+            )
 
     def test_only_the_pinned_git_dependency_is_resolved(self):
         project = self.directory / "demo"
-        result = self.create(project)
+        result = self.create(*self.flags, project)
         self.assertEqual(result.returncode, 0, result.stderr)
         manifest = tomllib.loads((project / "Cargo.toml").read_text())
         self.assertEqual(
             manifest,
             {
                 "package": {
-                    "name": "pam_session_demo",
+                    "name": self.package,
                     "version": "0.1.0",
                     "edition": "2021",
                     "rust-version": "1.88",
@@ -64,34 +103,27 @@ class StarterTests(unittest.TestCase):
                 },
                 "workspace": {},
                 "lib": {"crate-type": ["cdylib"]},
-                "dependencies": {"pamlume": {"git": GIT, "rev": REV}},
+                "dependencies": {"pamlume": {"git": GIT, "rev": self.revision}},
             },
         )
         lock = tomllib.loads((project / "Cargo.lock").read_text())
+        self.assertEqual(set(lock), {"version", "package"})
         self.assertEqual(lock["version"], 4)
         self.assertCountEqual(
             lock["package"],
             [
                 {
-                    "name": "pam_session_demo",
+                    "name": self.package,
                     "version": "0.1.0",
                     "dependencies": ["pamlume"],
                 },
                 {
                     "name": "pamlume",
                     "version": "0.2.0",
-                    "source": f"git+{GIT}?rev={REV}#{REV}",
+                    "source": f"git+{GIT}?rev={self.revision}#{self.revision}",
                 },
             ],
         )
-
-    def test_requires_one_nonempty_destination(self):
-        for args in ((), ("",), ("first", "second")):
-            with self.subTest(args=args):
-                result = self.create(*args)
-                self.assertEqual(result.returncode, 2)
-                self.assertIn("Usage", result.stderr)
-                self.assertEqual(list(self.directory.iterdir()), [])
 
     def test_existing_files_directories_and_links_are_untouched(self):
         folder = self.directory / "project"
@@ -107,13 +139,23 @@ class StarterTests(unittest.TestCase):
         dangling.symlink_to(missing)
         for path in (file, folder, empty, link, dangling):
             with self.subTest(path=path):
-                self.assertNotEqual(self.create(path).returncode, 0)
+                result = self.create(*self.flags, path)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("Usage", result.stderr)
                 self.assertEqual(list(folder.iterdir()), [file])
                 self.assertEqual(file.read_text(), "keep me")
                 self.assertEqual(list(empty.iterdir()), [])
                 self.assertEqual(link.readlink(), folder)
                 self.assertEqual(dangling.readlink(), missing)
                 self.assertFalse(missing.exists())
+
+
+class IdentityStarterTests(SessionStarterTests):
+    flags = ("--identity",)
+    package = "pam_identity_demo"
+    revision = "ac3050b7e1f3cfed506d99e37c9b50b4f9445063"
+    templates = ROOT / "starter/identity"
+    source = ROOT / "tests/identity_policy.rs"
 
 
 if __name__ == "__main__":

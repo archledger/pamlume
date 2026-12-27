@@ -2,7 +2,8 @@
 
 - [Compare Linux-PAM module and client libraries for Rust](comparison.md).
 - [Test the maintenance example offline](multi-group-testing.md) in this checkout.
-- [Start a session module in a separate Rust project](../starter/README.md).
+- Start a separate Rust project for a [session rule](../starter/README.md#session-starter)
+  or [account and session rules](../starter/README.md#account-and-session-starter).
 - [Test callback decisions with the module cookbook](module-cookbook.md).
 - [Port a module to v0.1.0](migration.md) or
   [catch a changed close-session result](migration-walkthrough.md).
