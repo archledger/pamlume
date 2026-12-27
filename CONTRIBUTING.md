@@ -12,6 +12,10 @@ development builds, load modules or change live PAM policy.
 
 ## Start from main
 
+You'll need Git and GnuPG. To verify a GitHub-signed commit locally,
+import [GitHub's public `web-flow` key](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification)
+into your GnuPG keyring if it's missing.
+
 Select **Fork** on [archledger/pamlume](https://github.com/archledger/pamlume).
 Start in a directory with no `pamlume` entry. Replace `YOUR-USER` with your
 GitHub username. Stop if any command or check fails.
