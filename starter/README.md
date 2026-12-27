@@ -1,16 +1,25 @@
-# Start a Rust session module
+# Start a Rust module
 
-Create a standalone Linux-PAM `cdylib` and test its session rule with
-synthetic arguments. Never install or load this module, change PAM
-policy or supply credentials.
+Choose the default [session starter](#session-starter) for a rule based on
+module arguments, or the [account and session starter](#account-and-session-starter)
+for rules based on target and requester names. Each creates a standalone
+Linux-PAM `cdylib` for synthetic tests. Never install or load these modules,
+change PAM policy or supply credentials.
 
 Use an unprivileged shell on Linux with Git, Rust 1.88.0 or later, Cargo,
 a C linker and the Linux-PAM development headers and library (`libpam.so`).
 Start at the root of a
 [clean, verified GitHub checkout](../docs/choosing-a-revision.md#pin-a-development-commit).
-The script creates `../pam-session` beside the checkout and refuses any
-existing path. A failed copy can leave a partial directory. Fix the cause
-and retry with a fresh path in both `create.sh` and `cd`.
+Use a new destination for each project. The script refuses any existing
+path and copies the source, manifest, lockfile and both license texts
+into the new directory. A failed copy can leave a partial directory.
+Fix the cause and retry with a fresh path in both `create.sh` and `cd`.
+
+## Session starter
+
+With the [Linux prerequisites above](#start-a-rust-module), pass just the
+destination from the verified checkout. For a session project literally named
+`--identity` in the current directory, spell the destination `./--identity`.
 
 ```sh
 (
@@ -34,25 +43,68 @@ alone and `SERVICE_ERR` for any other list. Closing always returns `IGNORE`.
 Change the rule and its tests together, then repeat the two offline
 commands from `../pam-session`.
 
+## Account and session starter
+
+With the [Linux prerequisites above](#start-a-rust-module), run this from
+the verified checkout. Pass `--identity` before the destination. The flag
+alone prints usage and exits with status 2 without creating a project.
+
+```sh
+(
+    set -eu
+    sh starter/create.sh --identity ../pam-identity
+    cd ../pam-identity
+    cargo fetch --locked
+    cargo test --lib --locked --offline
+    cargo build --locked --offline
+)
+```
+
+If the fetch fails, run `cd ../pam-identity` from the checkout. Retry
+`cargo fetch --locked`, then run the two offline commands above.
+
+Expect `3 passed`. Your `../pam-identity/src/lib.rs` is a copy of the
+[tested policy](../tests/identity_policy.rs). Edit your rules and their
+tests there. The tests call the decision functions directly with synthetic
+values. They never invoke a PAM callback.
+
+The account rule compares the cached target and the requester as separate
+byte strings. A target of `suspended` or a requester with the bytes
+`b"listed\xff"` yields `PERM_DENIED`. A target of `maintenance` blocks
+session opening with `SESSION_ERR`. For an ordinary target, a missing
+requester leaves both rules at `IGNORE`, deferring the decision.
+Closing always returns `IGNORE`. Neither policy grants access.
+
 ## Inspect the exports (optional)
 
 With Cargo's default target directory, Python 3.10 or later and GNU
-`readelf` at `/usr/bin/readelf`, run this from the Pamlume checkout.
+`readelf` at `/usr/bin/readelf`, run the command for your build from
+the Pamlume checkout.
 
 ```sh
 python3 -B tests/check_exports.py ../pam-session/target/debug/libpam_session_demo.so Session
 ```
 
 The [static checker](../README.md#checking-module-exports) should match
-only `pam_sm_open_session` and `pam_sm_close_session`.
+only `pam_sm_open_session` and `pam_sm_close_session` for the session starter.
+
+```sh
+python3 -B tests/check_exports.py ../pam-identity/target/debug/libpam_identity_demo.so Account Session
+```
+
+The identity build exports the same two session callbacks plus
+`pam_sm_acct_mgmt`. The checker reads the symbol table without loading
+either module.
 
 ## Update the Git pin
 
-The starter's only Cargo dependency is Pamlume at
+Each project's only Cargo dependency is Pamlume. The session starter pins
 [`e2957b9d746d04855aac106c14a64b1ea13499d8`](https://github.com/archledger/pamlume/tree/e2957b9d746d04855aac106c14a64b1ea13499d8)
-(MIT or Apache-2.0). Pamlume itself has no Cargo dependencies. This
-development commit shares version `0.2.0` with the GPL-3.0-or-later
-preview. Both are for synthetic tests only.
+and the identity starter pins
+[`ac3050b7e1f3cfed506d99e37c9b50b4f9445063`](https://github.com/archledger/pamlume/tree/ac3050b7e1f3cfed506d99e37c9b50b4f9445063)
+for `requesting_user()`. Pamlume itself has no Cargo dependencies. Both
+development commits offer MIT or Apache-2.0 and share version `0.2.0`
+with the GPL-3.0-or-later preview. All are for synthetic tests only.
 
 To switch commits,
 [verify the new revision and license](../docs/choosing-a-revision.md#pin-a-development-commit).

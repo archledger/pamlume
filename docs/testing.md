@@ -26,7 +26,13 @@ triggers a failure. Neither policy grants access based on an unverified name.
 Cargo compiles the callback adapters. Actual PAM reads, callback dispatch
 and stack decisions are outside these tests.
 
-To run the same example downstream, copy the linked file into a separate
+To start a standalone module from this policy, run
+`sh starter/create.sh --identity ../pam-identity` in a checkout containing
+the identity starter. It copies the policy and its three tests into
+`../pam-identity/src/lib.rs`. From that project, run `cargo fetch --locked`
+once, then `cargo test --lib --locked --offline`.
+
+To run it as a downstream integration test, copy the linked file into a separate
 copy of your module project as `tests/identity_policy.rs`. Use a Pamlume
 GitHub dependency with both getters. The tested `rev` is
 `b3aaae52836bb45b78f328f9b026af2f0034b832`. The v0.2.0 tag and default

@@ -4,7 +4,8 @@ Build **Linux-PAM modules in Rust** with no Cargo dependencies. Test your
 authentication, account, password and session rules offline. Use
 `export_module!` to choose which callbacks your `cdylib` exports.
 
-[Session starter](starter/README.md) ·
+[Session starter](starter/README.md#session-starter) ·
+[Account and session starter](starter/README.md#account-and-session-starter) ·
 [Module cookbook](docs/module-cookbook.md) ·
 [Compare Rust PAM libraries](docs/comparison.md) ·
 [All guides](docs/README.md)
@@ -71,6 +72,9 @@ directory beside it. The first `cargo fetch` needs GitHub.
 
 Expect three passing tests. Edit `../pam-session/src/lib.rs` to change
 the rule. Use synthetic inputs only. Never install or load the module.
+
+To test separate rules for target and requester names, choose the
+[account and session starter](starter/README.md#account-and-session-starter).
 
 ## Choose a revision
 

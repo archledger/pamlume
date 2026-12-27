@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Add an opt-in [account and session starter](starter/README.md#account-and-session-starter)
+  with three synthetic identity policy tests and a static check of its three PAM exports.
 - Show how to [test account and session policies offline](docs/testing.md#test-cached-target-and-requester-values)
   using synthetic target and requester values.
 - Implement `Display` and `std::error::Error` for the five module error
