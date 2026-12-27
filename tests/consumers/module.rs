@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // The runner registers groups after these implementations. Each operation
 // reports its own flag interpretation before returning its result.
 

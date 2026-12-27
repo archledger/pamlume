@@ -1,6 +1,6 @@
 # Owning a private Linux-PAM transaction
 
-**Implemented, unreleased.** The optional `client` feature lets a
+**Experimental.** The optional `client` feature lets a
 [Rust worker](client-consumer.md) distinguish account denial from
 authentication failure and track cleanup after either. The only tested
 service is the synthetic `pamlume-probe` in a disposable offline Arch

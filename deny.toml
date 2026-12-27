@@ -2,7 +2,8 @@
 
 [licenses]
 allow = [
-    "GPL-3.0-or-later",
+    "MIT",
+    "Apache-2.0",
 ]
 
 [advisories]

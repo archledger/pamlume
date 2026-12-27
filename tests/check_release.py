@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Check one qualification receipt against a trusted, clean local checkout.
 
 Use a static evidence directory. Digests bind bytes, not their provenance.

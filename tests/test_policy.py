@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Regression checks for Pamlume's source distribution policy."""
 
 import json
@@ -53,6 +53,14 @@ def make_checkout(tmp: str) -> Path:
 
 
 class PolicyTests(unittest.TestCase):
+    def test_license_choice_and_included_texts(self):
+        root = Path(__file__).resolve().parents[1]
+        package = tomllib.loads((root / "Cargo.toml").read_text())["package"]
+        self.assertEqual(package["license"], "MIT OR Apache-2.0")
+        for name in ("LICENSE-MIT", "LICENSE-APACHE"):
+            self.assertIn("/" + name, package["include"])
+            self.assertTrue((root / name).read_text().strip())
+
     def check_support(self, path, text):
         # Keep a single scoped statement wherever a reader first encounters support.
         target = "docs/support.md#v010"

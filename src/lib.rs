@@ -1,6 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// You may redistribute and modify Pamlume under the GNU GPL version 3
-// or, at your option, any later version. See COPYING for terms and warranty.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// Choose either license. See LICENSE-MIT and LICENSE-APACHE in this revision.
 
 //! Service groups and callback inputs for Linux-PAM modules.
 //!

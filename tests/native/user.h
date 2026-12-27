@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Private stack-user application. Selectors are outside the status table.
 enum { LITERAL = 100, NATIVE_PROMPT, EMPTY_PROMPT };
 

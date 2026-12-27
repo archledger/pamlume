@@ -63,7 +63,9 @@ build paths may contribute. Byte-for-byte reproducibility is unproven.
 
 The [Rust consumer](../tests/consumers/bench.rs) uses the same public
 interface on both commits. The [C reference and driver](../tests/native/bench.c)
-use Linux-PAM directly. All fixtures are GPL-3.0-or-later. Minimal C provides
+use Linux-PAM directly. The fixtures used for these measurements were
+GPL-3.0-or-later. See [licensing by revision](provenance.md#license-and-dependencies)
+for the current checkout. Minimal C provides
 context for this workload only. It omits Rust's ownership and panic handling.
 Unsupported operations and unmeasured libraries are incomparable.
 

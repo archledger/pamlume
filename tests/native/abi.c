@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Inspect declarations without calling PAM or opening a module.
 #include <limits.h>
 #include <security/pam_appl.h>

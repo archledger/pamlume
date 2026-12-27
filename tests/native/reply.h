@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 // Independent C check of libpam's single-response transfer. The application
 // owns partial results until success. No reply content goes in the transcript.

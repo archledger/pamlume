@@ -13,7 +13,15 @@ dependencies and upstream references; it does not constitute legal clearance.
 
 ## License and dependencies
 
-- **Crate license:** `GPL-3.0-or-later` (full text in [COPYING](../COPYING)).
+- **This revision:** `MIT OR Apache-2.0`. Choose the [MIT License](../LICENSE-MIT)
+  or the [Apache License, Version 2.0](../LICENSE-APACHE). This choice covers
+  Pamlume's own code, examples, tests and documentation. See the
+  [contribution terms](../README.md#license).
+- **Earlier tags:** [v0.1.0](https://github.com/archledger/pamlume/blob/v0.1.0/COPYING)
+  and [v0.2.0](https://github.com/archledger/pamlume/blob/v0.2.0/COPYING)
+  retain `GPL-3.0-or-later`. Check the manifest and license files at the
+  Git commit in the consumer lockfile. A license change here does not
+  change the terms of an existing pin or of Linux-PAM.
 - **Rust dependencies:** None (`std` only). `Cargo.lock` contains only the
   local `pamlume` package.
 - **Native runtime dependencies:** A compiled `cdylib` using `pamlume` on

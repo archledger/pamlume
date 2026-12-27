@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Exercise the private stack's consumer policy with synthetic inputs.
 
 use pamlume::{DisplaySink, Error, MessageOutcome, Status, UserAcquisition, UserSource};

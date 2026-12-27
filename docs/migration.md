@@ -1,7 +1,7 @@
 # Migrate a service module to Pamlume v0.1.0
 
-Already on v0.1.0? See [how to prepare for 0.2.0](#upgrade-and-roll-back).
-The port below targets v0.1.0, the only release and rollback point.
+Already on v0.1.0? See [how to evaluate the preview](#upgrade-and-roll-back).
+The port below targets v0.1.0, the stable release and rollback point.
 Save your current consumer revision, exact dependency pin, lockfile and
 known-good artifact. Use the [verified Git pin and offline build](getting-started.md)
 with Rust 1.88.0 or stable, consumer edition 2021 or 2024, Linux-PAM and
@@ -110,8 +110,11 @@ Status 2 means incorrect usage.
 
 ## Upgrade and roll back
 
-**0.2.0 is unreleased and untagged.** The second candidate awaits
-[nomination](releasing.md#compare-the-public-interface). Keep your v0.1.0
+The [v0.2.0 developer preview](https://github.com/archledger/pamlume/releases/tag/v0.2.0)
+is for synthetic tests only. Do not install it or use it for login.
+Both tags use GPL-3.0-or-later. For MIT or Apache-2.0,
+[pin a development commit](choosing-a-revision.md#pin-a-development-commit).
+Keep your v0.1.0
 source, manifest, lockfile, test helpers, clean Cargo cache and built
 module together. Work in a separate copy.
 
@@ -142,9 +145,9 @@ remains the minimum.
 
 ### Rebuild and compare
 
-1. Once the owner nominates the second candidate for 0.2.0,
-   [verify its signed commit](releasing.md#freeze-the-inputs).
-   For a release, verify the signed tag and its target. In the
+1. For the preview, verify the signed v0.2.0 tag and
+   [its signed commit](releasing.md#freeze-the-inputs),
+   `980f2d0354d0a08b9a28063fa705fd0a08d98067`. In the
    [consumer manifest](getting-started.md#create-the-consumer), keep
    `git = "https://github.com/archledger/pamlume"` and set `rev` to the
    full verified commit. Use the Git pin alone because a `version = "0.1"`
@@ -152,7 +155,7 @@ remains the minimum.
 2. Run `cargo fetch` online. Check that Pamlume's entry in the consumer's
    `Cargo.lock` says `0.2.0` and repeats that commit after both `?rev=`
    and `#`. Review the diff and commit the manifest and lockfile together.
-3. Take examples and helpers such as [`tests/support/script.rs`](../tests/support/script.rs)
+3. Take examples and helpers such as [`tests/support/script.rs`](https://github.com/archledger/pamlume/blob/980f2d0354d0a08b9a28063fa705fd0a08d98067/tests/support/script.rs)
    from that same commit. Rebuild with `cargo build --release --locked --offline`
    and [compare the exports](#compare-the-exports) against v0.1.0.
    Check the ABI separately.

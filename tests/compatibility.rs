@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A v0.1.0 consumer. Only the policy functions run, never the exported callbacks.
 
 use pamlume::export_module as register;

@@ -7,8 +7,9 @@ the module. Do not change PAM policy or use credentials.
 To try two prompts or replay the preview, [choose a revision](choosing-a-revision.md)
 before creating the project.
 
-Pamlume is GPL-3.0-or-later and distributed only through GitHub. There
-is no crates.io publication. Pin the exact Git commit and keep
+This exercise pins [v0.1.0 under GPL-3.0-or-later](https://github.com/archledger/pamlume/blob/v0.1.0/COPYING).
+For MIT or Apache-2.0, [choose a development commit](choosing-a-revision.md#pin-a-development-commit).
+Pamlume is distributed only through GitHub. Pin the exact Git commit and keep
 `publish = false` in this example project.
 
 Use an unprivileged shell in a prepared x86-64 glibc Linux guest. You need

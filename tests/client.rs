@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Client acceptance traces against a synchronous Linux-PAM 1.7.3 double.
 //! Only this integration binary defines the application entry points.
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Refuse to open or close a session during a simulated outage.
 
 use pamlume::{export_module, Arguments, Context, Session, SessionFlags, Status};
