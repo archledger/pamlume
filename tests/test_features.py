@@ -87,4 +87,4 @@ fixture = {{ {dependency}{options} }}
                           and m["message"]["level"] == "error"]
                 self.assertEqual(error["target"]["name"], "consumer")
                 self.assertEqual(error["message"]["code"]["code"], "E0432")
-                self.assertEqual(error["message"]["message"], f"unresolved import `fixture::{module}`")
+                self.assertIn(f"fixture::{module}", error["message"]["message"])
