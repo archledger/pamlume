@@ -2,6 +2,30 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 set -eu
 
+usage() {
+    printf 'Usage: sh %s [--identity|--scripted|--client|--password] NEW-DIRECTORY\n' "$0"
+}
+
+if [ "$#" -eq 1 ] && { [ "$1" = "-h" ] || [ "$1" = "--help" ]; }; then
+    usage
+    printf '       sh %s (-h | --help)\n' "$0"
+    printf '%s\n' '
+Create a Rust starter project in a new directory.
+
+  default     Session module that checks module arguments
+  --identity  Account and session module that checks user names
+  --scripted  Authentication module with a resumable conversation
+  --client    Binary that tests a conversation handler
+  --password  Password module that checks phase flags
+
+Example from the checkout root
+  sh starter/create.sh --client ../pam-client
+
+Synthetic tests only. Never install or load these modules or supply credentials.
+See starter/README.md for fetching dependencies and running tests.'
+    exit 0
+fi
+
 starter=$(dirname -- "$0")
 templates=$starter
 entry=lib.rs
@@ -25,9 +49,11 @@ elif [ "${1-}" = "--password" ]; then
     shift
 fi
 
-if [ "$#" -ne 1 ] || [ -z "$1" ] || [ "$1" = "--identity" ] ||
+if [ "$#" -ne 1 ] || [ -z "$1" ] || [ "$1" = "-h" ] || [ "$1" = "--help" ] ||
+    [ "$1" = "--identity" ] ||
     [ "$1" = "--scripted" ] || [ "$1" = "--client" ] || [ "$1" = "--password" ]; then
-    printf 'Usage: sh %s [--identity|--scripted|--client|--password] NEW-DIRECTORY\n' "$0" >&2
+    usage >&2
+    printf 'Run sh %s --help for starter choices.\n' "$0" >&2
     exit 2
 fi
 
