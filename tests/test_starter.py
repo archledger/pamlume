@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "starter/create.sh"
 GIT = "https://github.com/archledger/pamlume"
+MODES = ("--identity", "--scripted", "--client", "--password")
 
 
 class StarterTestCase(unittest.TestCase):
@@ -24,49 +25,22 @@ class StarterTestCase(unittest.TestCase):
 
 class ArgumentTests(StarterTestCase):
     def test_requires_one_nonempty_destination(self):
-        for args in (
-            (),
-            ("",),
-            ("first", "second"),
-            ("--client",),
-            ("--client", ""),
-            ("--client", "demo", "extra"),
-            ("demo", "--client"),
-            ("--client", "--client"),
-            ("--client", "--client", "demo"),
-            ("--client", "--identity"),
-            ("--identity", "--client"),
-            ("--client", "--scripted"),
-            ("--scripted", "--client"),
-            ("--client", "--identity", "demo"),
-            ("--identity", "--client", "demo"),
-            ("--client", "--scripted", "demo"),
-            ("--scripted", "--client", "demo"),
-            ("--identity", ""),
-            ("--other", "demo"),
-            ("demo", "--identity"),
-            ("--identity", "demo", "extra"),
-            ("--identity",),
-            ("--scripted",),
-            ("--identity", "--identity"),
-            ("--scripted", ""),
-            ("--scripted", "demo", "extra"),
-            ("demo", "--scripted"),
-            ("--identity", "--scripted"),
-            ("--scripted", "--identity"),
-            ("--scripted", "--scripted"),
-            ("--identity", "--scripted", "demo"),
-            ("--scripted", "--identity", "demo"),
-        ):
+        invalid = [(), ("",), ("first", "second"), ("--other", "demo")]
+        for mode in MODES:
+            invalid.extend([(mode,), (mode, ""), (mode, "demo", "extra"), ("demo", mode)])
+            for other in MODES:
+                invalid.extend([(mode, other), (mode, other, "demo")])
+
+        for args in invalid:
             with self.subTest(args=args):
                 result = self.create(*args)
                 self.assertEqual(result.returncode, 2)
                 self.assertIn("Usage", result.stderr)
-                self.assertIn("[--identity|--scripted|--client]", result.stderr)
+                self.assertIn(f"[{'|'.join(MODES)}]", result.stderr)
                 self.assertEqual(list(self.directory.iterdir()), [])
 
     def test_explicit_relative_mode_names_create_session_projects(self):
-        for name in ("--identity", "--scripted", "--client"):
+        for name in MODES:
             with self.subTest(name=name):
                 result = self.create(f"./{name}")
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -214,6 +188,14 @@ class ClientStarterTests(SessionStarterTests):
     entry = "src/main.rs"
     source = templates / entry
     features = ("client",)
+
+
+class PasswordStarterTests(SessionStarterTests):
+    flags = ("--password",)
+    package = "pam_password_demo"
+    revision = "78152192c78c050b96e2e66783ba886fb034e2cb"
+    templates = ROOT / "starter/password"
+    source = templates / "src/lib.rs"
 
 
 if __name__ == "__main__":

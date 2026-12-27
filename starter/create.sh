@@ -19,11 +19,15 @@ elif [ "${1-}" = "--client" ]; then
     entry=main.rs
     source_file=$templates/src/main.rs
     shift
+elif [ "${1-}" = "--password" ]; then
+    templates=$starter/password
+    source_file=$templates/src/lib.rs
+    shift
 fi
 
 if [ "$#" -ne 1 ] || [ -z "$1" ] || [ "$1" = "--identity" ] ||
-    [ "$1" = "--scripted" ] || [ "$1" = "--client" ]; then
-    printf 'Usage: sh %s [--identity|--scripted|--client] NEW-DIRECTORY\n' "$0" >&2
+    [ "$1" = "--scripted" ] || [ "$1" = "--client" ] || [ "$1" = "--password" ]; then
+    printf 'Usage: sh %s [--identity|--scripted|--client|--password] NEW-DIRECTORY\n' "$0" >&2
     exit 2
 fi
 
