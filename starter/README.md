@@ -68,8 +68,9 @@ Expect `3 passed`. Your `../pam-identity/src/lib.rs` is a copy of the
 tests there. The tests call the decision functions directly with synthetic
 values. They never invoke a PAM callback.
 
-The account rule compares the cached target and the requester as separate
-byte strings. A target of `suspended` or a requester with the bytes
+Lookup errors take precedence in both rules. When both lookups succeed
+and the target is present, the account rule compares target and requester
+names as separate byte strings. A target of `suspended` or a requester with the bytes
 `b"listed\xff"` yields `PERM_DENIED`. A target of `maintenance` blocks
 session opening with `SESSION_ERR`. For an ordinary target, a missing
 requester leaves both rules at `IGNORE`, deferring the decision.
