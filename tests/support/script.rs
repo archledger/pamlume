@@ -9,38 +9,72 @@ use std::ffi::CStr;
 pub enum Step {
     /// Acquire a user with the exact optional prompt, comparing its bytes when present.
     User(Option<&'static CStr>, Result<UserAcquisition, Error>),
-    /// Send an informational message, ignoring its text.
+    /// Send an informational message.
     Info(Result<MessageOutcome, Error>),
-    /// Send an error message, ignoring its text.
+    /// Send an error message.
     Error(Result<MessageOutcome, Error>),
 }
 
 /// Replays synthetic [`UserSource`] and [`DisplaySink`] operations in order.
 ///
 /// Each call consumes one step. A pending outcome leaves resumption to the caller.
-/// The script holds the expected prompts and scripted results until their steps
-/// are consumed or dropped. It ignores submitted display text. Call
+/// The script holds the expected prompts, optional display texts and scripted
+/// results until their steps are consumed or dropped. Call
 /// [`finish`](Self::finish) to check that every step was consumed.
 ///
 /// # Panics
 ///
 /// A user or display call panics with `extra operation` when the queue is empty,
-/// or `unexpected operation` when the operation or optional prompt differs.
+/// or `unexpected operation` when the operation, optional prompt or expected
+/// display text differs.
 pub struct Script {
-    steps: VecDeque<Step>,
+    steps: VecDeque<(Step, Option<&'static CStr>)>,
     calls: usize,
 }
 
 impl Script {
-    /// Queues the given steps in iteration order.
+    /// Queues the given steps in iteration order, ignoring display text.
     pub fn new(steps: impl IntoIterator<Item = Step>) -> Self {
         Self {
-            steps: steps.into_iter().collect(),
+            steps: steps.into_iter().map(|step| (step, None)).collect(),
             calls: 0,
         }
     }
 
-    fn next(&mut self) -> Step {
+    /// Queues one synthetic text for each [`Step::Info`] or [`Step::Error`] in
+    /// order. [`Step::User`] consumes no text.
+    ///
+    /// Each display call checks the style and exact C string bytes before
+    /// returning the scripted result, even for silent, pending or failed calls.
+    /// This checks only the request. It cannot establish delivery to a user.
+    ///
+    /// # Panics
+    ///
+    /// Construction panics with `missing display text` for too few texts or
+    /// `extra display text` for too many. A mismatched display call panics
+    /// with `unexpected operation`.
+    pub fn new_with_display_text(
+        steps: impl IntoIterator<Item = Step>,
+        texts: impl IntoIterator<Item = &'static CStr>,
+    ) -> Self {
+        let mut texts = texts.into_iter();
+        let steps = steps
+            .into_iter()
+            .map(|step| {
+                let text = match step {
+                    Step::User(..) => None,
+                    Step::Info(_) | Step::Error(_) => {
+                        Some(texts.next().expect("missing display text"))
+                    }
+                };
+                (step, text)
+            })
+            .collect();
+        assert!(texts.next().is_none(), "extra display text");
+        Self { steps, calls: 0 }
+    }
+
+    fn next(&mut self) -> (Step, Option<&'static CStr>) {
         self.calls += 1;
         self.steps.pop_front().expect("extra operation")
     }
@@ -63,23 +97,27 @@ impl Script {
 impl UserSource for Script {
     fn acquire_user(&mut self, prompt: Option<&CStr>) -> Result<UserAcquisition, Error> {
         match self.next() {
-            Step::User(expected, outcome) if prompt == expected => outcome,
+            (Step::User(expected, outcome), _) if prompt == expected => outcome,
             _ => panic!("unexpected operation"),
         }
     }
 }
 
 impl DisplaySink for Script {
-    fn info(&mut self, _: &CStr) -> Result<MessageOutcome, Error> {
+    fn info(&mut self, message: &CStr) -> Result<MessageOutcome, Error> {
         match self.next() {
-            Step::Info(outcome) => outcome,
+            (Step::Info(outcome), text) if text.is_none_or(|expected| message == expected) => {
+                outcome
+            }
             _ => panic!("unexpected operation"),
         }
     }
 
-    fn error(&mut self, _: &CStr) -> Result<MessageOutcome, Error> {
+    fn error(&mut self, message: &CStr) -> Result<MessageOutcome, Error> {
         match self.next() {
-            Step::Error(outcome) => outcome,
+            (Step::Error(outcome), text) if text.is_none_or(|expected| message == expected) => {
+                outcome
+            }
             _ => panic!("unexpected operation"),
         }
     }

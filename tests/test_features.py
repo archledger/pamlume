@@ -50,13 +50,15 @@ fixture = {{ {dependency}{options} }}
 
     def test_dev_feature_in_both_editions(self):
         guide = (ROOT / "docs/testing.md").read_text()
-        example, = re.findall(r"^```rust,test_harness\n(.*?)^```$", guide, re.M | re.S)
-        _, body = example.split("use script::{Script, Step};", 1)
+        example, display = re.findall(r"^```rust,test_harness\n(.*?)^```$", guide, re.M | re.S)
         feature = guide.split("### Use the development feature\n", 1)[1].split("\n### ", 1)[0]
         imports, = re.findall(r"^```text\n(.*?)^```$", feature, re.M | re.S)
         tests = self.project / "tests"
         tests.mkdir()
-        (tests / "downstream.rs").write_text(imports.replace("use pamlume::", "use fixture::") + body)
+        for target, source in (("downstream", example), ("display", display)):
+            _, body = source.split("\n}\n", 1)
+            renamed = (imports + body).replace("use pamlume::", "use fixture::")
+            (tests / f"{target}.rs").write_text("#![deny(warnings)]\n" + renamed)
         for edition in ("2021", "2024"):
             with self.subTest(edition=edition):
                 self.manifest(edition, dev=True)
@@ -64,13 +66,13 @@ fixture = {{ {dependency}{options} }}
                 package, = [p for p in metadata["packages"] if p["name"] == "pamlume"]
                 self.assertEqual(package["features"], {"client": [], "test-support": []})
                 for command, expected in ((["build", "--lib"], []),
-                                          (["test", "--test", "downstream"], ["test-support"]),
+                                          (["test", "--test", "downstream", "--test", "display"], ["test-support"]),
                                           (["build", "--lib"], [])):
                     output = self.cargo(*command, "--message-format=json")
                     messages = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
                     verify_features(messages, expected, package)
                     if expected:
-                        self.assertIn("test result: ok. 1 passed; 0 failed; 0 ignored", output)
+                        self.assertEqual(output.count("test result: ok. 1 passed; 0 failed; 0 ignored"), 2)
 
     def test_import_requires_its_own_feature(self):
         for options, module in (("", "test_support"),

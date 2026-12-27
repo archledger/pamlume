@@ -157,7 +157,7 @@ class PolicyTests(unittest.TestCase):
     def test_testing_guide_runs_as_a_downstream_test(self):
         root = Path(__file__).resolve().parents[1]
         guide = (root / "docs/testing.md").read_text()
-        source, = re.findall(r"^```rust,test_harness\n(.*?)^```$", guide, re.M | re.S)
+        source, display = re.findall(r"^```rust,test_harness\n(.*?)^```$", guide, re.M | re.S)
         for edition in ("2021", "2024"):
             with self.subTest(edition=edition), TemporaryDirectory() as tmp:
                 project = Path(tmp)
@@ -170,17 +170,18 @@ publish = false
 [dependencies]
 pamlume = {{ path = {json.dumps(str(root))} }}
 """)
-                write(project, "tests/downstream.rs", source)
+                write(project, "tests/downstream.rs", "#![deny(warnings)]\n" + source)
+                write(project, "tests/display.rs", "#![deny(warnings)]\n" + display)
                 script = "tests/support/script.rs"
                 write(project, script, (root / script).read_text())
                 env = dict(os.environ, CARGO_HOME=str(project / "cargo-home"),
                            CARGO_TARGET_DIR=str(project / "target"), CARGO_TERM_COLOR="never")
                 result = subprocess.run(
-                    ["cargo", "test", "--offline", "--test", "downstream"],
+                    ["cargo", "test", "--offline", "--test", "downstream", "--test", "display"],
                     cwd=project, env=env, text=True, capture_output=True, timeout=60,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-                self.assertIn("test result: ok. 1 passed; 0 failed; 0 ignored", result.stdout)
+                self.assertEqual(result.stdout.count("test result: ok. 1 passed; 0 failed; 0 ignored"), 2)
 
     def test_rejects_policy_drift(self) -> None:
         cases = (

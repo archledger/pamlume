@@ -81,14 +81,12 @@ pamlume = { git = "https://github.com/archledger/pamlume", rev = "VERIFIED_FULL_
 pamlume = { git = "https://github.com/archledger/pamlume", rev = "VERIFIED_FULL_SHA", features = ["test-support"] }
 ```
 
-Save the test below as `tests/downstream.rs`. To use the feature, replace
-everything from `mod script` through `use script::{Script, Step};` with
-the following two imports. If you renamed the dependency, use its crate
-name in both imports. You can skip copying the fixture file.
+In either example, replace the entire `pub mod script { ... }` block
+with this import. Keep the other imports. If you renamed the dependency,
+replace `pamlume` in both places. No fixture file is needed.
 
 ```text
-use pamlume::{DisplaySink, MessageOutcome, Status, UserAcquisition, UserSource};
-use pamlume::test_support::{Script, Step};
+use pamlume::test_support as script;
 ```
 
 Keep fixture imports in your tests. The feature is disabled by default and
@@ -103,22 +101,30 @@ it. Resolver 1 can unify dev features even in ordinary builds.
 The v0.1.0 and v0.2.0 tags and the session and identity starter pins predate the feature.
 If your pin contains `UserSource`, `DisplaySink` and `tests/support/script.rs`,
 copy that file from the same verified revision into your project's
-`tests/support/` directory. Use the complete example below as
-`tests/downstream.rs` with your usual `pamlume` dependency. The
+`tests/support/` directory. Keep your usual `pamlume` dependency. The
 [v0.1.0 getting-started pin](https://github.com/archledger/pamlume/blob/c3116d54087756558454dd00f1dbd55b85ea58c1/docs/getting-started.md)
 predates both traits and the fixture.
 
+When updating an existing copy, change a private `mod script` to
+`pub mod script` at the root of the integration test. Otherwise an unused
+constructor can trigger `dead_code` and fail builds with `-D warnings`.
+This exposes the fixture only inside the test crate.
+
 ### Run the synthetic test
 
-For either setup, run `cargo fetch` online from the project root to cache
-the dependency and update `Cargo.lock`. Confirm the recorded Git commit
+For either setup, save the first test as `tests/downstream.rs`. Run
+`cargo fetch` online from the project root to cache the dependency and
+update `Cargo.lock`. Confirm the recorded Git commit
 matches your pin, then run `cargo test --locked --offline --test downstream`.
 Expect one passing test. It checks the decision before and after resuming
 a synthetic username request, then checks the outcomes of two display calls.
 
 ```rust,test_harness
-mod script {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/script.rs"));
+pub mod script {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/support/script.rs"
+    ));
 }
 use pamlume::{DisplaySink, MessageOutcome, Status, UserAcquisition, UserSource};
 use script::{Script, Step};
@@ -162,8 +168,48 @@ flags and prompt.
 Each script consumes one queue in order. A wrong operation or optional
 prompt panics with `unexpected operation`. A call after the queue is
 empty panics with `extra operation`. Call `finish()` explicitly to catch
-a skipped step as `missing operation`. The script ignores submitted display
-text and never logs arguments. Use synthetic values for all prompts and
+a skipped step as `missing operation`. `Script::new` ignores display text.
+
+### Check exact display text
+
+Choose a development pin with `Script::new_with_display_text` in
+`tests/support/script.rs`. The scripted starter pin supports the first
+example only. Save this separate test as `tests/display.rs`, using the
+same feature substitution or copied fixture. Run
+`cargo test --locked --offline --test display` and expect one passing test.
+
+```rust,test_harness
+pub mod script {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/support/script.rs"
+    ));
+}
+use pamlume::{DisplaySink, MessageOutcome};
+use script::{Script, Step};
+
+#[test]
+fn submits_notices_in_order() {
+    let mut notices = Script::new_with_display_text(
+        [
+            Step::Info(Ok(MessageOutcome::Silent)),
+            Step::Info(Ok(MessageOutcome::Accepted)),
+        ],
+        [c"Checking", c"Done"],
+    );
+    assert_eq!(notices.info(c"Checking"), Ok(MessageOutcome::Silent));
+    assert_eq!(notices.info(c"Done"), Ok(MessageOutcome::Accepted));
+    notices.finish();
+}
+```
+
+Supply one literal per `Info` or `Error` in order. Skip `User` steps.
+Too few or too many texts panic at construction. Swapping these notices
+causes `unexpected operation` even though both use `info`. The script
+checks the exact bytes submitted to the sink on silent, pending and
+failed calls too. Even `Accepted` cannot prove anyone saw a message.
+
+The fixture never logs arguments. Use synthetic values for all prompts and
 scripted results. These tests exercise policy decisions without credentials
 or native PAM calls. Linking tests
 still requires the system Linux-PAM development library and C runtime.

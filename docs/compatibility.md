@@ -64,6 +64,8 @@ Development pins with `test-support` export `pamlume::test_support::{Script, Ste
 when enabled. The fixture adds no Cargo dependencies and works with Rust 1.88.
 It is outside the frozen default module API and independent of `client`.
 For the v0.2.0 preview, copy the fixture from the pinned source.
+`Script::new` ignores display text. For [exact text checks](testing.md#check-exact-display-text),
+both setups require a development pin containing `Script::new_with_display_text`.
 [Set up either style of test](testing.md#script-ordered-interactions).
 
 ## Requesting user in development
