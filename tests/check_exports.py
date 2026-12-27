@@ -3,23 +3,81 @@
 without loading either file."""
 
 import argparse
+import hashlib
+import re
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
-import run
-from native import isolate
+
+ENTRIES = {
+    "Authentication": ("pam_sm_authenticate", "pam_sm_setcred"),
+    "Account": ("pam_sm_acct_mgmt",),
+    "Session": ("pam_sm_open_session", "pam_sm_close_session"),
+    "Password": ("pam_sm_chauthtok",),
+}
+ALL_ENTRIES = tuple(name for group in ENTRIES.values() for name in group)
+
+
+@dataclass(frozen=True)
+class Module:
+    path: Path
+    digest: str
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def read_exports(path):
+    result = subprocess.run(
+        ["/usr/bin/readelf", "--wide", "--dyn-syms", path], env={}, timeout=30,
+        capture_output=True, text=True, check=True,
+    )
+    exports = []
+    for line in result.stdout.splitlines():
+        if "pam_sm_" not in line:
+            continue
+        fields = line.split(maxsplit=6)
+        if len(fields) != 7:
+            raise ValueError(f"malformed PAM symbol: {line}")
+        kind, binding, visibility, tail = fields[3:]
+        # GNU readelf may insert [attributes] before Ndx. Only one space
+        # separates Ndx from the name, which can itself start with spaces.
+        match = re.fullmatch(r"(\[[^]]*\]\s+)?(\S+) (.*)", tail)
+        if not match:
+            raise ValueError(f"malformed PAM symbol: {line}")
+        attributes, index, name = match.groups()
+        if not name.lstrip().startswith("pam_sm_"):
+            continue
+        if index == "UND" or binding == "LOCAL" or visibility in ("HIDDEN", "INTERNAL"):
+            continue
+        if attributes or name[0].isspace():
+            raise ValueError(f"malformed PAM symbol: {line}")
+        if kind != "FUNC" or binding != "GLOBAL" or visibility != "DEFAULT":
+            raise ValueError(f"unexpected PAM symbol: {line}")
+        exports.append(name)
+    return exports, result.stderr
+
+
+def inspect_module(path, expected):
+    selected = Module(path, digest(path))
+    exports, stderr = read_exports(path)
+    if stderr or not exports or sorted(exports) != sorted(expected):
+        raise ValueError(f"expected {expected}, found {exports}: {stderr}")
+    return selected
 
 
 def inventory(path):
-    names, stderr = isolate.read_exports(path)
+    names, stderr = read_exports(path)
     if stderr:
         raise ValueError(f"readelf: {stderr}")
     if not names:
         raise ValueError("no PAM exports")
     exports = set()
     for name in names:
-        if name not in run.ALL_ENTRIES:
+        if name not in ALL_ENTRIES:
             raise ValueError(f"unexpected PAM export: {name}")
         if name in exports:
             raise ValueError(f"duplicate PAM export: {name}")
@@ -33,7 +91,7 @@ def check(module, expected=None):
             raise ValueError("expected a regular file")
         if expected is None:
             return inventory(module.absolute())
-        isolate.inspect_module(module.absolute(), expected)
+        inspect_module(module.absolute(), expected)
         return expected
     except subprocess.TimeoutExpired as error:
         detail = f"readelf timed out after {error.timeout} seconds"
@@ -49,7 +107,7 @@ def list_exports(module):
     exports = check(module)
     if exports is None:
         return 1
-    for group, hooks in run.ENTRIES.items():
+    for group, hooks in ENTRIES.items():
         present = [hook for hook in hooks if hook in exports]
         if present:
             status = "complete" if len(present) == len(hooks) else "partial"
@@ -101,14 +159,14 @@ def main(argv=None):
         "groups",
         metavar="GROUP",
         nargs="+",
-        choices=run.ENTRIES,
-        help="export_module! groups: " + ", ".join(run.ENTRIES),
+        choices=ENTRIES,
+        help="export_module! groups: " + ", ".join(ENTRIES),
     )
     args = parser.parse_args(argv)
     if len(set(args.groups)) != len(args.groups):
         parser.error("specify each group only once")
 
-    expected = [name for group in args.groups for name in run.ENTRIES[group]]
+    expected = [name for group in args.groups for name in ENTRIES[group]]
     if check(args.module, expected) is None:
         return 1
     print("Matched PAM exports:", *expected)
