@@ -27,10 +27,12 @@ Cargo, a C linker and the Linux-PAM development headers and library
      cd pamlume
    ```
 
-2. [Verify the clean checkout, signature and licenses](docs/choosing-a-revision.md#pin-a-development-commit).
+2. Run only the first code block in the [revision guide](docs/choosing-a-revision.md#pin-a-development-commit)
+   to verify the clean checkout, signature and licenses.
    Match the signing fingerprint against one you trust independently.
    For commits signed by GitHub, [find its public key in the signature guide](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification).
-   Stop if any check fails.
+   Stop if any check fails. If all checks pass, return here for step 3.
+   The maintenance test needs no separate project.
 
 3. Test the [maintenance example](examples/maintenance.rs) offline from
    the checkout root.
