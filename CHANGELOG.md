@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Add [starter generator help](starter/README.md#generator-help). Use
+  `./--help` and `./-h` for directories named after the new flags.
 - Add a [password phase starter](starter/README.md#password-phase-starter)
   with four offline tests and a static check of `pam_sm_chauthtok`. Use
   `./--password` for a destination literally named `--password`.

@@ -11,6 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "starter/create.sh"
 GIT = "https://github.com/archledger/pamlume"
 MODES = ("--identity", "--scripted", "--client", "--password")
+HELP = ("-h", "--help")
+USAGE = f"Usage: sh {SCRIPT} [{'|'.join(MODES)}] NEW-DIRECTORY"
 
 
 class StarterTestCase(unittest.TestCase):
@@ -24,6 +26,31 @@ class StarterTestCase(unittest.TestCase):
 
 
 class ArgumentTests(StarterTestCase):
+    def test_help_aliases_describe_starters_without_creating_a_project(self):
+        short = self.create("-h")
+        long = self.create("--help")
+        for result in (short, long):
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(result.stderr, "")
+        self.assertEqual(list(self.directory.iterdir()), [])
+        self.assertEqual(short.stdout, long.stdout)
+        self.assertIn(USAGE, long.stdout)
+        self.assertIn("starter/README.md", long.stdout)
+        help_text = long.stdout.lower()
+        self.assertRegex(help_text, r"(?<![\w-])-h\b")
+        self.assertIn("--help", help_text)
+        for mode, description in (
+            ("default", "session"),
+            ("--identity", "account.*session"),
+            ("--scripted", "authentication"),
+            ("--client", "binary"),
+            ("--password", "phase"),
+        ):
+            self.assertRegex(help_text, rf"(?m)^ *{mode} +.*{description}")
+        self.assertIn("example", help_text)
+        self.assertIn("synthetic", help_text)
+        self.assertRegex(help_text, r"never install.*load.*credentials")
+
     def test_requires_one_nonempty_destination(self):
         invalid = [(), ("",), ("first", "second"), ("--other", "demo")]
         for mode in MODES:
@@ -31,16 +58,24 @@ class ArgumentTests(StarterTestCase):
             for other in MODES:
                 invalid.extend([(mode, other), (mode, other, "demo")])
 
+        for alias in HELP:
+            for other in (*MODES, *HELP, "demo"):
+                invalid.extend([(alias, other), (other, alias)])
+            for mode in MODES:
+                invalid.extend([(alias, mode, "demo"), (mode, alias, "demo")])
+
         for args in invalid:
             with self.subTest(args=args):
                 result = self.create(*args)
                 self.assertEqual(result.returncode, 2)
-                self.assertIn("Usage", result.stderr)
-                self.assertIn(f"[{'|'.join(MODES)}]", result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertIn(USAGE, result.stderr)
+                self.assertEqual(result.stderr.count(str(SCRIPT)), 1)
+                self.assertIn("--help", result.stderr)
                 self.assertEqual(list(self.directory.iterdir()), [])
 
     def test_explicit_relative_mode_names_create_session_projects(self):
-        for name in MODES:
+        for name in (*MODES, *HELP):
             with self.subTest(name=name):
                 result = self.create(f"./{name}")
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -48,6 +83,11 @@ class ArgumentTests(StarterTestCase):
                     (self.directory / name / "src/lib.rs").read_bytes(),
                     (ROOT / "starter/src/lib.rs").read_bytes(),
                 )
+
+    def test_unknown_flag_remains_a_destination(self):
+        result = self.create("--other")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.directory / "--other/src/lib.rs").is_file())
 
 
 class SessionStarterTests(StarterTestCase):
