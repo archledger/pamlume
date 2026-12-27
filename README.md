@@ -1,37 +1,60 @@
 # Pamlume
 
-Build **Linux-PAM modules in Rust**. Pamlume has no Cargo dependencies. Implement
-authentication, account checks, password changes or session hooks in one
-`cdylib`. Select the callbacks your module exports with `export_module!`.
+Build **Linux-PAM modules in Rust** with no Cargo dependencies. Test your
+authentication, account, password and session rules offline. Use
+`export_module!` to choose which callbacks your `cdylib` exports.
 
-[Compare Rust libraries for Linux-PAM](docs/comparison.md) by module
-callbacks, application APIs and packaging.
+[Session starter](starter/README.md) ·
+[Module cookbook](docs/module-cookbook.md) ·
+[Compare Rust PAM libraries](docs/comparison.md) ·
+[All guides](docs/README.md)
+
+[![CI on main](https://github.com/archledger/pamlume/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/archledger/pamlume/actions/workflows/ci.yml)
+
+Pamlume is GitHub-only. On `main`, choose [MIT or Apache-2.0](#license).
+The [v0.1.0 and v0.2.0 tags](#choose-a-revision) retain GPL-3.0-or-later.
 
 ## Try a module without installing it
 
-The [maintenance example](examples/maintenance.rs) denies account checks
-and session starts during maintenance and leaves session cleanup alone.
-On Linux, use Rust 1.88 or later, a C linker and the Linux-PAM development
-files. From this checkout, run as an unprivileged user.
+Use an unprivileged Linux shell with Git, GnuPG, Rust 1.88.0 or later,
+Cargo, a C linker and the Linux-PAM development headers and library
+(`libpam.so`).
 
-```sh
-cargo test --example maintenance --locked --offline
-```
+1. Clone `main` from GitHub while online.
 
-The tests call the Rust policy directly. They require no credentials or
-changes to your PAM configuration. [Walk through the results](docs/multi-group-testing.md)
-or [inspect the exported callbacks](#checking-module-exports).
+   ```sh
+   git clone --branch main https://github.com/archledger/pamlume.git &&
+     cd pamlume
+   ```
 
-Use the [module cookbook](docs/module-cookbook.md) to test an unavailable
-verifier, restrict a cached account, block new sessions during maintenance
-or check what happens on close.
+2. [Verify the clean checkout, signature and licenses](docs/choosing-a-revision.md#pin-a-development-commit).
+   Match the signing fingerprint against one you trust independently.
+   For commits signed by GitHub, [find its public key in the signature guide](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification).
+   Stop if any check fails.
+
+3. Test the [maintenance example](examples/maintenance.rs) offline from
+   the checkout root.
+
+   ```sh
+   cargo test --example maintenance --locked --offline
+   ```
+
+Expect `3 passed` and `0 failed`. The tests call the Rust policy directly
+with synthetic inputs, without credentials or a PAM transaction. With
+`maintenance` as the only argument, the rule denies account checks and
+session starts and leaves cleanup alone. Never install or load the example
+or change live PAM policy.
+
+[Walk through the results](docs/multi-group-testing.md) ·
+[Troubleshoot a module](docs/troubleshooting.md) ·
+[Report vulnerabilities privately](SECURITY.md#reporting-a-vulnerability)
 
 ## Start your own session module
 
 The [session starter](starter/README.md) creates a separate project with
-Pamlume as its only dependency. From the root of a
-[clean, verified GitHub checkout](docs/choosing-a-revision.md#pin-a-development-commit),
-use a new directory beside it. Only the first fetch needs GitHub.
+a pinned Pamlume commit as its only dependency. Start at the root of the
+[verified checkout](#try-a-module-without-installing-it) and use a new
+directory beside it. The first `cargo fetch` needs GitHub.
 
 ```sh
 (
@@ -55,8 +78,8 @@ the rule. Use synthetic inputs only. Never install or load the module.
 | Evaluate prompts and password handling in isolation | [v0.2.0 developer preview](https://github.com/archledger/pamlume/releases/tag/v0.2.0) | GPL-3.0-or-later |
 | Build against the stable rollback point | [v0.1.0 session tutorial](docs/getting-started.md) | GPL-3.0-or-later |
 
-Pamlume is GitHub-only. Check the license at the **exact commit** you
-use. The preview and this checkout share Cargo version `0.2.0`.
+Check the license at the **exact commit** you use. The preview and
+this checkout share Cargo version `0.2.0`.
 Use both for synthetic tests only. Never install these builds, edit live
 PAM policy or rely on them for login or unlock.
 See [what changed](CHANGELOG.md) and the [migration guide](docs/migration.md).
