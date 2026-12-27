@@ -139,7 +139,8 @@ cargo test --test interaction --locked --offline -- \
   --exact deferral_is_explicit_and_transactions_are_independent
 ```
 
-Expect `1 passed` and `8 filtered out`. The first script yields `Pending`
+Check that the named test reports `ok` and the summary shows `1 passed`.
+The first script yields `Pending`
 and the function returns `INCOMPLETE`. A different script returns a
 conversation error (`CONV_ERR`). The first script still has only one call.
 The test explicitly calls the function again with the same prompt. Even
