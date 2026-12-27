@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Independent single-attempt Linux-PAM application for the private fixture.
 #include <assert.h>
 #include <security/pam_appl.h>

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A downstream module with no verifier or account writer. Only its policy runs here.
 
 use pamlume::{

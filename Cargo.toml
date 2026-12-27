@@ -3,14 +3,15 @@ name = "pamlume"
 version = "0.2.0"
 edition = "2021"
 rust-version = "1.88"
-license = "GPL-3.0-or-later"
-description = "Linux-PAM service module interface for Rust"
+license = "MIT OR Apache-2.0"
+description = "Build Linux-PAM authentication, account, password and session modules in Rust"
 repository = "https://github.com/archledger/pamlume"
 readme = "README.md"
 publish = false
 include = [
     "/Cargo.toml",
-    "/COPYING",
+    "/LICENSE-MIT",
+    "/LICENSE-APACHE",
     "/CHANGELOG.md",
     "/README.md",
     "/SECURITY.md",

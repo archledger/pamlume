@@ -1,19 +1,53 @@
 # Choose a Pamlume revision
 
-**0.2.0 is unreleased and untagged.** The proposed second candidate
-awaits [nomination of an exact commit](releasing.md#compare-the-public-interface).
-If you already use v0.1.0, [review the upgrade steps](migration.md#upgrade-and-roll-back).
+Check the [license at your Git commit](provenance.md#license-and-dependencies).
+Both published tags and the older snapshots below use GPL-3.0-or-later.
+Cargo version `0.2.0` alone cannot distinguish the preview from development.
+
+- **Choose MIT or Apache-2.0.** [Pin a development commit](#pin-a-development-commit).
+- **Evaluate the published preview.** Use the
+  [v0.2.0 source preview](https://github.com/archledger/pamlume/releases/tag/v0.2.0)
+  at `980f2d0354d0a08b9a28063fa705fd0a08d98067` and
+  [review the upgrade steps](migration.md#upgrade-and-roll-back).
 
 - **Write a session rule.** Start with the [session demo](getting-started.md).
-  It builds against the release and rollback point, [v0.1.0](https://github.com/archledger/pamlume/tree/8982f74df8257ec09bfb69dad43fed0da1899627)
+  It builds against the stable release and rollback point, [v0.1.0](https://github.com/archledger/pamlume/tree/8982f74df8257ec09bfb69dad43fed0da1899627)
   (`8982f74df8257ec09bfb69dad43fed0da1899627`). The guide came after the tag.
 - **Try two prompts in one conversation.** Use the
   [fixed 0.2.0-rc.1 example](#try-the-candidate).
-  The release predates `Context::converse`.
+  v0.1.0 predates `Context::converse`.
 - **Replay the earlier comparison.** Follow the [historical walkthrough](preview.md)
   with its original [preview](https://github.com/archledger/pamlume/tree/c61a908a2d69adceeb275abcc4bc48938f0ad92e)
   (`c61a908a2d69adceeb275abcc4bc48938f0ad92e`). Its manifest also says
   `0.1.0`. It has `Context::converse` but predates the two-prompt test.
+
+## Pin a development commit
+
+Start at the root of a clean Pamlume checkout from GitHub. Review the
+commit and both license texts there. Verify the signer against a fingerprint
+you trust independently. Use the preview and development builds only for
+synthetic tests. Never install them or supply credentials.
+
+```bash
+(
+    set -eu
+    state=$(git status --porcelain)
+    test -z "$state"
+    rev=$(git rev-parse --verify HEAD)
+    git verify-commit "$rev"
+    git show "$rev:Cargo.toml" | grep -Fxq 'license = "MIT OR Apache-2.0"'
+    git cat-file -e "$rev:LICENSE-MIT"
+    git cat-file -e "$rev:LICENSE-APACHE"
+    printf 'pamlume = { git = "https://github.com/archledger/pamlume", rev = "%s" }\n' "$rev"
+)
+```
+
+Stop if any check fails. In a separate copy of the
+[session demo](getting-started.md#create-the-consumer), replace the
+`pamlume` dependency with the printed line. Run `cargo fetch` online.
+Confirm that the new `Cargo.lock` records the same full commit after both
+`?rev=` and `#`. Keep the original v0.1.0 project and lockfile intact.
+Run `cargo test --lib --locked --offline` in the new copy.
 
 ## Try the candidate
 

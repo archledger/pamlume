@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Rehearse a default-feature rollback in a disposable offline Arch VM only.
 
 Use a trusted, clean checkout with full history. Verify both signatures
@@ -97,7 +97,8 @@ def verify_package(source, pin, data):
     original = (source / "Cargo.toml").read_bytes()
     manifest = tomllib.loads(original.decode())
     package = manifest.get("package")
-    if not isinstance(package, dict) or package.get("name") != "pamlume":
+    if (not isinstance(package, dict) or package.get("name") != "pamlume"
+            or not isinstance(package.get("license"), str)):
         raise RollbackError("wrong source package")
     prefix = f"pamlume-{package['version']}/"
     files = {}
@@ -117,7 +118,7 @@ def verify_package(source, pin, data):
     if (normalized.keys() - {"package", "lib", "features", "example", "test", "lints"}
             or not isinstance(metadata, dict)
             or any(metadata.get(key) != package[key]
-                   for key in ("name", "version", "edition", "rust-version"))
+                   for key in ("name", "version", "edition", "rust-version", "license"))
             or metadata.get("build") is not False
             or metadata.get("publish") is not False
             or normalized.get("lib") != {"name": "pamlume", "path": "src/lib.rs"}
@@ -125,7 +126,9 @@ def verify_package(source, pin, data):
         raise RollbackError("unexpected normalized manifest")
     # Cargo normalizes the manifest. Compare the original and every other
     # included file with this clean checkout, independently of the VCS marker.
-    paths = git("ls-files", "-z", "--", "CHANGELOG.md", "COPYING", "Cargo.lock",
+    # The two original tags ship COPYING. Later checkouts ship both license texts.
+    paths = git("ls-files", "-z", "--", "CHANGELOG.md", "COPYING", "LICENSE-MIT",
+                "LICENSE-APACHE", "Cargo.lock",
                 "README.md", "SECURITY.md", "docs", "examples", "src", "tests", cwd=source)
     expected = {name: (source / name).read_bytes() for name in paths.decode().split("\0") if name}
     expected["Cargo.toml.orig"] = original

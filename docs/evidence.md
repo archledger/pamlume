@@ -41,9 +41,11 @@ or production failure policy.
 
 ## 2026-12-20: License text
 
-`COPYING` matches the [SPDX license list v3.27.0 GPL-3.0-or-later text](https://github.com/spdx/license-list-data/blob/v3.27.0/text/GPL-3.0-or-later.txt)
+The [original COPYING](https://github.com/archledger/pamlume/blob/v0.1.0/COPYING)
+matched the [SPDX license list v3.27.0 GPL-3.0-or-later text](https://github.com/spdx/license-list-data/blob/v3.27.0/text/GPL-3.0-or-later.txt)
 verbatim (SHA-256 `fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0`).
-The source notices grant the option to use later versions.
+The source notices at that revision granted the option to use later versions.
+See [current terms](provenance.md#license-and-dependencies).
 
 ## 2026-12-20: Callback arguments and passive item reads
 

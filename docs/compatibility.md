@@ -6,18 +6,17 @@ public items and implementations with default features, including the
 `export_module!` invocation syntax. Keep Rust 1.88.0 as the minimum and
 zero Cargo dependencies, including build and test dependencies.
 
-Defer API additions until after v0.2.0. Any change to the frozen API
+Any change to the frozen API
 requires explicit review and a fresh
 [interface comparison](releasing.md#compare-the-public-interface).
 
 [v0.1.0](https://github.com/archledger/pamlume/tree/8982f74df8257ec09bfb69dad43fed0da1899627)
-remains the release and rollback point. The
+remains the stable release and rollback point. The
 [earlier preview](https://github.com/archledger/pamlume/tree/c61a908a2d69adceeb275abcc4bc48938f0ad92e)
 and merged preview have identical `src/` trees. All three manifests say
-`0.1.0`. The first candidate used `0.2.0-rc.1`. The proposed second
-candidate uses the intended package version `0.2.0` and remains untagged
-and unreleased. The owner has yet to nominate a reviewed commit for
-[comparison](releasing.md#compare-the-public-interface). Verify each
+`0.1.0`. The first candidate used `0.2.0-rc.1`. The second became the
+[v0.2.0 developer preview](https://github.com/archledger/pamlume/releases/tag/v0.2.0)
+for synthetic tests only. Verify each
 [exact GitHub pin](releasing.md#freeze-the-inputs) independently.
 
 ## What carries over from v0.1.0
@@ -98,7 +97,7 @@ qualified calls like `NamePrompt::prompt(ctx)` in the
 
 That check exercises representative Rust policies. Verify the native ABI
 and runtime behavior separately. [Runtime evidence](support.md) applies
-only to the listed revisions and operations. The
+only to the listed revisions and operations. A stable release requires the
 [comparison of consecutive candidates](releasing.md#compare-the-public-interface),
 [six acceptance gates](releasing.md#apply-the-six-gates) and separate
-release approval remain open.
+release approval.

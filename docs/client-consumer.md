@@ -1,6 +1,6 @@
 # Tracing a private Linux-PAM transaction
 
-**Unreleased.** Enable `features = ["client"]` on an exact Git dependency
+**Experimental.** Enable `features = ["client"]` on an exact Git dependency
 in the guest. The [synthetic worker](../tests/consumers/client.rs) also
 requires the native observer linked by the runner below.
 The feature is off by default. It adds `pamlume::client` without changing

@@ -4,10 +4,10 @@ Pamlume uses exact GitHub commits, with `publish = false`. This procedure
 does not authorize a release, consumer change, installation or device trial.
 Keep the [support table](support.md) scoped to the recorded builds.
 
-Cargo already names the intended version `0.2.0` to avoid a version edit
-after qualification. It remains untagged and unreleased. Keep F5 paused
-until the owner nominates an exact reviewed GitHub commit as the second
-candidate. A branch, merge or version label cannot nominate a candidate.
+The [v0.2.0 developer preview](https://github.com/archledger/pamlume/releases/tag/v0.2.0)
+is for synthetic tests only. Preserve its tag and the v0.1.0 rollback
+point. Keep F5 paused until the owner nominates another exact reviewed
+GitHub commit. A branch, merge or version label cannot nominate a candidate.
 Each new nomination requires fresh checks and evidence. Use the
 [F5 decision table](#when-to-rerun-f5) to assess other changes.
 
@@ -32,7 +32,7 @@ test "$(git rev-parse 'refs/tags/v0.1.0^{commit}')" = 8982f74df8257ec09bfb69dad4
 
 For each candidate, match the full HEAD commit to the independently
 reviewed GitHub revision in the [comparison](#compare-the-public-interface).
-For the second, require the exact commit the owner nominated.
+Require the exact commit the owner nominated for that candidate.
 Check that `Cargo.toml` and the sole package
 in `Cargo.lock` both name `pamlume` at the expected version. Run
 `cargo +1.88.0 metadata --format-version 1 --locked --offline --all-features`
@@ -57,18 +57,18 @@ candidate. Stop on stale, missing or mixed evidence.
 ## Compare the public interface
 
 Compare each candidate with the [frozen default module API](compatibility.md).
-Use these three inputs for v0.2.0 once the owner nominates the second candidate.
+These were the three inputs for the v0.2.0 developer preview.
 
 | Input | Cargo version | GitHub commit |
 | --- | --- | --- |
-| Only release and rollback point, v0.1.0 | `0.1.0` | `8982f74df8257ec09bfb69dad43fed0da1899627` |
+| Stable release and rollback point, v0.1.0 | `0.1.0` | `8982f74df8257ec09bfb69dad43fed0da1899627` |
 | First candidate, untagged | `0.2.0-rc.1` | `17791b26f0eee8dd5fbad4bd9e1fdbe18c909d79` |
-| Proposed second candidate | `0.2.0` | Record the full reviewed commit at nomination. |
+| Second candidate, v0.2.0 developer preview | `0.2.0` | `980f2d0354d0a08b9a28063fa705fd0a08d98067` |
 
 The first candidate and its branch commit
 `f0ef28adbb2f0ef6df8bb2629a33af71af001366` share tree
 `56f9ed3bff02fff1072996c00e20547903e8c571`. Count them once and keep
-each commit's evidence separate. Exclude both previews, including the
+each commit's evidence separate. Exclude the earlier `0.1.0` snapshots, including the
 [two-pin exercise](preview.md), and the later
 [two-prompt example](choosing-a-revision.md#try-the-candidate) from the
 candidate count.

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Build Linux-PAM test consumers and run native cases only inside Bubblewrap."""
 
 import argparse

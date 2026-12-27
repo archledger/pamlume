@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Reject a synthetic suspended account without prompting for a name.
 
 use pamlume::{export_module, Account, AccountFlags, Arguments, Context, Status};

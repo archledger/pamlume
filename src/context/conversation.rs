@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 use super::{reply::OwnedReply, Context, PromptOutcome, Reply};
 use crate::native::{self, MessageStyle, Response, PAM_MAX_MSG_SIZE, PAM_MAX_NUM_MSG};

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Synthetic archives and local Git history only. No Rust or PAM execution."""
 
 import io
@@ -71,12 +71,14 @@ class PackageTests(unittest.TestCase):
 
         git("init", "-q", "-b", "main")
         package = (b'[package]\nname = "pamlume"\nversion = "0.1.0"\n'
+                   b'license = "GPL-3.0-or-later"\n'
                    b'edition = "2021"\nrust-version = "1.88"\npublish = false\n')
         features = b"[features]\nclient = []\n"
         manifest = package + features
         self.normalized = (package + b"build = false\n" + features
                            + b'[lib]\nname = "pamlume"\npath = "src/lib.rs"\n')
-        self.inputs = {"Cargo.toml": manifest, "Cargo.lock": b"lock", "src/lib.rs": b"// old"}
+        self.inputs = {"Cargo.toml": manifest, "Cargo.lock": b"lock", "src/lib.rs": b"// old",
+                       "COPYING": b"original terms"}
         for name, data in self.inputs.items():
             path = self.repo / name
             path.parent.mkdir(exist_ok=True)
@@ -85,6 +87,7 @@ class PackageTests(unittest.TestCase):
         git("commit", "-qm", "previous")
         self.pin = git("rev-parse", "HEAD")
         (self.repo / "src/lib.rs").write_bytes(b"// new")
+        self.git = git
         git("commit", "-qam", "current")
         self.head = git("rev-parse", "HEAD")
         self.source = self.root / "pamlume"
@@ -114,13 +117,38 @@ class PackageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_package(self.source, self.pin, self.archive({"src/lib.rs": b"// changed"}))
 
+    def test_dual_license_archive(self):
+        self.git("rm", "-q", "COPYING")
+        self.inputs.pop("COPYING")
+        self.inputs["src/lib.rs"] = b"// new"
+        self.inputs["Cargo.toml"] = self.inputs["Cargo.toml"].replace(
+            b"GPL-3.0-or-later", b"MIT OR Apache-2.0")
+        self.normalized = self.normalized.replace(b"GPL-3.0-or-later", b"MIT OR Apache-2.0")
+        self.inputs.update({"LICENSE-MIT": b"MIT terms", "LICENSE-APACHE": b"Apache terms"})
+        for name, data in self.inputs.items():
+            (self.repo / name).write_bytes(data)
+        self.git("add", ".")
+        self.git("commit", "-qm", "offer a choice of licenses")
+        pin = self.git("rev-parse", "HEAD")
+        self.vcs["git"]["sha1"] = pin
+        checkout(self.repo, pin, self.source)
+        verify_package(self.source, pin, self.archive({}))
+        with self.assertRaises(RollbackError):
+            verify_package(self.source, pin, self.archive({
+                "Cargo.toml": self.normalized.replace(b"MIT OR", b"MIT AND"),
+            }))
+        for name in ("LICENSE-MIT", "LICENSE-APACHE"):
+            for data in (None, b"changed"):
+                with self.subTest(name=name, data=data), self.assertRaises(ValueError):
+                    verify_package(self.source, pin, self.archive({name: data}))
+
     def test_rejects_wrong_revision_dirty_and_changed_archive(self):
         checkout(self.repo, self.pin, self.source)
         for git in ({"sha1": self.head}, {"sha1": self.pin, "dirty": True}):
             with self.subTest(git=git), self.assertRaises(ValueError):
                 data = json.dumps({**self.vcs, "git": git}).encode()
                 verify_package(self.source, self.pin, self.archive({".cargo_vcs_info.json": data}))
-        for path, data in (("src/lib.rs", b"changed"), ("src/lib.rs", None),
+        for path, data in (("src/lib.rs", b"changed"), ("src/lib.rs", None), ("COPYING", None),
                            ("Cargo.lock", b"changed"), ("Cargo.toml.orig", b"changed"),
                            ("Cargo.toml", b"[package]"), ("extra", b"extra")):
             with self.subTest(path=path, data=data), self.assertRaises(ValueError):
@@ -140,6 +168,7 @@ class PackageTests(unittest.TestCase):
         for old, new in (
             (b"src/lib.rs", b"src/other.rs"),
             (b"0.1.0", b"0.2.0"),
+            (b"GPL-3.0-or-later", b"MIT"),
             (b'[package]\nname = "pamlume"', b'[package]\nname = "other"'),
             (b'[lib]\nname = "pamlume"', b'[lib]\nname = "other"'),
             (b"[lib]", b"[lib]\nproc-macro = true"),

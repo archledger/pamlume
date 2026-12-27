@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 use crate::{Context, Error, MessageOutcome, UserAcquisition};
 use std::ffi::CStr;

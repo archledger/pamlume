@@ -1,10 +1,17 @@
 # Changelog
 
-## [0.2.0] - Unreleased
+## [Unreleased]
 
-Cargo names the intended version for a proposed second candidate. It is
-untagged and awaits [nomination of an exact commit](docs/releasing.md#compare-the-public-interface).
-v0.1.0 remains the only release and rollback point.
+- Offer Pamlume under MIT or Apache-2.0 at the user's choice.
+  [Pin the development commit](docs/choosing-a-revision.md#pin-a-development-commit).
+  Both published tags retain GPL-3.0-or-later.
+- Add an [offline first example](README.md#try-a-module-without-installing-it)
+  and check license metadata and files in source archives.
+
+## [0.2.0](https://github.com/archledger/pamlume/releases/tag/v0.2.0) - 2026-12-27
+
+Source-only developer preview for synthetic tests. v0.1.0 remains the
+stable release and rollback point.
 
 - Froze the [default module API](docs/compatibility.md). Default features,
   callback signatures and selected PAM exports carry over from v0.1.0.

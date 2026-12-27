@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Synthetic inputs only. Never store or print the caller's arguments.
 
 use pamlume::{DisplaySink, Error, MessageOutcome, UserAcquisition, UserSource};

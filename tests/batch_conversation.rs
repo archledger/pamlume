@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A mixed conversation with no verifier. Only the Rust policy runs in these tests.
 
 use pamlume::{

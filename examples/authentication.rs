@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Simulate a verifier that needs interaction but is unavailable.
 
 use pamlume::{

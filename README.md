@@ -1,17 +1,37 @@
 # Pamlume
 
-Pamlume lets a Rust `cdylib` implement selected Linux-PAM service groups.
-[Choose a revision](docs/choosing-a-revision.md) to build a session module,
-try two prompts or replay the historical preview. Pin the full GitHub commit.
+Build **Linux-PAM modules in Rust** with zero Cargo dependencies. Implement
+authentication, account checks, password changes or session hooks in one
+`cdylib`. Select the callbacks your module exports with `export_module!`.
 
-**v0.1.0** is the only release and rollback point. Start with the
-[standalone build and synthetic test](docs/getting-started.md) or
-[migrate an existing module](docs/migration.md).
+## Try a module without installing it
 
-**0.2.0 is unreleased and untagged.** The [default module API](docs/compatibility.md)
-is frozen. The owner has yet to nominate an exact commit for the
-[second candidate](docs/releasing.md#compare-the-public-interface).
-Read [what changed](CHANGELOG.md) and [how to upgrade from v0.1.0](docs/migration.md#upgrade-and-roll-back).
+The [maintenance example](examples/maintenance.rs) denies account checks
+and session starts during maintenance and leaves session cleanup alone.
+On Linux, use Rust 1.88 or later, a C linker and the Linux-PAM development
+files. From this checkout, run as an unprivileged user.
+
+```sh
+cargo test --example maintenance --locked --offline
+```
+
+The tests call the Rust policy directly. They require no credentials or
+changes to your PAM configuration. [Walk through the results](docs/multi-group-testing.md)
+or [inspect the exported callbacks](#checking-module-exports).
+
+## Choose a revision
+
+| Goal | Start here | License |
+| --- | --- | --- |
+| Try development code | [Pin this checkout](docs/choosing-a-revision.md#pin-a-development-commit) | MIT or Apache-2.0 |
+| Evaluate prompts and password handling in isolation | [v0.2.0 developer preview](https://github.com/archledger/pamlume/releases/tag/v0.2.0) | GPL-3.0-or-later |
+| Build against the stable rollback point | [v0.1.0 session tutorial](docs/getting-started.md) | GPL-3.0-or-later |
+
+Pamlume is GitHub-only. Check the license at the **exact commit** you
+use. The preview and this checkout share Cargo version `0.2.0`.
+Use both for synthetic tests only. Never install these builds, edit live
+PAM policy or rely on them for login or unlock.
+See [what changed](CHANGELOG.md) and the [migration guide](docs/migration.md).
 
 Pamlume v0.1.0 has runtime evidence for four x86-64 glibc builds.
 Installation and hardware trials with Irlume cover only the Arch and
@@ -588,5 +608,11 @@ without such configuration. System build tools are resolved in `/usr/bin`.
 
 ## License
 
-GNU General Public License version 3 or, at your option, any later version.
-See [COPYING](COPYING) for the terms and warranty disclaimer.
+Use this revision under either the [MIT License](LICENSE-MIT) or the
+[Apache License, Version 2.0](LICENSE-APACHE), at your option.
+The [earlier tags](docs/provenance.md#license-and-dependencies) retain
+their original terms.
+
+Unless you explicitly state otherwise, any contribution you intentionally
+submit for inclusion in Pamlume, as defined in the Apache License, Version 2.0,
+will be dual-licensed as above, without additional terms or conditions.

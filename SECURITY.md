@@ -2,9 +2,11 @@
 
 ## Status and deployment boundary
 
-Pamlume `0.1.0` is a Linux-PAM service module library distributed via GitHub
+Pamlume is a Linux-PAM service module library distributed via GitHub
 (<https://github.com/archledger/pamlume>) for exact-commit consumption. Keep
-the trust boundaries and exact pin in every integration.
+the trust boundaries and exact pin in every integration. The v0.2.0 developer
+preview and development builds are for synthetic tests only. Never install
+them, edit live PAM policy or rely on them for login or unlock.
 
 Pamlume v0.1.0 has runtime evidence for four x86-64 glibc builds.
 Installation and hardware trials with Irlume cover only the Arch and
@@ -23,7 +25,7 @@ security support. Recheck vendor advisories and retest changed builds
 before relying on them. Emulation cannot establish native performance
 or physical-device behavior.
 
-## Unreleased client
+## Experimental client
 
 Only the [private Arch guest fixture](docs/client-consumer.md) is in scope.
 The `client` feature is off by default. Calling `Transaction::start` is
