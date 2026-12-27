@@ -22,6 +22,10 @@ The tests call the Rust policy directly. They require no credentials or
 changes to your PAM configuration. [Walk through the results](docs/multi-group-testing.md)
 or [inspect the exported callbacks](#checking-module-exports).
 
+Use the [module cookbook](docs/module-cookbook.md) to test an unavailable
+verifier, restrict a cached account, block new sessions during maintenance
+or check what happens on close.
+
 ## Start your own session module
 
 The [session starter](starter/README.md) creates a separate project with

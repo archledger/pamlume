@@ -11,6 +11,9 @@
   GitHub dependency, offline policy tests and a static check of both exports.
 - [Compare Rust PAM libraries](docs/comparison.md) for module authors
   and application developers, including what happens if you omit a session hook.
+- Add a [module cookbook](docs/module-cookbook.md) with offline recipes
+  for authentication, account restrictions, maintenance and session cleanup.
+  Run the new authentication and account example tests in CI.
 
 ## [0.2.0](https://github.com/archledger/pamlume/releases/tag/v0.2.0) - 2026-12-27
 
