@@ -2,6 +2,7 @@
 """Check the export command with synthetic GNU readelf output."""
 
 import re
+import shutil
 import subprocess
 import sys
 import unittest
@@ -52,6 +53,23 @@ class ExportTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 2)
         self.assertIn("MODULE GROUP", result.stderr)
+
+    def test_copied_checker_runs_without_sibling_modules(self):
+        script = self.directory / "check_exports.py"
+        shutil.copyfile(Path(__file__).with_name(script.name), script)
+        command = [sys.executable, "-I", "-B", script]
+        help_result = subprocess.run(
+            [*command, "--help"], cwd=self.directory, capture_output=True, text=True
+        )
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        self.assertIn("--compare BASELINE CANDIDATE", help_result.stdout)
+        self.assertEqual(help_result.stderr, "")
+        missing = subprocess.run(
+            [*command, "--list", "missing.so"], cwd=self.directory, capture_output=True, text=True
+        )
+        self.assertEqual(missing.returncode, 1)
+        self.assertEqual(missing.stdout, "")
+        self.assertEqual(missing.stderr, "Cannot check missing.so: expected a regular file\n")
 
     def test_invalid_groups_stop_before_inspection(self):
         with patch("subprocess.run") as readelf:

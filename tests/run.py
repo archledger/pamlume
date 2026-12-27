@@ -10,19 +10,13 @@ from itertools import combinations
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from check_exports import ALL_ENTRIES, ENTRIES
 from native import isolate, policies, profiles
 
 
 ROOT = Path(__file__).resolve().parents[1]
 CONSUMERS = ROOT / "tests" / "consumers"
 TARGET = "fixture"
-ENTRIES = {
-    "Authentication": ("pam_sm_authenticate", "pam_sm_setcred"),
-    "Account": ("pam_sm_acct_mgmt",),
-    "Session": ("pam_sm_open_session", "pam_sm_close_session"),
-    "Password": ("pam_sm_chauthtok",),
-}
-ALL_ENTRIES = tuple(name for group in ENTRIES.values() for name in group)
 MARKER = "pamlume_module_registration"
 BRIDGES = (
     "authenticate", "set_credentials", "check_account",
