@@ -81,8 +81,10 @@ Closing always returns `IGNORE`. Neither policy grants access.
 
 ## Scripted authentication starter
 
-From the verified development checkout containing `--scripted`, generate
-a project with the ordered username fixture already wired into its tests.
+With the [Linux prerequisites above](#start-a-rust-module), run this from
+the verified development checkout containing `--scripted`. The generated
+project includes an ordered username fixture for synthetic tests only.
+Never install or load the module.
 
 ```sh
 (
