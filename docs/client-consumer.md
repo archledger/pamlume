@@ -8,6 +8,24 @@ the module API or adding Cargo dependencies. See the
 [design and safety contract](client-design.md) before calling unsafe
 `Transaction::start`. The service name alone cannot prove isolation.
 
+## Try a conversation offline
+
+The [`Conversation` example](../src/client.rs) calls `respond` directly.
+It checks the order of two synthetic answers, requests a wait for a
+separate prompt and cancels when a prompt changes. It makes no PAM calls.
+A `Pending` reply alone does not establish a native wait or test resumption.
+
+From the root of a verified development checkout containing the example,
+with Rust 1.88 or later and the Linux-PAM link library available, run
+
+```sh
+cargo test --features client --locked --offline --doc client::Conversation
+```
+
+Look for `client::Conversation` marked `ok` and **1 passed**. A filter
+that matches zero tests can also exit successfully. The worker isolation
+requirements below apply before making any native calls.
+
 ## One attempt per worker
 
 1. In a disposable offline guest, give each unprivileged worker a fresh

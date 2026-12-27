@@ -12,6 +12,51 @@ mod transaction;
 pub use transaction::Transaction;
 
 /// One synchronous application conversation, owned for the whole attempt.
+///
+/// # Try a synthetic batch offline
+///
+/// Call [`respond`](Self::respond) directly. Match the whole batch before
+/// answering. Only prompts get answers, in the order they appear.
+/// [`Reply::Pending`] here is just a handler decision. This example never
+/// starts a transaction or tests native waiting or resumption.
+///
+/// ```
+/// use pamlume::client::{Conversation, Message, Reply, Style::*};
+///
+/// struct Demo;
+///
+/// impl Conversation for Demo {
+///     fn respond(&mut self, messages: &[Message<'_>]) -> Reply {
+///         match messages {
+///             [
+///                 Message { style: Info, text: b"Demo" },
+///                 Message { style: EchoOn, text: b"Color" },
+///                 Message { style: Error, text: b"Try again" },
+///                 Message { style: EchoOff, text: b"Shape" },
+///             ] => Reply::Answers(vec![b"blue".to_vec(), b"circle".to_vec()]),
+///             [Message { style: EchoOff, text: b"Later" }] => Reply::Pending,
+///             _ => Reply::Cancel,
+///         }
+///     }
+/// }
+///
+/// let mut demo = Demo;
+/// let mut batch = [
+///     Message { style: Info, text: b"Demo" },
+///     Message { style: EchoOn, text: b"Color" },
+///     Message { style: Error, text: b"Try again" },
+///     Message { style: EchoOff, text: b"Shape" },
+/// ];
+/// let Reply::Answers(answers) = demo.respond(&batch) else {
+///     panic!("expected answers");
+/// };
+/// assert!(answers == [b"blue".to_vec(), b"circle".to_vec()], "wrong answers");
+///
+/// let later = [Message { style: EchoOff, text: b"Later" }];
+/// assert!(matches!(demo.respond(&later), Reply::Pending));
+/// batch[3].text = b"Unknown";
+/// assert!(matches!(demo.respond(&batch), Reply::Cancel));
+/// ```
 pub trait Conversation {
     /// Answer one complete batch. Protect any copies you make of these bytes.
     /// Do not reenter PAM, retain native pointers or log sensitive input.

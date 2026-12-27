@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Show how to [test a client conversation offline](docs/client-consumer.md#try-a-conversation-offline)
+  with synthetic messages.
 - Add `Script::new_with_display_text` for [exact display checks](docs/testing.md#check-exact-display-text)
   in synthetic tests. `Script::new` still ignores display text.
 - Add a [scripted authentication starter](starter/README.md#scripted-authentication-starter)
