@@ -5,8 +5,10 @@
 The [identity policy example](https://github.com/archledger/pamlume/blob/6c09992fc9a622b3fbc4786a562d048e2f25edde/tests/identity_policy.rs)
 reads the target with `cached_user()` and the requester with
 `requesting_user()`. Each field owns the result of its own read.
-The account and session callbacks pass these values to private decision
-functions. The tests supply synthetic values directly.
+`check_account` and `open_session` pass these values to private decision
+functions. This example owns no session resources, so `close_session`
+returns `IGNORE` without reading either item. The tests supply synthetic
+values directly.
 
 From the root of the development checkout containing the example, run the
 following offline with Rust 1.88 or later, Cargo, a C linker and runtime,
