@@ -234,6 +234,28 @@ run this command from the checkout root to check the session example.
 python3 -B tests/check_exports.py target/debug/examples/libsession.so Session
 ```
 
+To keep a standalone copy, start at the root of a
+[verified development checkout](docs/choosing-a-revision.md#pin-a-development-commit)
+containing this version of the checker. Use a fresh sibling directory.
+The checker runs offline with the Python standard library and `readelf`.
+Keep the [license texts](#license) with any copy you redistribute.
+
+```sh
+mkdir ../pam-tools &&
+  cp tests/check_exports.py ../pam-tools/check_exports.py &&
+  cmp tests/check_exports.py ../pam-tools/check_exports.py
+```
+
+Continue only if the copy matches. Run it from any project with the path
+to its built module. For example, to inspect the session build above in
+isolated mode, run this from the checkout root.
+
+```sh
+python3 -I -B ../pam-tools/check_exports.py target/debug/examples/libsession.so Session
+```
+
+The copy also accepts `--list` and `--compare` as shown below.
+
 For your own uninstalled Linux `cdylib`, pass the path to the ELF `.so`
 and list each group from `export_module!` once. The group names are
 `Authentication`, `Account`, `Session` and `Password`. To check the maintenance
@@ -243,7 +265,7 @@ example, pass both groups as separate arguments.
 python3 -B tests/check_exports.py target/debug/examples/libmaintenance.so Account Session
 ```
 
-If the exports differ, check the
+If the exports differ, the group check exits with status 1. Check the
 [build path and group list](docs/troubleshooting.md#missing-file-or-unexpected-exports).
 
 #### Listing one build

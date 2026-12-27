@@ -57,21 +57,23 @@ jobs:
           python3 -B -m unittest discover -s tests -p 'test_exports.py'
           python3 -B -m unittest discover -s tests -p 'test_group_exports.py'
           cargo build --examples --locked --offline
+          checker=$(mktemp "$RUNNER_TEMP/check_exports.XXXXXXXX.py")
+          cp tests/check_exports.py "$checker"
           examples="${CARGO_TARGET_DIR:-target}/debug/examples"
-          python3 -B tests/check_exports.py "$examples/libauthentication.so" Authentication
-          python3 -B tests/check_exports.py "$examples/libaccount.so" Account
-          python3 -B tests/check_exports.py "$examples/libsession.so" Session
-          python3 -B tests/check_exports.py "$examples/libpassword.so" Password
-          python3 -B tests/check_exports.py "$examples/libmaintenance.so" Account Session
-          python3 -B tests/check_exports.py --list "$examples/libmaintenance.so" > "$examples/maintenance.exports"
+          python3 -I -B "$checker" "$examples/libauthentication.so" Authentication
+          python3 -I -B "$checker" "$examples/libaccount.so" Account
+          python3 -I -B "$checker" "$examples/libsession.so" Session
+          python3 -I -B "$checker" "$examples/libpassword.so" Password
+          python3 -I -B "$checker" "$examples/libmaintenance.so" Account Session
+          python3 -I -B "$checker" --list "$examples/libmaintenance.so" > "$examples/maintenance.exports"
           diff -u - "$examples/maintenance.exports" <<'EOF'
           Account (complete): pam_sm_acct_mgmt
           Session (complete): pam_sm_open_session pam_sm_close_session
           EOF
-          python3 -B tests/check_exports.py --compare "$examples/libsession.so" "$examples/libsession.so"
+          python3 -I -B "$checker" --compare "$examples/libsession.so" "$examples/libsession.so"
           # Inspection errors also exit 1. Require the single expected addition.
           status=0
-          changes=$(python3 -B tests/check_exports.py --compare \
+          changes=$(python3 -I -B "$checker" --compare \
             "$examples/libsession.so" "$examples/libmaintenance.so" 2>&1) || status=$?
           printf '%s\n' "$changes"
           test "$status" -eq 1
@@ -102,6 +104,8 @@ jobs:
       - name: Test and build the standalone session and identity starters
         run: |
           set -eu
+          checker=$(mktemp "$RUNNER_TEMP/check_exports.XXXXXXXX.py")
+          cp tests/check_exports.py "$checker"
           python3 -B tests/test_starter.py
           sh starter/create.sh "$RUNNER_TEMP/pam-session"
           sh starter/create.sh --identity "$RUNNER_TEMP/pam-identity"
@@ -118,7 +122,7 @@ jobs:
             cargo clippy --all-targets --locked --offline -- -D warnings -D missing_docs
             cargo test --lib --locked --offline
             cargo build --locked --offline
-            python3 -B "$GITHUB_WORKSPACE/tests/check_exports.py" \
+            python3 -I -B "$checker" \
               "$CARGO_TARGET_DIR/debug/libpam_${starter}_demo.so" "$@"
           )
           check_starter session Session

@@ -78,24 +78,28 @@ Closing always returns `IGNORE`. Neither policy grants access.
 
 ## Inspect the exports (optional)
 
-With Cargo's default target directory, Python 3.10 or later and GNU
-`readelf` at `/usr/bin/readelf`, run the command for your build from
-the Pamlume checkout.
+After a successful starter build, use Python 3.10 or later and GNU
+`readelf` at `/usr/bin/readelf`. From the verified development checkout,
+[copy and verify the standalone checker](../README.md#checking-module-exports)
+in a fresh `../pam-tools` directory. With Cargo's default target directory, run the
+command for your starter from the checkout root.
 
 ```sh
-python3 -B tests/check_exports.py ../pam-session/target/debug/libpam_session_demo.so Session
+(cd ../pam-session && python3 -I -B ../pam-tools/check_exports.py target/debug/libpam_session_demo.so Session)
 ```
 
-The [static checker](../README.md#checking-module-exports) should match
-only `pam_sm_open_session` and `pam_sm_close_session` for the session starter.
+The session starter should export only `pam_sm_open_session` and
+`pam_sm_close_session`.
 
 ```sh
-python3 -B tests/check_exports.py ../pam-identity/target/debug/libpam_identity_demo.so Account Session
+(cd ../pam-identity && python3 -I -B ../pam-tools/check_exports.py target/debug/libpam_identity_demo.so Account Session)
 ```
 
 The identity build exports the same two session callbacks plus
 `pam_sm_acct_mgmt`. The checker reads the symbol table without loading
-either module.
+either module. From the checkout root, you can also run `tests/check_exports.py`
+directly with Python and pass the module path under `../pam-session` or
+`../pam-identity` and the same groups.
 
 ## Update the Git pin
 

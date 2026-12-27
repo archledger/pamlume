@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Make the [static export checker](README.md#checking-module-exports) usable as a
+  single file in downstream projects, including both module starters.
 - Add an opt-in [account and session starter](starter/README.md#account-and-session-starter)
   with three synthetic identity policy tests and a static check of its three PAM exports.
 - Show how to [test account and session policies offline](docs/testing.md#test-cached-target-and-requester-values)
