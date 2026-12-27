@@ -21,6 +21,15 @@ use renamed::{export_module, Arguments, Context, Session, SessionFlags, Status};
 Leave `export_module!(Maintenance: Session);` unchanged, with `Session`
 unqualified. [Build and check the exports offline](getting-started.md#build-inspect-and-test-offline).
 
+## Cargo can't find the maintenance example
+
+If `cargo run --example maintenance` reports that there is no example target named `maintenance`, you are probably in the Pamlume checkout itself. The example lives in the starter, not in the library crate, so run it from the `starter/` directory:
+
+```sh
+cd starter
+cargo run --offline --example maintenance
+```
+
 ## Borrowed data escapes the callback
 
 If `rustc` reports `E0521`, check whether you're passing `ctx`, `args` or
