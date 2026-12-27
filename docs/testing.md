@@ -56,12 +56,15 @@ Take a `&mut impl UserSource` in the function that decides how to handle a
 name. The module passes its borrowed `Context`. A test can pass a script
 instead. Use `DisplaySink` separately for code that sends notices or errors.
 
-From a verified development checkout containing the scripted starter, run
-`sh starter/create.sh --scripted ../pam-scripted`. In `../pam-scripted`,
+From a verified development checkout with the scripted notice tests,
+run `sh starter/create.sh --scripted ../pam-scripted`. In `../pam-scripted`,
 run `cargo fetch --locked`, then `cargo test --lib --locked --offline`.
-The four synthetic tests cover explicit resumption, silent and named
-outcomes, lookup errors and credential operations. The generated manifest
-already enables the fixture for tests.
+Expect seven passing tests covering username requests, notices and
+credential operations. To replay just the pending notice, run
+`cargo test --lib --locked --offline -- --exact tests::pending_notice_waits_for_each_resume`.
+Check for that test name and `1 passed`. The test passes `notice` directly
+to the policy and checks the same message on each resume. The generated
+manifest enables the fixture for tests.
 
 ### Use the development feature
 
@@ -173,8 +176,9 @@ a skipped step as `missing operation`. `Script::new` ignores display text.
 ### Check exact display text
 
 Choose a development pin with `Script::new_with_display_text` in
-`tests/support/script.rs`. The scripted starter pin supports the first
-example only. Save this separate test as `tests/display.rs`, using the
+`tests/support/script.rs`. The scripted notice starter pins
+`644bcc965c947b2978e6d1367cec6323a1e2b213`, which supports both examples.
+Save this separate test as `tests/display.rs`, using the
 same feature substitution or copied fixture. Run
 `cargo test --locked --offline --test display` and expect one passing test.
 

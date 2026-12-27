@@ -3,12 +3,21 @@
 
 use pamlume::{
     export_module, Arguments, AuthFlags, Authentication, Context, CredentialFlags,
-    CredentialOperation, Status, UserAcquisition, UserSource,
+    CredentialOperation, DisplaySink, MessageOutcome, Status, UserAcquisition, UserSource,
 };
+use std::ffi::CStr;
 
 struct ScriptedDemo;
 
-fn authentication_status(source: &mut impl UserSource) -> Status {
+fn authentication_status(source: &mut (impl UserSource + DisplaySink), args: &[&CStr]) -> Status {
+    if args == [c"notice"] {
+        return match source.info(c"Demo access is unavailable.") {
+            Ok(MessageOutcome::Pending) => Status::INCOMPLETE,
+            Ok(MessageOutcome::Accepted | MessageOutcome::Silent) => Status::AUTH_ERR,
+            Err(_) => Status::SERVICE_ERR,
+        };
+    }
+
     match source.acquire_user(Some(c"Demo user: ")) {
         Ok(UserAcquisition::Pending) => Status::INCOMPLETE,
         Ok(UserAcquisition::Name(_) | UserAcquisition::Silent) => Status::AUTH_ERR,
@@ -26,8 +35,8 @@ fn credential_status(operation: CredentialOperation) -> Status {
 }
 
 impl Authentication for ScriptedDemo {
-    fn authenticate(context: &mut Context<'_>, _: AuthFlags, _: Arguments<'_>) -> Status {
-        authentication_status(context)
+    fn authenticate(context: &mut Context<'_>, _: AuthFlags, args: Arguments<'_>) -> Status {
+        authentication_status(context, args.as_slice())
     }
 
     fn set_credentials(_: &mut Context<'_>, flags: CredentialFlags, _: Arguments<'_>) -> Status {
@@ -43,9 +52,62 @@ mod tests {
     use pamlume::{
         test_support::{Script, Step},
         CredentialOperation::*,
-        Error, Status,
+        Error, MessageOutcome, Status,
         UserAcquisition::{Name, Pending, Silent},
     };
+
+    #[test]
+    fn pending_notice_waits_for_each_resume() {
+        let mut script = Script::new_with_display_text(
+            [
+                Step::Info(Ok(MessageOutcome::Pending)),
+                Step::Info(Ok(MessageOutcome::Pending)),
+                Step::Info(Ok(MessageOutcome::Accepted)),
+            ],
+            [c"Demo access is unavailable."; 3],
+        );
+        let args = &[c"notice"];
+        assert_eq!(authentication_status(&mut script, args), Status::INCOMPLETE);
+        assert_eq!(script.calls(), 1);
+        assert_eq!(authentication_status(&mut script, args), Status::INCOMPLETE);
+        assert_eq!(script.calls(), 2);
+        assert_eq!(authentication_status(&mut script, args), Status::AUTH_ERR);
+        script.finish();
+    }
+
+    #[test]
+    fn completed_notices_deny_and_errors_never_resume() {
+        for (result, expected) in [
+            (Ok(MessageOutcome::Accepted), Status::AUTH_ERR),
+            (Ok(MessageOutcome::Silent), Status::AUTH_ERR),
+            (Err(Error::Pam(Status::INCOMPLETE)), Status::SERVICE_ERR),
+            (Err(Error::Pam(Status::CONV_ERR)), Status::SERVICE_ERR),
+            (Err(Error::UnknownStatus(99)), Status::SERVICE_ERR),
+        ] {
+            let mut script = Script::new_with_display_text(
+                [Step::Info(result)],
+                [c"Demo access is unavailable."],
+            );
+            assert_eq!(authentication_status(&mut script, &[c"notice"]), expected);
+            script.finish();
+        }
+    }
+
+    #[test]
+    fn only_one_exact_notice_argument_skips_user_lookup() {
+        for args in [
+            &[c"Notice"][..],
+            &[c"notice="],
+            &[c"notice\xff"],
+            &[c"notice", c"notice"],
+            &[c"notice", c"extra"],
+            &[c"extra", c"notice"],
+        ] {
+            let mut script = Script::new([Step::User(Some(c"Demo user: "), Ok(Silent))]);
+            assert_eq!(authentication_status(&mut script, args), Status::AUTH_ERR);
+            script.finish();
+        }
+    }
 
     #[test]
     fn pending_waits_for_the_next_invocation() {
@@ -54,9 +116,9 @@ mod tests {
             Step::User(prompt, Ok(Pending)),
             Step::User(prompt, Ok(Name(c"demo".to_owned()))),
         ]);
-        assert_eq!(authentication_status(&mut script), Status::INCOMPLETE);
+        assert_eq!(authentication_status(&mut script, &[]), Status::INCOMPLETE);
         assert_eq!(script.calls(), 1);
-        assert_eq!(authentication_status(&mut script), Status::AUTH_ERR);
+        assert_eq!(authentication_status(&mut script, &[]), Status::AUTH_ERR);
         script.finish();
     }
 
@@ -64,7 +126,7 @@ mod tests {
     fn silent_cache_misses_and_unverified_names_are_denied() {
         for outcome in [Silent, Name(c"".to_owned()), Name(c"\xff".to_owned())] {
             let mut script = Script::new([Step::User(Some(c"Demo user: "), Ok(outcome))]);
-            assert_eq!(authentication_status(&mut script), Status::AUTH_ERR);
+            assert_eq!(authentication_status(&mut script, &[]), Status::AUTH_ERR);
             script.finish();
         }
     }
@@ -77,7 +139,7 @@ mod tests {
             Error::UnknownStatus(99),
         ] {
             let mut script = Script::new([Step::User(Some(c"Demo user: "), Err(error))]);
-            assert_eq!(authentication_status(&mut script), Status::SERVICE_ERR);
+            assert_eq!(authentication_status(&mut script, &[]), Status::SERVICE_ERR);
             script.finish();
         }
     }
