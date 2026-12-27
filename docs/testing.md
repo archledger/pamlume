@@ -38,8 +38,8 @@ GitHub dependency with both getters. The tested `rev` is
 `b3aaae52836bb45b78f328f9b026af2f0034b832`. The v0.2.0 tag and default
 starter pin predate `requesting_user()`. If you change the pin in
 `Cargo.toml`, run `cargo fetch` while connected to update the lockfile and
-cache the dependency. With the locked dependency cached, run the same
-offline command from your module root.
+cache the dependency. From your module root, run
+`cargo test --locked --offline --test identity_policy`.
 
 To test your own rule, put the input fields and decision function beside
 your callback in `src/lib.rs`. Have the callback pass its owned lookup
