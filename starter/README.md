@@ -23,6 +23,10 @@ and retry with a fresh path in both `create.sh` and `cd`.
 )
 ```
 
+If the fetch fails after project creation, skip `create.sh`. Run
+`cd ../pam-session`, retry `cargo fetch --locked`, then run both
+offline commands above.
+
 The one-time fetch caches Pamlume from GitHub. Expect `3 passed`. The
 tests call `decide` in `../pam-session/src/lib.rs` directly. Opening a
 session returns `IGNORE` for no arguments, `SESSION_ERR` for `maintenance`
