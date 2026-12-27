@@ -5,7 +5,9 @@
 - Add `Script::new_with_display_text` for [exact display checks](docs/testing.md#check-exact-display-text)
   in synthetic tests. `Script::new` still ignores display text.
 - Add a [scripted authentication starter](starter/README.md#scripted-authentication-starter)
-  with four synthetic tests and a static check of its authentication exports.
+  with seven synthetic tests and a static check of its authentication exports.
+  Earlier copies ignored all arguments. A sole `notice` now requests a
+  resumable informational message instead of a username.
 - Add the opt-in `test-support` feature for importing `Script` and `Step`
   in [downstream policy tests](docs/testing.md#script-ordered-interactions).
 - Make the [static export checker](README.md#checking-module-exports) usable as a

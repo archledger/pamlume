@@ -76,7 +76,8 @@ the rule. Use synthetic inputs only. Never install or load the module.
 
 To test separate rules for target and requester names, choose the
 [account and session starter](starter/README.md#account-and-session-starter).
-For a username request that can resume, generate the
+To resume a username request or check the exact text of a pending notice,
+generate the
 [scripted authentication starter](starter/README.md#scripted-authentication-starter).
 
 ## Choose a revision

@@ -3,7 +3,7 @@
 Choose the default [session starter](#session-starter) for a rule based on
 module arguments, the [account and session starter](#account-and-session-starter)
 for target and requester names, or the [scripted authentication starter](#scripted-authentication-starter)
-for a username request that can resume. Each creates a standalone
+for a resumable username request or notice. Each creates a standalone
 Linux-PAM `cdylib` for synthetic tests. Never install or load these modules,
 change PAM policy or supply credentials.
 
@@ -82,9 +82,10 @@ Closing always returns `IGNORE`. Neither policy grants access.
 ## Scripted authentication starter
 
 With the [Linux prerequisites above](#start-a-rust-module), run this from
-the verified development checkout containing `--scripted`. The generated
-project includes an ordered username fixture for synthetic tests only.
-Never install or load the module.
+a verified development checkout containing the notice tests in
+`starter/scripted/src/lib.rs`. The older dependency pin below supplies the
+test fixture. Generate the project from the newer checkout. Never install
+or load the module.
 
 ```sh
 (
@@ -100,14 +101,39 @@ Never install or load the module.
 If the fetch fails, run `cd ../pam-scripted` from the checkout. Retry
 `cargo fetch --locked`, then run the two offline commands above.
 
-Expect `4 passed`. Edit the policy and tests in `../pam-scripted/src/lib.rs`.
-Only the test module imports `Script` and `Step`. The pending test checks that
-the first call consumes one step and returns `INCOMPLETE`. It explicitly calls
-the policy again with the same script and prompt. A returned name or silent
-cache miss yields `AUTH_ERR`. Any lookup error, including a raw `INCOMPLETE`
-error, yields `SERVICE_ERR`. Credential deletion returns `IGNORE`. Establish,
-reinitialize and refresh return `CRED_UNAVAIL`. These tests exercise the
-policy directly without starting a PAM transaction.
+Expect `7 passed`. The tests call the policy directly without starting a PAM
+transaction. Only the test module imports `Script` and `Step`.
+
+### Replay a pending notice
+
+From `../pam-scripted`, run this single test.
+
+```sh
+cargo test --lib --locked --offline -- --exact tests::pending_notice_waits_for_each_resume
+```
+
+Check for `tests::pending_notice_waits_for_each_resume ... ok` and `1 passed`.
+The previous starter ignored all arguments. Now a sole `notice` skips username
+lookup. The test passes it directly to the policy as `&[c"notice"]`. It is
+neither a `create.sh` switch nor a command-line action.
+
+Each invocation requests `info(c"Demo access is unavailable.")` once.
+The first two requests return `Pending`, so the policy returns `INCOMPLETE`
+each time. The test explicitly resumes with the same script, argument and
+operation. The third request returns `Accepted`, which yields `AUTH_ERR`,
+as would `Silent`. The script checks the exact bytes requested. Even
+`Accepted` cannot confirm that anyone saw the notice.
+
+To see a mismatch, change only the text passed to `source.info` in
+`src/lib.rs`. Leave the test expectations unchanged and rerun the command.
+Expect `unexpected operation` without either string in the diagnostic.
+Restore the literal and rerun to confirm the test passes.
+
+Every other argument list, including no arguments, requests a username.
+A pending lookup resumes with the same prompt. A name or silent cache miss
+yields `AUTH_ERR`. Display and lookup errors, even a raw `INCOMPLETE` error,
+yield `SERVICE_ERR`. Credential deletion returns `IGNORE`. Establish,
+reinitialize and refresh return `CRED_UNAVAIL`. No path grants access.
 
 ## Inspect the exports (optional)
 
@@ -147,7 +173,7 @@ Each project's only Cargo dependency is Pamlume. The session starter pins
 and the identity starter pins
 [`ac3050b7e1f3cfed506d99e37c9b50b4f9445063`](https://github.com/archledger/pamlume/tree/ac3050b7e1f3cfed506d99e37c9b50b4f9445063)
 for `requesting_user()`. The scripted starter pins
-[`2210031a3df1cee5efe251127fc723f89272492c`](https://github.com/archledger/pamlume/tree/2210031a3df1cee5efe251127fc723f89272492c)
+[`644bcc965c947b2978e6d1367cec6323a1e2b213`](https://github.com/archledger/pamlume/tree/644bcc965c947b2978e6d1367cec6323a1e2b213)
 for `test-support`. Pamlume itself has no Cargo dependencies. All three
 development commits offer MIT or Apache-2.0 and share version `0.2.0`
 with the GPL-3.0-or-later preview. All are for synthetic tests only.
