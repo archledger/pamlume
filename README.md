@@ -56,6 +56,8 @@ or change live PAM policy.
 
 ## Start your own session module
 
+See [generator help](starter/README.md#generator-help) to list all five starters.
+
 The [session starter](starter/README.md) creates a separate project with
 a pinned Pamlume commit as its only dependency. Start at the root of the
 [verified checkout](#try-a-module-without-installing-it) and use a new

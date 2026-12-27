@@ -17,13 +17,28 @@ Rust 1.88.0 or later, Cargo,
 a C linker and the Linux-PAM development headers and library (`libpam.so`).
 Start at the root of a
 [clean, verified GitHub checkout](../docs/choosing-a-revision.md#pin-a-development-commit).
+
+## Generator help
+
+Older scripts can create a project named `--help` or `-h`. From the root of
+your verified development checkout, check for the help usage line before
+listing all five starters. If the check fails, the script won't run.
+
+```sh
+grep -Fq '(-h | --help)' starter/create.sh && sh starter/create.sh --help
+```
+
+Use `--help` or `-h` alone. Both print the same help without creating files.
+Combining either with other arguments exits with status 2.
+
+## Project destinations
+
 Use a new destination for each project. The script refuses any existing
 path and copies the source, manifest, lockfile and both license texts
 into the new directory. A failed copy can leave a partial directory.
 Fix the cause and retry with a fresh path in both `create.sh` and `cd`.
-In any mode, use `./--client`, `./--identity`, `./--scripted` or
-`./--password` to create a directory
-literally named after a flag.
+For a directory named after a flag, use `./--help`, `./-h`, `./--client`,
+`./--identity`, `./--scripted` or `./--password` in any mode.
 
 ## Session starter
 
