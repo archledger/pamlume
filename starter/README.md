@@ -5,12 +5,14 @@ a standalone Rust binary.
 
 For modules, choose the default [session starter](#session-starter) for a rule based on
 module arguments, the [account and session starter](#account-and-session-starter)
-for target and requester names, or the [scripted authentication starter](#scripted-authentication-starter)
-for a resumable username request or notice. Each creates a standalone
+for target and requester names, the [scripted authentication starter](#scripted-authentication-starter)
+for a resumable username request or notice, or the
+[password phase starter](#password-phase-starter) to test phase flags.
+Each creates a standalone
 Linux-PAM `cdylib` for synthetic tests. Never install or load these modules,
 change PAM policy or supply credentials.
 
-For all four starters, use an unprivileged shell on Linux with Git,
+For all five starters, use an unprivileged shell on Linux with Git,
 Rust 1.88.0 or later, Cargo,
 a C linker and the Linux-PAM development headers and library (`libpam.so`).
 Start at the root of a
@@ -19,8 +21,8 @@ Use a new destination for each project. The script refuses any existing
 path and copies the source, manifest, lockfile and both license texts
 into the new directory. A failed copy can leave a partial directory.
 Fix the cause and retry with a fresh path in both `create.sh` and `cd`.
-The script now reserves `--client` as a flag. In any mode, use
-`./--client`, `./--identity` or `./--scripted` to create a directory
+In any mode, use `./--client`, `./--identity`, `./--scripted` or
+`./--password` to create a directory
 literally named after a flag.
 
 ## Session starter
@@ -139,6 +141,53 @@ yields `AUTH_ERR`. Display and lookup errors, even a raw `INCOMPLETE` error,
 yield `SERVICE_ERR`. Credential deletion returns `IGNORE`. Establish,
 reinitialize and refresh return `CRED_UNAVAIL`. No path grants access.
 
+## Password phase starter
+
+With the [Linux prerequisites above](#start-a-rust-module), start at the
+root of a verified checkout that supports `--password`. The generated
+project pins Pamlume to
+[`78152192c78c050b96e2e66783ba886fb034e2cb`](https://github.com/archledger/pamlume/tree/78152192c78c050b96e2e66783ba886fb034e2cb).
+That earlier commit supplies the library and lacks the generator flag.
+
+```sh
+(
+    set -eu
+    sh starter/create.sh --password ../pam-password
+    cd ../pam-password
+    cargo fetch --locked
+    cargo test --lib --locked --offline
+    cargo build --locked --offline
+)
+```
+
+If the fetch fails, run `cd ../pam-password` from the checkout. Retry
+`cargo fetch --locked`, then run the two offline commands above.
+
+Expect `4 passed`. The tests use synthetic flags to exercise each phase
+independently. They make no PAM calls and never read or change a token.
+Never install or load the module.
+
+- For `Preliminary`, `IGNORE` means only that the demo abstains.
+- For `Update`, the demo returns `AUTHTOK_ERR` because it makes no change.
+- Silent, expired-only and unknown bits survive parsing without changing
+  either decision.
+- With both phase bits or neither, `PasswordFlags::try_from` returns
+  `Err(Status::SERVICE_ERR)` before the decision runs.
+
+### Check the update decision
+
+From the checkout, run `cd ../pam-password`. In `src/lib.rs`, change only
+the `PasswordPhase::Update` arm of `decide` from `Status::AUTHTOK_ERR` to
+`Status::IGNORE`. Leave the tests unchanged and run the update test.
+
+```sh
+cargo test --lib --locked --offline -- --exact tests::update_reports_no_change
+```
+
+Expect the equality assertion to fail because the test still expects
+`AUTHTOK_ERR`. Restore the original arm and rerun the same command.
+Look for `tests::update_reports_no_change ... ok` and `1 passed`.
+
 ## Client starter
 
 Use the [offline walkthrough](../docs/client-consumer.md#try-a-conversation-offline)
@@ -221,7 +270,7 @@ answer bytes. Restore `b"fox"` and rerun to confirm all 17 pass.
 
 ## Inspect the exports (optional)
 
-These checks apply only to the three module starters. After a successful
+These checks apply only to the four module starters. After a successful
 module build, use Python 3.10 or later and GNU
 `readelf` at `/usr/bin/readelf`. From the verified development checkout,
 [copy and verify the standalone checker](../README.md#checking-module-exports)
@@ -247,6 +296,12 @@ The identity build exports the same two session callbacks plus
 ```
 
 The scripted build exports `pam_sm_authenticate` and `pam_sm_setcred`.
+
+```sh
+(cd ../pam-password && python3 -I -B ../pam-tools/check_exports.py target/debug/libpam_password_demo.so Password)
+```
+
+The password build should export only `pam_sm_chauthtok`.
 The checker reads the symbol table without loading the module. From the
 checkout root, you can also run `tests/check_exports.py` directly with
 Python and pass the generated module path and the same groups.
@@ -259,8 +314,9 @@ and the identity starter pins
 [`ac3050b7e1f3cfed506d99e37c9b50b4f9445063`](https://github.com/archledger/pamlume/tree/ac3050b7e1f3cfed506d99e37c9b50b4f9445063)
 for `requesting_user()`. The scripted starter pins
 [`644bcc965c947b2978e6d1367cec6323a1e2b213`](https://github.com/archledger/pamlume/tree/644bcc965c947b2978e6d1367cec6323a1e2b213)
-for `test-support`. The [client starter](#client-starter) pins a fourth
-commit for `client`. Pamlume itself has no Cargo dependencies. All four
+for `test-support`. The [client starter](#client-starter) and
+[password phase starter](#password-phase-starter) list their pins above.
+Pamlume itself has no Cargo dependencies. All five
 development commits offer MIT or Apache-2.0 and share version `0.2.0`
 with the GPL-3.0-or-later preview. All are for synthetic tests only.
 
