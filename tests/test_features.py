@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Offline feature contracts for downstream consumers."""
+
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+
+from client import verify_features
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class FeatureTests(unittest.TestCase):
+    def setUp(self):
+        scratch = TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.project = Path(scratch.name)
+        (self.project / "src").mkdir()
+        self.lib = self.project / "src/lib.rs"
+        self.lib.touch()
+
+    def manifest(self, edition, options="", dev=False):
+        dependency = f'package = "pamlume", path = {json.dumps(str(ROOT))}'
+        manifest = f"""[workspace]
+[package]
+name = "consumer"
+version = "0.1.0"
+edition = "{edition}"
+publish = false
+[dependencies]
+fixture = {{ {dependency}{options} }}
+"""
+        if dev:
+            manifest += f'[dev-dependencies]\nfixture = {{ {dependency}, features = ["test-support"] }}\n'
+        (self.project / "Cargo.toml").write_text(manifest)
+
+    def cargo(self, *args, status=0):
+        result = subprocess.run(
+            ["cargo", *args, "--offline"], cwd=self.project, timeout=60, text=True,
+            capture_output=True, env=dict(os.environ, CARGO_HOME=str(self.project / "cargo"),
+                                          CARGO_TARGET_DIR=str(self.project / "target")),
+        )
+        self.assertEqual(result.returncode, status, result.stderr + result.stdout)
+        return result.stdout
+
+    def test_dev_feature_in_both_editions(self):
+        guide = (ROOT / "docs/testing.md").read_text()
+        example, = re.findall(r"^```rust,test_harness\n(.*?)^```$", guide, re.M | re.S)
+        prelude, body = example.split("use script::{Script, Step};", 1)
+        imports, = re.findall(r"^use pamlume::(.*);$", prelude, re.M)
+        tests = self.project / "tests"
+        tests.mkdir()
+        (tests / "downstream.rs").write_text(
+            f"use fixture::{imports};\nuse fixture::test_support::{{Script, Step}};\n" + body
+        )
+        for edition in ("2021", "2024"):
+            with self.subTest(edition=edition):
+                self.manifest(edition, dev=True)
+                metadata = json.loads(self.cargo("metadata", "--format-version=1"))
+                package, = [p for p in metadata["packages"] if p["name"] == "pamlume"]
+                self.assertEqual(package["features"], {"client": [], "test-support": []})
+                for command, expected in ((["build", "--lib"], []),
+                                          (["test", "--test", "downstream"], ["test-support"]),
+                                          (["build", "--lib"], [])):
+                    output = self.cargo(*command, "--message-format=json")
+                    messages = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
+                    verify_features(messages, expected, package)
+                    if expected:
+                        self.assertIn("test result: ok. 1 passed; 0 failed; 0 ignored", output)
+
+    def test_import_requires_its_own_feature(self):
+        for options, module in (("", "test_support"),
+                                (", default-features = false", "test_support"),
+                                (', features = ["client"]', "test_support"),
+                                (', features = ["test-support"]', "client")):
+            with self.subTest(options=options, module=module):
+                self.manifest("2021", options)
+                self.lib.write_text(f"pub use fixture::{module};\n")
+                output = self.cargo("check", "--lib", "--message-format=json", status=101)
+                messages = [json.loads(line) for line in output.splitlines()]
+                error, = [m for m in messages if m["reason"] == "compiler-message"
+                          and m["message"]["level"] == "error"]
+                self.assertEqual(error["target"]["name"], "consumer")
+                self.assertEqual(error["message"]["code"]["code"], "E0432")
+                self.assertEqual(error["message"]["message"], f"unresolved import `fixture::{module}`")
