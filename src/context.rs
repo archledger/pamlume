@@ -89,6 +89,19 @@ impl Context<'_> {
         self.item(StringItem::User)
     }
 
+    /// Copies the unverified requesting username (`PAM_RUSER`) without prompting.
+    ///
+    /// The requester may be local or remote. This item is independent of the
+    /// target account ([`Self::cached_user`]) and origin host ([`Self::remote_host`]).
+    /// Each call reads it once, even under `PAM_SILENT`. A missing name yields
+    /// `None`. Empty names and non-UTF-8 bytes are preserved.
+    ///
+    /// # Errors
+    /// Returns [`Error::Pam`] or [`Error::UnknownStatus`] if the lookup fails.
+    pub fn requesting_user(&mut self) -> Result<Option<CString>, Error> {
+        self.item(StringItem::RequestingUser)
+    }
+
     /// Obtains the username, asking the application if necessary and permitted.
     ///
     /// With `PAM_SILENT` this only reads [`Self::cached_user`]. Each non-silent
@@ -368,6 +381,144 @@ unsafe fn arguments<'a>(argc: c_int, argv: *mut *const c_char) -> Result<Argumen
         })
         .collect();
     Ok(Arguments(strings))
+}
+
+#[cfg(test)]
+pub(crate) mod item_tests {
+    use super::*;
+
+    struct Items {
+        // Expected Linux-PAM selector, return code and successful output.
+        lookups: &'static [(c_int, c_int, Option<&'static CStr>)],
+        live: Option<CString>,
+    }
+
+    impl Items {
+        /// # Safety
+        /// Use only the three getters backed by this test handle.
+        unsafe fn context(&mut self, silent: bool) -> Context<'_> {
+            Context {
+                handle: NonNull::from(self).cast(),
+                callback: Callback::Other,
+                silent,
+                _call: PhantomData,
+            }
+        }
+    }
+
+    /// # Safety
+    /// Supply an exclusive Items handle and a writable output slot.
+    pub(crate) unsafe fn pam_get_item(
+        handle: *const c_void,
+        item: c_int,
+        out: *mut *const c_void,
+    ) -> c_int {
+        assert!(matches!(item, 2 | 4 | 8));
+        // SAFETY: The test context borrows this Items exclusively.
+        let items = unsafe { &mut *handle.cast_mut().cast::<Items>() };
+        let &(expected, code, value) = items.lookups.split_off_first().expect("extra lookup");
+        assert_eq!(item, expected);
+        if code == 0 {
+            items.live = value.map(CStr::to_owned);
+            let value = items.live.as_deref().map_or(ptr::null(), CStr::as_ptr);
+            // SAFETY: The slot is writable. Storage lasts through the copy
+            // and is dropped on replacement, clearing or handle destruction.
+            unsafe { *out = value.cast() };
+        }
+        code
+    }
+
+    pub(crate) unsafe fn pam_get_user(
+        _: *mut c_void,
+        _: *mut *const c_char,
+        _: *const c_char,
+    ) -> c_int {
+        panic!("unexpected user acquisition")
+    }
+
+    pub(crate) unsafe fn pam_prompt(
+        _: *mut c_void,
+        _: c_int,
+        _: *mut *mut c_char,
+        _: *const c_char,
+        _: *const c_char,
+    ) -> c_int {
+        panic!("unexpected conversation")
+    }
+
+    pub(crate) unsafe fn pam_syslog(
+        _: *const c_void,
+        _: c_int,
+        _: *const c_char,
+        _: *const c_char,
+    ) {
+        panic!("unexpected logging")
+    }
+
+    #[test]
+    fn requesting_user_is_independent_and_snapshots_each_read() {
+        for silent in [false, true] {
+            let mut items = Items {
+                lookups: &[
+                    (2, 0, Some(c"target")),
+                    (8, 0, Some(c"requester\xff")),
+                    (4, 0, Some(c"host")),
+                    (8, 0, None),
+                    (2, 0, None),
+                    (4, 0, None),
+                    (8, 0, Some(c"replacement")),
+                    (8, 0, Some(c"")),
+                    (8, 0, None),
+                ],
+                live: None,
+            };
+            // SAFETY: Only the three synthetic item getters see this handle.
+            let mut ctx = unsafe { items.context(silent) };
+            assert_eq!(ctx.cached_user().unwrap().as_deref(), Some(c"target"));
+            let first = ctx.requesting_user().unwrap();
+            assert_eq!(ctx.remote_host().unwrap().as_deref(), Some(c"host"));
+            assert_eq!(ctx.requesting_user(), Ok(None));
+            assert_eq!(ctx.cached_user(), Ok(None));
+            assert_eq!(ctx.remote_host(), Ok(None));
+            let replacement = ctx.requesting_user().unwrap();
+            assert_eq!(ctx.requesting_user().unwrap().as_deref(), Some(c""));
+            assert_eq!(ctx.requesting_user(), Ok(None));
+            assert_eq!(first.as_deref(), Some(c"requester\xff"));
+            assert_eq!(replacement.as_deref(), Some(c"replacement"));
+            assert!(items.lookups.is_empty());
+        }
+    }
+
+    #[test]
+    fn requesting_user_propagates_failures_without_retrying() {
+        let mut items = Items {
+            lookups: &[
+                (8, 29, None),
+                (8, 30, None),
+                (8, 31, None),
+                (8, -1, None),
+                (8, 99, None),
+                (8, 0, Some(c"recovered")),
+            ],
+            live: None,
+        };
+        // SAFETY: Only the synthetic requester getter sees this handle.
+        let mut ctx = unsafe { items.context(false) };
+        for error in [
+            Error::Pam(Status::BAD_ITEM),
+            Error::Pam(Status::CONV_AGAIN),
+            Error::Pam(Status::INCOMPLETE),
+            Error::UnknownStatus(-1),
+            Error::UnknownStatus(99),
+        ] {
+            assert_eq!(ctx.requesting_user(), Err(error));
+        }
+        assert_eq!(
+            ctx.requesting_user().unwrap().as_deref(),
+            Some(c"recovered")
+        );
+        assert!(items.lookups.is_empty());
+    }
 }
 
 #[cfg(test)]

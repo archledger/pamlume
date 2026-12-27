@@ -58,6 +58,18 @@ It is absent from v0.1.0 and disabled by default. Review it separately.
 Its unsafe start is limited to the private synthetic `pamlume-probe`
 fixture in a disposable offline Linux-PAM 1.7.3 guest.
 
+## Requesting user in development
+
+This development checkout adds `Context::requesting_user()` after the
+v0.2.0 freeze. The v0.2.0 tag lacks this method even though both manifests
+say `0.2.0`. [Pin the exact development commit](choosing-a-revision.md#pin-a-development-commit).
+
+If an extension trait already defines `requesting_user`, review calls to
+`ctx.requesting_user()` before updating. The new inherent method can shadow
+the extension. A call may fail to compile. Even if the return types match,
+it can silently change behavior. To keep calling your extension on
+`&mut Context<'_>`, use the trait name, as in `MyTrait::requesting_user(ctx)`.
+
 ## Compatibility across pre-1.0 releases
 
 Follow [Cargo's compatibility guidance](https://doc.rust-lang.org/cargo/reference/semver.html).

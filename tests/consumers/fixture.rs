@@ -479,17 +479,28 @@ pub(super) fn event(
         _ => -1,
     };
     let expected = match (service.as_deref().map(|s| s.to_bytes()), user, silent) {
-        (Ok(b"stack-empty"), _, _) => [Some(c""); 3],
-        (Ok(b"stack-repeat"), _, false) => [Some(c"host\xff"), Some(c"tty\xfe"), Some(c"x\xfd")],
-        (Ok(b"stack-repeat"), _, true) => [None, Some(c":7"), None],
-        (Ok(b"stack-parallel"), 1, false) => [Some(c"one"), Some(c"/dev/tty1"), Some(c":1")],
-        (Ok(b"stack-parallel"), 3, false) => [Some(c"two"), Some(c"/dev/tty2"), Some(c":2")],
-        (Ok(b"stack-parallel"), 1, true) => [Some(c"three"), None, Some(c":3")],
-        (Ok(b"stack-parallel"), 3, true) => [Some(c"four"), Some(c":4"), Some(c":5")],
-        _ => [None; 3],
+        (Ok(b"stack-empty"), _, _) => [Some(c""); 4],
+        (Ok(b"stack-repeat"), _, false) => {
+            [c"requester\xfc", c"host\xff", c"tty\xfe", c"x\xfd"].map(Some)
+        }
+        (Ok(b"stack-repeat"), _, true) => [None, None, Some(c":7"), None],
+        (Ok(b"stack-parallel"), 1, false) => [c"req1", c"one", c"/dev/tty1", c":1"].map(Some),
+        (Ok(b"stack-parallel"), 3, false) => [c"req2", c"two", c"/dev/tty2", c":2"].map(Some),
+        (Ok(b"stack-parallel"), 1, true) => [Some(c"req3"), Some(c"three"), None, Some(c":3")],
+        (Ok(b"stack-parallel"), 3, true) => [c"req4", c"four", c":4", c":5"].map(Some),
+        _ => [None; 4],
     };
-    let items = match [ctx.remote_host(), ctx.tty(), ctx.x_display()] {
-        [Ok(h), Ok(t), Ok(x)] if [h.as_deref(), t.as_deref(), x.as_deref()] == expected => user,
+    let items = match [
+        ctx.requesting_user(),
+        ctx.remote_host(),
+        ctx.tty(),
+        ctx.x_display(),
+    ] {
+        [Ok(r), Ok(h), Ok(t), Ok(x)]
+            if [r.as_deref(), h.as_deref(), t.as_deref(), x.as_deref()] == expected =>
+        {
+            user
+        }
         _ => -1,
     };
     let action = pamlume_test_event(
