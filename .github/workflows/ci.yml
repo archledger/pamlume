@@ -131,6 +131,23 @@ jobs:
           check_starter identity Account Session
           check_starter scripted Authentication
 
+      - name: Test and run the standalone client starter
+        run: |
+          set -eu
+          sh starter/create.sh --client "$RUNNER_TEMP/pam-client"
+          cd "$RUNNER_TEMP/pam-client"
+          export CARGO_HOME="$RUNNER_TEMP/client-cargo"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/client-target"
+          cargo fetch --locked
+          export CARGO_NET_OFFLINE=true
+          cargo fmt --all -- --check
+          cargo clippy --all-targets --locked --offline -- -D warnings -D missing_docs
+          cargo test --locked --offline
+          cargo build --locked --offline
+          "$CARGO_TARGET_DIR/debug/pam_client_demo" >stdout 2>stderr
+          printf '%s\n' 'Synthetic conversation passed.' | cmp -s - stdout
+          test ! -s stderr
+
       - name: Format (crate and edition 2021/2024 consumers)
         run: |
           cargo fmt --all -- --check

@@ -1,13 +1,17 @@
 # Start a Rust module
 
-Choose the default [session starter](#session-starter) for a rule based on
+Writing an application? [Test a client conversation](#client-starter) in
+a standalone Rust binary.
+
+For modules, choose the default [session starter](#session-starter) for a rule based on
 module arguments, the [account and session starter](#account-and-session-starter)
 for target and requester names, or the [scripted authentication starter](#scripted-authentication-starter)
 for a resumable username request or notice. Each creates a standalone
 Linux-PAM `cdylib` for synthetic tests. Never install or load these modules,
 change PAM policy or supply credentials.
 
-Use an unprivileged shell on Linux with Git, Rust 1.88.0 or later, Cargo,
+For all four starters, use an unprivileged shell on Linux with Git,
+Rust 1.88.0 or later, Cargo,
 a C linker and the Linux-PAM development headers and library (`libpam.so`).
 Start at the root of a
 [clean, verified GitHub checkout](../docs/choosing-a-revision.md#pin-a-development-commit).
@@ -15,9 +19,9 @@ Use a new destination for each project. The script refuses any existing
 path and copies the source, manifest, lockfile and both license texts
 into the new directory. A failed copy can leave a partial directory.
 Fix the cause and retry with a fresh path in both `create.sh` and `cd`.
-In any mode, to create a directory literally named `--identity` or
-`--scripted` in the current directory, pass `./--identity` or
-`./--scripted` as the destination.
+The script now reserves `--client` as a flag. In any mode, use
+`./--client`, `./--identity` or `./--scripted` to create a directory
+literally named after a flag.
 
 ## Session starter
 
@@ -135,9 +139,79 @@ yields `AUTH_ERR`. Display and lookup errors, even a raw `INCOMPLETE` error,
 yield `SERVICE_ERR`. Credential deletion returns `IGNORE`. Establish,
 reinitialize and refresh return `CRED_UNAVAIL`. No path grants access.
 
+## Client starter
+
+Use the [offline walkthrough](../docs/client-consumer.md#try-a-conversation-offline)
+to run one example in place. To edit and test your own `Conversation`
+handler, generate a separate application with the
+[Linux prerequisites above](#start-a-rust-module). Use a verified development
+checkout containing `--client`. The generated project enables the experimental
+`client` feature at the earlier GitHub commit
+[`116a643d61171911e3d3d546bd94aa22f4bb90e0`](https://github.com/archledger/pamlume/tree/116a643d61171911e3d3d546bd94aa22f4bb90e0).
+That pin supplies the library and lacks the generator flag.
+
+Keep all inputs synthetic and fixed. Never read user input, use credentials
+or log messages or answers. The demo calls `respond` directly and makes no
+PAM calls. It cannot qualify a native transaction or change the
+[private test requirements](../docs/client-design.md#ownership).
+
+From the checkout root, use a new destination and fetch once from GitHub.
+
+```sh
+sh starter/create.sh --client ../pam-client && cd ../pam-client && cargo fetch --locked
+```
+
+If the fetch fails, retry `cargo fetch --locked` inside `../pam-client`.
+From that directory, run the tests and demo offline.
+
+```sh
+cargo test --locked --offline
+cargo run --quiet --locked --offline
+```
+
+Expect `6 passed`. The demo checks one mixed batch and prints only
+`Synthetic conversation passed.` on success.
+
+### Try a different handler
+
+In `src/main.rs`, the local `check_reply` helper calls `respond` once
+and checks the decision and exact answer bytes in order. Only `EchoOn`
+and `EchoOff` take answers. A batch of just `Info` and `Error` takes
+an empty answer list. Match styles and raw bytes, including the difference
+between `b"Map\xff"` and `b"Map\xfe"`. A changed last prompt cancels the
+whole batch. `Pending` only checks a decision here. Nothing waits or resumes.
+
+To try a handler that cancels the same mixed batch that `Demo` answers,
+add this code inside `mod tests` after `use super::*;`.
+
+```rust
+struct CancelAll;
+
+impl Conversation for CancelAll {
+    fn respond(&mut self, _: &[Message<'_>]) -> Reply {
+        Reply::Cancel
+    }
+}
+
+#[test]
+fn cancels_mixed_batch() {
+    check_reply(&mut CancelAll, &mixed_batch(), Reply::Cancel);
+}
+```
+
+Rerun the tests. Look for `tests::cancels_mixed_batch ... ok` and
+`7 passed`. To check your handler, pass it in place of `&mut CancelAll`
+and set the expected reply independently.
+
+To see a failure, change only the first expected answer in
+`answers_only_prompts_in_order` from `b"fox"` to `b"owl"`. Rerun the tests.
+Expect `unexpected answers` without message or answer bytes. Restore
+`b"fox"` and rerun to confirm all seven pass.
+
 ## Inspect the exports (optional)
 
-After a successful starter build, use Python 3.10 or later and GNU
+These checks apply only to the three module starters. After a successful
+module build, use Python 3.10 or later and GNU
 `readelf` at `/usr/bin/readelf`. From the verified development checkout,
 [copy and verify the standalone checker](../README.md#checking-module-exports)
 in a fresh `../pam-tools` directory. With Cargo's default target directory, run the
@@ -174,7 +248,8 @@ and the identity starter pins
 [`ac3050b7e1f3cfed506d99e37c9b50b4f9445063`](https://github.com/archledger/pamlume/tree/ac3050b7e1f3cfed506d99e37c9b50b4f9445063)
 for `requesting_user()`. The scripted starter pins
 [`644bcc965c947b2978e6d1367cec6323a1e2b213`](https://github.com/archledger/pamlume/tree/644bcc965c947b2978e6d1367cec6323a1e2b213)
-for `test-support`. Pamlume itself has no Cargo dependencies. All three
+for `test-support`. The [client starter](#client-starter) pins a fourth
+commit for `client`. Pamlume itself has no Cargo dependencies. All four
 development commits offer MIT or Apache-2.0 and share version `0.2.0`
 with the GPL-3.0-or-later preview. All are for synthetic tests only.
 

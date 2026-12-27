@@ -37,7 +37,8 @@ retain GPL-3.0-or-later.
 ## Experimental client
 
 [Try a conversation offline](client-consumer.md#try-a-conversation-offline)
-with synthetic messages and no PAM calls.
+in the checkout or [generate a client starter](../starter/README.md#client-starter)
+to test your own handler. Both use synthetic messages and make no PAM calls.
 
 The `client` feature is off by default. Its scope is one
 [synthetic service](client-consumer.md) in a disposable offline Arch guest
