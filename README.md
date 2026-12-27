@@ -191,13 +191,22 @@ The `Context` snapshot methods read each item afresh without prompting.
 Each present value is an owned `CString` snapshot that preserves empty
 strings and non-UTF-8 bytes.
 `service()` returns `Error::InvalidOutput` for a null service. `cached_user()`,
-`remote_host()`, `tty()` and `x_display()` return `Ok(None)` for a successful
-null lookup and `Ok(Some(value))` for a present item. Native lookup failures
-yield `Error::Pam` or `Error::UnknownStatus` without reading the output.
+`requesting_user()`, `remote_host()`, `tty()` and `x_display()` return `Ok(None)`
+for a successful null lookup and `Ok(Some(value))` for a present item. Native
+lookup failures yield `Error::Pam` or `Error::UnknownStatus` without reading
+the output.
 
-Treat these values as unverified input. `remote_host()` reads `PAM_RHOST`
-without resolving names or deciding locality. A missing host leaves the
-request's origin unknown. Some applications put display names in `PAM_TTY`.
+Treat these values as unverified input. `ctx.cached_user()` reads the target
+account (`PAM_USER`). This development checkout adds
+[`ctx.requesting_user()`](docs/compatibility.md#requesting-user-in-development),
+which is absent from the v0.2.0 tag. Each call reads `PAM_RUSER` once,
+even under `PAM_SILENT`.
+The requester may be local or remote. A missing name leaves the requester
+unknown. The lookup never falls back to the target account or grants access.
+
+`remote_host()` reads `PAM_RHOST` without resolving names or deciding locality.
+A missing host leaves the request's origin unknown. Some applications put
+display names in `PAM_TTY`.
 `tty()` preserves that text, and `x_display()` reads only `PAM_XDISPLAY`.
 Neither substitutes the other field when its own item is missing.
 
@@ -309,8 +318,9 @@ same scope and in sibling Rust modules.
 
 ## Acquiring a username
 
-Use `ctx.cached_user()` to inspect the cache. When a module needs a name,
-`ctx.acquire_user(prompt)` returns `Result<UserAcquisition, Error>`:
+Use `ctx.cached_user()` to inspect the cached target account. To request
+the target username, call `ctx.acquire_user(prompt)`. It returns
+`Result<UserAcquisition, Error>`.
 
 - `Name(CString)` is an owned snapshot, even for empty or non-UTF-8 names.
   Other modules can change the name later. Re-read it when needed and

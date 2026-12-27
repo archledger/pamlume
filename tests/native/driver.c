@@ -584,8 +584,10 @@ struct transaction {
     int id;
 };
 
-static void set_items(pam_handle_t *handle, const char *host, const char *tty, const char *display)
+static void set_items(pam_handle_t *handle, const char *requester, const char *host,
+                      const char *tty, const char *display)
 {
+    assert(pam_set_item(handle, PAM_RUSER, requester) == PAM_SUCCESS);
     assert(pam_set_item(handle, PAM_RHOST, host) == PAM_SUCCESS);
     assert(pam_set_item(handle, PAM_TTY, tty) == PAM_SUCCESS);
     assert(pam_set_item(handle, PAM_XDISPLAY, display) == PAM_SUCCESS);
@@ -609,7 +611,7 @@ static void *stack(void *arg)
     assert(pam_start_confdir(name, user, &conversation, "/policy", &handle) == PAM_SUCCESS);
     assert(handle && !calls && !prompts);
     if (!strcmp(name, "stack-empty"))
-        set_items(handle, "", "", "");
+        set_items(handle, "", "", "", "");
     int result;
     if (!strcmp(name, "stack-full")) {
         assert(step(handle, AUTH, PAM_SILENT, PAM_SUCCESS) == PAM_SUCCESS);
@@ -625,9 +627,9 @@ static void *stack(void *arg)
     } else if (!strcmp(name, "stack-prelim-stop")) {
         result = step(handle, TOKEN, 0, PAM_TRY_AGAIN);
     } else if (!strcmp(name, "stack-repeat")) {
-        set_items(handle, "host\xff", "tty\xfe", "x\xfd");
+        set_items(handle, "requester\xfc", "host\xff", "tty\xfe", "x\xfd");
         step(handle, ACCOUNT, 0, PAM_PERM_DENIED);
-        set_items(handle, NULL, ":7", NULL);
+        set_items(handle, NULL, NULL, ":7", NULL);
         result = step(handle, ACCOUNT, PAM_SILENT, PAM_SUCCESS);
     } else if (env_case) {
         result = environment_stack(handle);
@@ -635,14 +637,14 @@ static void *stack(void *arg)
         result = data_stack(handle);
     } else if (parallel) {
         if (handle_id == 1)
-            set_items(handle, "one", "/dev/tty1", ":1");
+            set_items(handle, "req1", "one", "/dev/tty1", ":1");
         else
-            set_items(handle, "two", "/dev/tty2", ":2");
+            set_items(handle, "req2", "two", "/dev/tty2", ":2");
         step(handle, ACCOUNT, 0, PAM_SUCCESS);
         if (handle_id == 1)
-            set_items(handle, "three", NULL, ":3");
+            set_items(handle, "req3", "three", NULL, ":3");
         else
-            set_items(handle, "four", ":4", ":5");
+            set_items(handle, "req4", "four", ":4", ":5");
         result = step(handle, ACCOUNT, PAM_SILENT, handle_id == 1 ? PAM_SUCCESS : PAM_PERM_DENIED);
     } else {
         int action = PAM_SUCCESS;

@@ -12,6 +12,7 @@ pub(crate) enum StringItem {
     User = 2,
     Tty = 3,
     RemoteHost = 4,
+    RequestingUser = 8,
     XDisplay = 11,
 }
 
@@ -47,6 +48,9 @@ pub(crate) struct Conv {
 pub(crate) const PAM_AUTHTOK: c_int = 6;
 pub(crate) const PAM_OLDAUTHTOK: c_int = 7;
 
+#[cfg(test)]
+pub(crate) use crate::context::item_tests::{pam_get_item, pam_get_user, pam_prompt, pam_syslog};
+
 #[link(name = "pam")]
 unsafe extern "C" {
     /// # Safety
@@ -74,6 +78,7 @@ unsafe extern "C" {
     /// # Safety
     /// `pamh` must identify a live, exclusively accessed transaction and
     /// `item` must be writable for one pointer. PAM owns the returned data.
+    #[cfg(not(test))]
     pub(crate) fn pam_get_item(
         pamh: *const c_void,
         item_type: c_int,
@@ -114,6 +119,7 @@ unsafe extern "C" {
     /// `pamh` must be live and exclusive with a valid application conversation.
     /// `user` must be writable for one PAM-owned pointer. A non-null `prompt`
     /// must be a readable, immutable C string throughout the call.
+    #[cfg(not(test))]
     pub(crate) fn pam_get_user(
         pamh: *mut c_void,
         user: *mut *const c_char,
@@ -126,6 +132,7 @@ unsafe extern "C" {
     /// A successful non-null input transfers a unique writable C string to
     /// the caller for disposal with free. Ignore output on failure. Use a
     /// fixed %s format with one const char pointer. Keep both strings stable.
+    #[cfg(not(test))]
     pub(crate) fn pam_prompt(
         pamh: *mut c_void,
         style: c_int,
@@ -138,6 +145,7 @@ unsafe extern "C" {
     /// Use a live, exclusive module handle, `LOG_WARNING` and a fixed `%s`
     /// format with one `const char *`. Both C strings must stay readable
     /// and immutable until return.
+    #[cfg(not(test))]
     pub(crate) fn pam_syslog(pamh: *const c_void, priority: c_int, fmt: *const c_char, ...);
 }
 
