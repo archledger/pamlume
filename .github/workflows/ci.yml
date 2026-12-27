@@ -102,7 +102,7 @@ jobs:
           CARGO_HOME="$build_dir/cargo" CARGO_TARGET_DIR="$build_dir/target" \
             cargo build --all-features --locked --offline
 
-      - name: Test and build the standalone session and identity starters
+      - name: Test and build the standalone module starters
         run: |
           set -eu
           checker=$(mktemp "$RUNNER_TEMP/check_exports.XXXXXXXX.py")
@@ -110,6 +110,7 @@ jobs:
           python3 -B tests/test_starter.py
           sh starter/create.sh "$RUNNER_TEMP/pam-session"
           sh starter/create.sh --identity "$RUNNER_TEMP/pam-identity"
+          sh starter/create.sh --scripted "$RUNNER_TEMP/pam-scripted"
 
           check_starter() (
             starter=$1
@@ -128,6 +129,7 @@ jobs:
           )
           check_starter session Session
           check_starter identity Account Session
+          check_starter scripted Authentication
 
       - name: Format (crate and edition 2021/2024 consumers)
         run: |

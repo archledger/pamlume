@@ -9,10 +9,14 @@ if [ "${1-}" = "--identity" ]; then
     templates=$starter/identity
     source_file=$starter/../tests/identity_policy.rs
     shift
+elif [ "${1-}" = "--scripted" ]; then
+    templates=$starter/scripted
+    source_file=$templates/src/lib.rs
+    shift
 fi
 
-if [ "$#" -ne 1 ] || [ -z "$1" ]; then
-    printf 'Usage: sh %s [--identity] NEW-DIRECTORY\n' "$0" >&2
+if [ "$#" -ne 1 ] || [ -z "$1" ] || [ "$1" = "--identity" ] || [ "$1" = "--scripted" ]; then
+    printf 'Usage: sh %s [--identity|--scripted] NEW-DIRECTORY\n' "$0" >&2
     exit 2
 fi
 

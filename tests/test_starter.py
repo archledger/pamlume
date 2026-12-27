@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Exercise both starter modes without running Cargo or loading a module."""
+"""Exercise the starter modes without running Cargo or loading a module."""
 
 import subprocess
 import tomllib
@@ -33,6 +33,16 @@ class ArgumentTests(StarterTestCase):
             ("demo", "--identity"),
             ("--identity", "demo", "extra"),
             ("--identity",),
+            ("--scripted",),
+            ("--identity", "--identity"),
+            ("--scripted", ""),
+            ("--scripted", "demo", "extra"),
+            ("demo", "--scripted"),
+            ("--identity", "--scripted"),
+            ("--scripted", "--identity"),
+            ("--scripted", "--scripted"),
+            ("--identity", "--scripted", "demo"),
+            ("--scripted", "--identity", "demo"),
         ):
             with self.subTest(args=args):
                 result = self.create(*args)
@@ -40,17 +50,20 @@ class ArgumentTests(StarterTestCase):
                 self.assertIn("Usage", result.stderr)
                 self.assertEqual(list(self.directory.iterdir()), [])
 
-    def test_explicit_relative_identity_name_creates_session_project(self):
-        result = self.create("./--identity")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(
-            (self.directory / "--identity/src/lib.rs").read_bytes(),
-            (ROOT / "starter/src/lib.rs").read_bytes(),
-        )
+    def test_explicit_relative_mode_names_create_session_projects(self):
+        for name in ("--identity", "--scripted"):
+            with self.subTest(name=name):
+                result = self.create(f"./{name}")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(
+                    (self.directory / name / "src/lib.rs").read_bytes(),
+                    (ROOT / "starter/src/lib.rs").read_bytes(),
+                )
 
 
 class SessionStarterTests(StarterTestCase):
     flags = ()
+    dev_features = ()
     package = "pam_session_demo"
     revision = "e2957b9d746d04855aac106c14a64b1ea13499d8"
     templates = ROOT / "starter"
@@ -90,22 +103,28 @@ class SessionStarterTests(StarterTestCase):
         result = self.create(*self.flags, project)
         self.assertEqual(result.returncode, 0, result.stderr)
         manifest = tomllib.loads((project / "Cargo.toml").read_text())
-        self.assertEqual(
-            manifest,
-            {
-                "package": {
-                    "name": self.package,
-                    "version": "0.1.0",
-                    "edition": "2021",
-                    "rust-version": "1.88",
-                    "license": "MIT OR Apache-2.0",
-                    "publish": False,
-                },
-                "workspace": {},
-                "lib": {"crate-type": ["cdylib"]},
-                "dependencies": {"pamlume": {"git": GIT, "rev": self.revision}},
+        expected = {
+            "package": {
+                "name": self.package,
+                "version": "0.1.0",
+                "edition": "2021",
+                "rust-version": "1.88",
+                "license": "MIT OR Apache-2.0",
+                "publish": False,
             },
-        )
+            "workspace": {},
+            "lib": {"crate-type": ["cdylib"]},
+            "dependencies": {"pamlume": {"git": GIT, "rev": self.revision}},
+        }
+        if self.dev_features:
+            expected["dev-dependencies"] = {
+                "pamlume": {
+                    "git": GIT,
+                    "rev": self.revision,
+                    "features": list(self.dev_features),
+                }
+            }
+        self.assertEqual(manifest, expected)
         lock = tomllib.loads((project / "Cargo.lock").read_text())
         self.assertEqual(set(lock), {"version", "package"})
         self.assertEqual(lock["version"], 4)
@@ -156,6 +175,15 @@ class IdentityStarterTests(SessionStarterTests):
     revision = "ac3050b7e1f3cfed506d99e37c9b50b4f9445063"
     templates = ROOT / "starter/identity"
     source = ROOT / "tests/identity_policy.rs"
+
+
+class ScriptedStarterTests(SessionStarterTests):
+    flags = ("--scripted",)
+    package = "pam_scripted_demo"
+    revision = "2210031a3df1cee5efe251127fc723f89272492c"
+    templates = ROOT / "starter/scripted"
+    source = templates / "src/lib.rs"
+    dev_features = ("test-support",)
 
 
 if __name__ == "__main__":
