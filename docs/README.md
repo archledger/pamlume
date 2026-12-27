@@ -4,7 +4,8 @@
 - [Test the maintenance example offline](multi-group-testing.md) in this checkout.
 - Start a separate Rust project for a [session rule](../starter/README.md#session-starter),
   [account and session rules](../starter/README.md#account-and-session-starter),
-  or [scripted authentication](../starter/README.md#scripted-authentication-starter).
+  [scripted authentication](../starter/README.md#scripted-authentication-starter),
+  or [password phases](../starter/README.md#password-phase-starter).
 - [Test callback decisions with the module cookbook](module-cookbook.md).
 - [Port a module to v0.1.0](migration.md) or
   [catch a changed close-session result](migration-walkthrough.md).

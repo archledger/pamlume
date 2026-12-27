@@ -111,6 +111,7 @@ jobs:
           sh starter/create.sh "$RUNNER_TEMP/pam-session"
           sh starter/create.sh --identity "$RUNNER_TEMP/pam-identity"
           sh starter/create.sh --scripted "$RUNNER_TEMP/pam-scripted"
+          sh starter/create.sh --password "$RUNNER_TEMP/pam-password"
 
           check_starter() (
             starter=$1
@@ -130,6 +131,7 @@ jobs:
           check_starter session Session
           check_starter identity Account Session
           check_starter scripted Authentication
+          check_starter password Password
 
       - name: Test and run the standalone client starter
         run: |

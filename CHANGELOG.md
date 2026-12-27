@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Add a [password phase starter](starter/README.md#password-phase-starter)
+  with four offline tests and a static check of `pam_sm_chauthtok`. Use
+  `./--password` for a destination literally named `--password`.
 - Show how to [read both results](docs/client-consumer.md#read-both-results)
   when opening a synthetic session fails and cleanup follows.
 - Add a [client starter](starter/README.md#client-starter) with 16 offline

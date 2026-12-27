@@ -7,6 +7,7 @@ authentication, account, password and session rules offline. Use
 [Session starter](starter/README.md#session-starter) ·
 [Account and session starter](starter/README.md#account-and-session-starter) ·
 [Scripted authentication starter](starter/README.md#scripted-authentication-starter) ·
+[Password phase starter](starter/README.md#password-phase-starter) ·
 [Module cookbook](docs/module-cookbook.md) ·
 [Compare Rust PAM libraries](docs/comparison.md) ·
 [All guides](docs/README.md)
@@ -79,6 +80,8 @@ To test separate rules for target and requester names, choose the
 To resume a username request or check the exact text of a pending notice,
 generate the
 [scripted authentication starter](starter/README.md#scripted-authentication-starter).
+The [password phase starter](starter/README.md#password-phase-starter)
+lets you test preliminary and update decisions without handling a token.
 
 ## Choose a revision
 
