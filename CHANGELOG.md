@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Show how to [test account and session policies offline](docs/testing.md#test-cached-target-and-requester-values)
+  using synthetic target and requester values.
 - Implement `Display` and `std::error::Error` for the five module error
   types. See [how to inspect a cause](docs/troubleshooting.md#inspect-a-module-errors-cause).
 - Offer Pamlume under MIT or Apache-2.0 at the user's choice.

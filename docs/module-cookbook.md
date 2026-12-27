@@ -22,6 +22,9 @@ determine how the results combine. Name each example with `--example`
 to run its tests. If you see zero tests, check your revision and the
 exact test name even if Cargo exits successfully.
 
+For a rule that uses both the target and the requester, see how to
+[test your module’s private policy offline](testing.md#test-cached-target-and-requester-values).
+
 ## Handle an unavailable verifier
 
 The [authentication example and tests](../examples/authentication.rs)

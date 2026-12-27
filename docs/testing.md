@@ -1,5 +1,49 @@
 # Test policy without a PAM transaction
 
+## Test cached target and requester values
+
+The [identity policy example](https://github.com/archledger/pamlume/blob/6c09992fc9a622b3fbc4786a562d048e2f25edde/tests/identity_policy.rs)
+reads the target with `cached_user()` and the requester with
+`requesting_user()`. Each field owns the result of its own read.
+The account and session callbacks pass these values to private decision
+functions. The tests supply synthetic values directly.
+
+From the root of the development checkout containing the example, run the
+following offline with Rust 1.88 or later, Cargo, a C linker and runtime,
+and the Linux-PAM development library.
+
+```sh
+cargo test --locked --offline --test identity_policy
+```
+
+Expect three passing tests. They check target and requester roles, exact
+name bytes, lookup errors and repeated decisions. Lookup errors take
+precedence over name checks, with the target error first if both reads
+fail. An absent requester is optional. A present but empty requester
+triggers a failure. Neither policy grants access based on an unverified name.
+Cargo compiles the callback adapters. Actual PAM reads, callback dispatch
+and stack decisions are outside these tests.
+
+To run the same example downstream, copy the linked file into a separate
+copy of your module project as `tests/identity_policy.rs`. Use a Pamlume
+GitHub dependency with both getters. The tested `rev` is
+`b3aaae52836bb45b78f328f9b026af2f0034b832`. The v0.2.0 tag and default
+starter pin predate `requesting_user()`. If you change the pin in
+`Cargo.toml`, run `cargo fetch` while connected to update the lockfile and
+cache the dependency. With the locked dependency cached, run the same
+offline command from your module root.
+
+To test your own rule, put the input fields and decision function beside
+your callback in `src/lib.rs`. Have the callback pass its owned lookup
+results to that function. Keep your existing module registration.
+In a neighboring `#[cfg(test)] mod tests`, construct the fields directly
+and call the same private function through `super`. For example, the worked
+account rule returns `Status::USER_UNKNOWN` for `target: Ok(None)` and
+`requester: Ok(Some(c"ordinary".to_owned()))`. Assert the returned status
+and run `cargo test --locked --offline --lib` to exercise your module's rule.
+
+## Script ordered interactions
+
 Take a `&mut impl UserSource` in the function that decides how to handle a
 name. The module passes its borrowed `Context`. A test can pass a script
 instead. Use `DisplaySink` separately for code that sends notices or errors.
