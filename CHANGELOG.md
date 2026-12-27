@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Implement `Display` and `std::error::Error` for the five module error
+  types. See [how to inspect a cause](docs/troubleshooting.md#inspect-a-module-errors-cause).
 - Offer Pamlume under MIT or Apache-2.0 at the user's choice.
   [Pin the development commit](docs/choosing-a-revision.md#pin-a-development-commit).
   Both published tags retain GPL-3.0-or-later.

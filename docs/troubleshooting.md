@@ -167,3 +167,27 @@ in `export_module!` once as a separate argument. Passing just `Session`
 for maintenance leaves `pam_sm_acct_mgmt` out of the expected list.
 [Reproduce and fix this mismatch](multi-group-testing.md#find-a-missing-group-in-the-export-check)
 without changing the module.
+
+## Inspect a module error's cause
+
+On a [development pin with error support](compatibility.md#module-error-traits-on-development-pins),
+`Display` describes the operation that failed. For `EnvError::Native`
+and the `Access` variants of `TokenError`, `PasswordError` and
+`ConversationError`, `source()` borrows the underlying `pamlume::Error`.
+The other variants have no source. This example formats both layers of a
+synthetic error once each.
+
+```rust
+use pamlume::{EnvError, Error};
+use std::error::Error as _;
+
+fn main() {
+    let err = EnvError::Native(Error::UnknownStatus(-42));
+    let cause = err.source().expect("Native wraps a module error");
+    println!("{err}: {cause}");
+}
+```
+
+`Error::Pam` and `Error::UnknownStatus` display the signed numeric status.
+Message wording can change. Match on the typed variants when deciding which
+`Status` your callback should return.

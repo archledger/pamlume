@@ -108,6 +108,7 @@
 pub mod client;
 mod context;
 mod dispatch;
+mod errors;
 mod flags;
 mod interaction;
 mod module;
