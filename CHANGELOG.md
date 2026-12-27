@@ -7,6 +7,8 @@
   Both published tags retain GPL-3.0-or-later.
 - Add an [offline first example](README.md#try-a-module-without-installing-it)
   and check license metadata and files in source archives.
+- Add a [Rust session module starter](starter/README.md) with a pinned
+  GitHub dependency, offline policy tests and a static check of both exports.
 
 ## [0.2.0](https://github.com/archledger/pamlume/releases/tag/v0.2.0) - 2026-12-27
 
