@@ -14,6 +14,8 @@
 - Add a [module cookbook](docs/module-cookbook.md) with offline recipes
   for authentication, account restrictions, maintenance and session cleanup.
   Run the new authentication and account example tests in CI.
+- Add a [guide index](docs/README.md) and show how to
+  [verify a fresh checkout and run the first offline test](README.md#try-a-module-without-installing-it).
 
 ## [0.2.0](https://github.com/archledger/pamlume/releases/tag/v0.2.0) - 2026-12-27
 
