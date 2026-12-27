@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Add `Script::new_with_display_text` for [exact display checks](docs/testing.md#check-exact-display-text)
+  in synthetic tests. `Script::new` still ignores display text.
 - Add a [scripted authentication starter](starter/README.md#scripted-authentication-starter)
   with four synthetic tests and a static check of its authentication exports.
 - Add the opt-in `test-support` feature for importing `Script` and `Step`
