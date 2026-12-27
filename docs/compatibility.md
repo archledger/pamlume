@@ -101,3 +101,18 @@ only to the listed revisions and operations. A stable release requires the
 [comparison of consecutive candidates](releasing.md#compare-the-public-interface),
 [six acceptance gates](releasing.md#apply-the-six-gates) and separate
 release approval.
+
+## Module error traits on development pins
+
+Development revisions with standard error support implement `Display` and
+`std::error::Error` for `Error`, `EnvError`, `TokenError`, `PasswordError`
+and `ConversationError`. These implementations postdate the v0.2.0 preview.
+Existing exhaustive matches still compile. Helpers returning
+`Result<T, Box<dyn std::error::Error + Send + Sync>>` can now propagate
+any of the five errors with `?`.
+
+In Rust editions 2021 and 2024, an extension trait's `to_string()` can
+conflict with the standard method. The same applies to `source()` when
+`std::error::Error` is in scope. If the compiler reports `E0034`, qualify
+the intended call. For example, `MyExtension::source(&err)` selects your
+extension on either pin.
