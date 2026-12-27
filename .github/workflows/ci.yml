@@ -78,6 +78,7 @@ jobs:
           test "${changes%% *}" = Added
           test "${changes#*: }" = pam_sm_acct_mgmt
           cargo test --example maintenance --locked --offline
+          cargo test --example authentication --example account --locked --offline
 
       - name: Dependency and distribution policy
         run: |
