@@ -2,19 +2,27 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 set -eu
 
+starter=$(dirname -- "$0")
+templates=$starter
+source_file=$starter/src/lib.rs
+if [ "${1-}" = "--identity" ]; then
+    templates=$starter/identity
+    source_file=$starter/../tests/identity_policy.rs
+    shift
+fi
+
 if [ "$#" -ne 1 ] || [ -z "$1" ]; then
-    printf 'Usage: sh %s NEW-DIRECTORY\n' "$0" >&2
+    printf 'Usage: sh %s [--identity] NEW-DIRECTORY\n' "$0" >&2
     exit 2
 fi
 
-starter=$(dirname -- "$0")
 dest=$1
 
 # A plain mkdir rejects existing paths, including dangling symlinks.
 mkdir -- "$dest"
 mkdir -- "$dest/src"
-cp -- "$starter/Cargo.toml.in" "$dest/Cargo.toml"
-cp -- "$starter/Cargo.lock.in" "$dest/Cargo.lock"
-cp -- "$starter/src/lib.rs" "$dest/src/"
+cp -- "$templates/Cargo.toml.in" "$dest/Cargo.toml"
+cp -- "$templates/Cargo.lock.in" "$dest/Cargo.lock"
+cp -- "$source_file" "$dest/src/lib.rs"
 cp -- "$starter/../LICENSE-APACHE" "$starter/../LICENSE-MIT" "$dest/"
 printf '/target/\n' > "$dest/.gitignore"
