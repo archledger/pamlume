@@ -51,13 +51,12 @@ fixture = {{ {dependency}{options} }}
     def test_dev_feature_in_both_editions(self):
         guide = (ROOT / "docs/testing.md").read_text()
         example, = re.findall(r"^```rust,test_harness\n(.*?)^```$", guide, re.M | re.S)
-        prelude, body = example.split("use script::{Script, Step};", 1)
-        imports, = re.findall(r"^use pamlume::(.*);$", prelude, re.M)
+        _, body = example.split("use script::{Script, Step};", 1)
+        feature = guide.split("### Use the development feature\n", 1)[1].split("\n### ", 1)[0]
+        imports, = re.findall(r"^```text\n(.*?)^```$", feature, re.M | re.S)
         tests = self.project / "tests"
         tests.mkdir()
-        (tests / "downstream.rs").write_text(
-            f"use fixture::{imports};\nuse fixture::test_support::{{Script, Step}};\n" + body
-        )
+        (tests / "downstream.rs").write_text(imports.replace("use pamlume::", "use fixture::") + body)
         for edition in ("2021", "2024"):
             with self.subTest(edition=edition):
                 self.manifest(edition, dev=True)
