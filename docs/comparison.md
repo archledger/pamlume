@@ -1,10 +1,11 @@
 # Choose a Rust library for Linux-PAM
 
-If PAM calls your code, you're writing a **module**.
+If you implement service hooks such as `pam_sm_open_session`, you're
+writing a **module**.
 [Pamlume at `2392545`](https://github.com/archledger/pamlume/tree/2392545f91ac4622e69afd2acf179f8ac768cb6a)
 has no Cargo dependencies and lets you export just the callback groups
 you need. Rust checks that you implemented each group in full.
-If your code calls PAM,
+If your application starts a PAM transaction,
 [compare application APIs](#call-pam-from-an-application).
 
 This guide compares the linked versions' APIs and source code.
