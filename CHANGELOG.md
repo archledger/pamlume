@@ -2,10 +2,12 @@
 
 ## [Unreleased]
 
+- Add a [scripted authentication starter](starter/README.md#scripted-authentication-starter)
+  with four synthetic tests and a static check of its authentication exports.
 - Add the opt-in `test-support` feature for importing `Script` and `Step`
   in [downstream policy tests](docs/testing.md#script-ordered-interactions).
 - Make the [static export checker](README.md#checking-module-exports) usable as a
-  single file in downstream projects, including both module starters.
+  single file in downstream projects, including the module starters.
 - Add an opt-in [account and session starter](starter/README.md#account-and-session-starter)
   with three synthetic identity policy tests and a static check of its three PAM exports.
 - Show how to [test account and session policies offline](docs/testing.md#test-cached-target-and-requester-values)

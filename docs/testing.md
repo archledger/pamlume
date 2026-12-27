@@ -56,6 +56,13 @@ Take a `&mut impl UserSource` in the function that decides how to handle a
 name. The module passes its borrowed `Context`. A test can pass a script
 instead. Use `DisplaySink` separately for code that sends notices or errors.
 
+From a verified development checkout containing the scripted starter, run
+`sh starter/create.sh --scripted ../pam-scripted`. In `../pam-scripted`,
+run `cargo fetch --locked`, then `cargo test --lib --locked --offline`.
+The four synthetic tests cover explicit resumption, silent and named
+outcomes, lookup errors and credential operations. The generated manifest
+already enables the fixture for tests.
+
 ### Use the development feature
 
 Choose a verified GitHub commit whose `Cargo.toml` lists `test-support`
@@ -93,7 +100,7 @@ it. Resolver 1 can unify dev features even in ordinary builds.
 
 ### Use a copied fixture
 
-The v0.1.0 and v0.2.0 tags and the existing starter pins predate the feature.
+The v0.1.0 and v0.2.0 tags and the session and identity starter pins predate the feature.
 If your pin contains `UserSource`, `DisplaySink` and `tests/support/script.rs`,
 copy that file from the same verified revision into your project's
 `tests/support/` directory. Use the complete example below as

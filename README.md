@@ -6,6 +6,7 @@ authentication, account, password and session rules offline. Use
 
 [Session starter](starter/README.md#session-starter) ·
 [Account and session starter](starter/README.md#account-and-session-starter) ·
+[Scripted authentication starter](starter/README.md#scripted-authentication-starter) ·
 [Module cookbook](docs/module-cookbook.md) ·
 [Compare Rust PAM libraries](docs/comparison.md) ·
 [All guides](docs/README.md)
@@ -75,6 +76,8 @@ the rule. Use synthetic inputs only. Never install or load the module.
 
 To test separate rules for target and requester names, choose the
 [account and session starter](starter/README.md#account-and-session-starter).
+For a username request that can resume, generate the
+[scripted authentication starter](starter/README.md#scripted-authentication-starter).
 
 ## Choose a revision
 
