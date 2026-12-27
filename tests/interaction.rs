@@ -205,3 +205,99 @@ fn same_key_rejects_stale_state() {
     assert_eq!(next_marker(3, 1, 0x8000, Some(prior), None), None);
     assert_eq!(next_marker(3, 3, 0x8001, Some(used), None), None);
 }
+
+#[test]
+fn swapped_notices_only_pass_with_wildcard_text() {
+    let notices = || {
+        [
+            Step::Info(Ok(MessageOutcome::Accepted)),
+            Step::Info(Ok(MessageOutcome::Accepted)),
+        ]
+    };
+    let swapped = |mut script: Script| {
+        let _ = script.info(c"second");
+        let _ = script.info(c"first");
+        script.finish();
+    };
+    swapped(Script::new(notices()));
+    assert_script_panic("unexpected operation", || {
+        swapped(Script::new_with_display_text(
+            notices(),
+            [c"first", c"second"],
+        ));
+    });
+}
+
+#[test]
+fn display_text_follows_mixed_steps_across_resumption() {
+    let prompt = Some(c"Name: ");
+    let mut script = Script::new_with_display_text(
+        [
+            Step::User(prompt, Ok(Silent)),
+            Step::Info(Ok(MessageOutcome::Pending)),
+            Step::Info(Ok(MessageOutcome::Accepted)),
+            Step::User(prompt, Ok(Name(c"probe".to_owned()))),
+            Step::Error(Ok(MessageOutcome::Silent)),
+            Step::Error(Err(Error::UnknownStatus(97))),
+        ],
+        [c"50% %s", c"50% %s", c"", c"\xffstop"],
+    );
+    assert!(matches!(script.acquire_user(prompt), Ok(Silent)));
+    assert_eq!(script.info(c"50% %s"), Ok(MessageOutcome::Pending));
+    assert_eq!(script.calls(), 2);
+    assert_eq!(script.info(c"50% %s"), Ok(MessageOutcome::Accepted));
+    assert_eq!(decide(&mut script, prompt, c"probe"), Status::PERM_DENIED);
+    assert_eq!(script.error(c""), Ok(MessageOutcome::Silent));
+    assert_eq!(script.error(c"\xffstop"), Err(Error::UnknownStatus(97)));
+    assert_eq!(script.calls(), 6);
+    script.finish();
+}
+
+#[test]
+fn checks_style_and_exact_bytes_before_returning_outcomes() {
+    assert_script_panic("unexpected operation", || {
+        let mut script =
+            Script::new_with_display_text([Step::Info(Ok(MessageOutcome::Pending))], [c"notice"]);
+        let _ = script.info(c"not");
+    });
+    assert_script_panic("unexpected operation", || {
+        let mut script =
+            Script::new_with_display_text([Step::Error(Ok(MessageOutcome::Silent))], [c""]);
+        let _ = script.error(c"stop");
+    });
+    assert_script_panic("unexpected operation", || {
+        let mut script = Script::new_with_display_text(
+            [Step::Error(Err(Error::UnknownStatus(97)))],
+            [c"\xffstop"],
+        );
+        let _ = script.error(c"\xfestop");
+    });
+    assert_script_panic("unexpected operation", || {
+        let mut script =
+            Script::new_with_display_text([Step::Error(Ok(MessageOutcome::Accepted))], [c"same"]);
+        let _ = script.info(c"same");
+    });
+}
+
+#[test]
+fn construction_requires_one_text_per_display_step() {
+    Script::new_with_display_text([], []).finish();
+    assert_script_panic("missing display text", || {
+        Script::new_with_display_text(
+            [
+                Step::Info(Ok(MessageOutcome::Accepted)),
+                Step::Error(Ok(MessageOutcome::Silent)),
+            ],
+            [c"notice"],
+        );
+    });
+    assert_script_panic("extra display text", || {
+        Script::new_with_display_text([Step::User(None, Ok(Pending))], [c"unused"]);
+    });
+    assert_script_panic("extra display text", || {
+        Script::new_with_display_text(
+            [Step::Info(Ok(MessageOutcome::Accepted))],
+            [c"notice", c"unused"],
+        );
+    });
+}
