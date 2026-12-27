@@ -36,6 +36,9 @@ retain GPL-3.0-or-later.
 
 ## Experimental client
 
+[Try a conversation offline](client-consumer.md#try-a-conversation-offline)
+with synthetic messages and no PAM calls.
+
 The `client` feature is off by default. Its scope is one
 [synthetic service](client-consumer.md) in a disposable offline Arch guest
 with Linux-PAM 1.7.3. Read the [unsafe start contract](client-design.md#ownership).
