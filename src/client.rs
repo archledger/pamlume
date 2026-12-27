@@ -205,6 +205,34 @@ pub struct Cleanup {
 }
 
 /// Snapshot at failure. Finish for the final teardown report.
+///
+/// Inspect [`Self::cleanup`] for individual outcomes. `Display` shows only the
+/// primary step and cause. Keep the operation result too, because a local
+/// [`Cause::InvalidState`] rejection is never recorded as the transaction's
+/// first failure.
+///
+/// # Examples
+///
+/// This compile-only example takes a synthetic transaction with credentials
+/// already established. Propagating an open error with `?` would return before
+/// [`Transaction::finish`]. `Drop` cannot report how cleanup went.
+///
+/// ```no_run
+/// use pamlume::client::{ClientError, Conversation, Transaction};
+///
+/// fn open_and_finish<C: Conversation + 'static>(
+///     mut tx: Transaction<C>,
+/// ) -> (Result<(), ClientError>, Result<(), ClientError>) {
+///     let opened = tx.open_session();
+///     let finished = tx.finish();
+///     (opened, finished)
+/// }
+/// ```
+///
+/// In the qualified fixture, an open failure with `PAM_SESSION_ERR` stays
+/// primary in both errors. Close remains [`Outcome::Uncertain`]. Deletion is
+/// pending at open, and the final report shows whether it succeeded or failed.
+/// Never assume deletion is safe after an open failure on another stack.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ClientError {
     /// First failure, or the current local misuse if an operation was rejected.
