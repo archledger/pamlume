@@ -145,7 +145,8 @@ Use the [offline walkthrough](../docs/client-consumer.md#try-a-conversation-offl
 to run one example in place. To edit and test your own `Conversation`
 handler, generate a separate application with the
 [Linux prerequisites above](#start-a-rust-module). Use a verified development
-checkout containing `--client`. The generated project enables the experimental
+checkout with `valid_bytes` in `starter/client/src/main.rs`. Earlier copies
+keep their original checks. The generated project enables the experimental
 `client` feature at the earlier GitHub commit
 [`116a643d61171911e3d3d546bd94aa22f4bb90e0`](https://github.com/archledger/pamlume/tree/116a643d61171911e3d3d546bd94aa22f4bb90e0).
 That pin supplies the library and lacks the generator flag.
@@ -169,17 +170,27 @@ cargo test --locked --offline
 cargo run --quiet --locked --offline
 ```
 
-Expect `6 passed`. The demo checks one mixed batch and prints only
+Expect `16 passed`. The demo checks one mixed batch and prints only
 `Synthetic conversation passed.` on success.
 
 ### Try a different handler
 
-In `src/main.rs`, the local `check_reply` helper calls `respond` once
-and checks the decision and exact answer bytes in order. Only `EchoOn`
-and `EchoOff` take answers. A batch of just `Info` and `Error` takes
-an empty answer list. Match styles and raw bytes, including the difference
-between `b"Map\xff"` and `b"Map\xfe"`. A changed last prompt cancels the
-whole batch. `Pending` only checks a decision here. Nothing waits or resumes.
+In `src/main.rs`, `check_reply` validates the batch before calling `respond`
+once. It checks the actual reply before comparing the decision and exact
+answer bytes in order. Even a matching expectation cannot make a malformed
+reply pass.
+
+- Supply 1–32 messages. Each message text and each answer may contain
+  0–511 bytes without NUL. Recheck these limits if you change the Git pin.
+- For `Answers`, give one answer per `EchoOn` or `EchoOff`, skipping `Info`
+  and `Error`. Use `vec![vec![]]` for one empty answer and `vec![]` for
+  a display-only batch.
+- In this synthetic authentication example, `Pending` requires a prompt.
+  The helper never waits, resumes or checks replay. `Cancel` stops the
+  whole batch.
+
+`Demo` matches styles and raw bytes, distinguishing `b"Map\xff"` from
+`b"Map\xfe"`. Changing the last prompt cancels the mixed batch.
 
 To try a handler that cancels the same mixed batch that `Demo` answers,
 add this code inside `mod tests` after `use super::*;`.
@@ -200,13 +211,13 @@ fn cancels_mixed_batch() {
 ```
 
 Rerun the tests. Look for `tests::cancels_mixed_batch ... ok` and
-`7 passed`. To check your handler, pass it in place of `&mut CancelAll`
+`17 passed`. To check your handler, pass it in place of `&mut CancelAll`
 and set the expected reply independently.
 
 To see a failure, change only the first expected answer in
 `answers_only_prompts_in_order` from `b"fox"` to `b"owl"`. Rerun the tests.
-Expect `unexpected answers` without message or answer bytes. Restore
-`b"fox"` and rerun to confirm all seven pass.
+Expect `unexpected answers`. The helper’s diagnostics omit message and
+answer bytes. Restore `b"fox"` and rerun to confirm all 17 pass.
 
 ## Inspect the exports (optional)
 
