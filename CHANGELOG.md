@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- The [starter feature checker](starter/README.md#check-starter-features-optional)
+  reports the expected and observed features or artifact count for the failed phase.
+
 - Include a local README with offline test instructions in each
   [generated starter project](starter/README.md#project-destinations).
 - [Check starter features](starter/README.md#check-starter-features-optional) from a
