@@ -7,8 +7,12 @@
 //! Observe teardown with [`Transaction::finish`] even on failure.
 
 mod conversation;
+#[cfg(feature = "test-support")]
+mod test_support;
 mod transaction;
 
+#[cfg(feature = "test-support")]
+pub use test_support::assert_auth_reply;
 pub use transaction::Transaction;
 
 /// One synchronous application conversation, owned for the whole attempt.
