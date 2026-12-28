@@ -217,11 +217,16 @@ Use the [offline walkthrough](../docs/client-consumer.md#try-a-conversation-offl
 to run one example in place. To edit and test your own `Conversation`
 handler, generate a separate application with the
 [Linux prerequisites above](#start-a-rust-module). Use a verified development
-checkout with `valid_bytes` in `starter/client/src/main.rs`. Earlier copies
-keep their original checks. The generated project enables the experimental
-`client` feature at the earlier GitHub commit
-[`116a643d61171911e3d3d546bd94aa22f4bb90e0`](https://github.com/archledger/pamlume/tree/116a643d61171911e3d3d546bd94aa22f4bb90e0).
-That pin supplies the library and lacks the generator flag.
+checkout where `starter/client/src/main.rs` contains
+`use pamlume::client::assert_auth_reply;`. Earlier copies keep their original
+checks.
+
+The demo enables only the experimental `client` feature in `[dependencies]`.
+Tests add `test-support` through `[dev-dependencies]`. Both entries pin the
+library to
+[`48c85ff79c651abe5783908d04c1aa874164779b`](https://github.com/archledger/pamlume/tree/48c85ff79c651abe5783908d04c1aa874164779b).
+That commit still generates the older starter. When updating the library,
+set both `rev` values in `Cargo.toml` to the same verified full commit hash.
 
 Keep all inputs synthetic and fixed. Never read user input, use credentials
 or log messages or answers. The demo calls `respond` directly and makes no
@@ -242,15 +247,15 @@ cargo test --locked --offline
 cargo run --quiet --locked --offline
 ```
 
-Expect `16 passed`. The demo checks one mixed batch and prints only
-`Synthetic conversation passed.` on success.
+Expect `17 passed`. The demo checks the decision and ordered answers for
+one mixed batch and prints only `Synthetic conversation passed.` on success.
 
 ### Try a different handler
 
-In `src/main.rs`, `check_reply` validates the batch before calling `respond`
-once. It checks the actual reply before comparing the decision and exact
-answer bytes in order. Even a matching expectation cannot make a malformed
-reply pass.
+In tests, `assert_auth_reply` validates the batch and expected reply before
+calling `respond` once. It validates the returned reply, then compares the
+decision and exact answer bytes in order. To test malformed output, use a
+valid expectation such as `Reply::Cancel` so the helper reaches the handler.
 
 - Supply 1–32 messages. Each message text and each answer may contain
   0–511 bytes without NUL. Recheck these limits if you change the Git pin.
@@ -265,7 +270,7 @@ reply pass.
 `b"Map\xfe"`. Changing the last prompt cancels the mixed batch.
 
 To try a handler that cancels the same mixed batch that `Demo` answers,
-add this code inside `mod tests` after `use super::*;`.
+add this code inside `mod tests` after both imports in `src/main.rs`.
 
 ```rust
 struct CancelAll;
@@ -278,18 +283,19 @@ impl Conversation for CancelAll {
 
 #[test]
 fn cancels_mixed_batch() {
-    check_reply(&mut CancelAll, &mixed_batch(), Reply::Cancel);
+    assert_auth_reply(&mut CancelAll, &mixed_batch(), Reply::Cancel);
 }
 ```
 
 Rerun the tests. Look for `tests::cancels_mixed_batch ... ok` and
-`17 passed`. To check your handler, pass it in place of `&mut CancelAll`
+`18 passed`. To check your handler, pass it in place of `&mut CancelAll`
 and set the expected reply independently.
 
 To see a failure, change only the first expected answer in
 `answers_only_prompts_in_order` from `b"fox"` to `b"owl"`. Rerun the tests.
-Expect `unexpected answers`. The helper’s diagnostics omit message and
-answer bytes. Restore `b"fox"` and rerun to confirm all 17 pass.
+Expect `unexpected answers`. The helper omits message and answer bytes
+from its own diagnostics. Handler output and panics pass through unchanged.
+Restore `b"fox"` and rerun to confirm all 18 pass.
 
 ## Inspect the exports (optional)
 
@@ -346,8 +352,8 @@ with the GPL-3.0-or-later preview. All are for synthetic tests only.
 To switch commits,
 [verify the new revision and license](../docs/choosing-a-revision.md#pin-a-development-commit).
 In a copy of your project, replace `rev` in `Cargo.toml` with the full
-commit. In a scripted project, update both the dependency and dev-dependency
-to the same revision and keep `test-support` on the dev entry only.
+commit. In scripted and client projects, update both the dependency and
+dev-dependency to the same revision and keep `test-support` on the dev entry only.
 Run `cargo fetch` online without `--locked` to update
 `Cargo.lock`. Check that both `?rev=` and `#` record that commit. Repeat
 the locked offline checks and keep the manifest and lockfile together.

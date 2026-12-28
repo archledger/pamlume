@@ -17,10 +17,9 @@
   `./--password` for a destination literally named `--password`.
 - Show how to [read both results](docs/client-consumer.md#read-both-results)
   when opening a synthetic session fails and cleanup follows.
-- Add a [client starter](starter/README.md#client-starter) with 16 offline
-  tests and a synthetic conversation demo. The starter rejects malformed
-  batches and replies even when the expected reply matches. Use `./--client`
-  for a destination literally named `--client`.
+- Add a [client starter](starter/README.md#client-starter) with 17 offline
+  tests using `client::assert_auth_reply`. The synthetic demo enables only
+  `client`. Use `./--client` for a destination literally named `--client`.
 - Show how to [test a client conversation offline](docs/client-consumer.md#try-a-conversation-offline)
   with synthetic messages.
 - Add `Script::new_with_display_text` for [exact display checks](docs/testing.md#check-exact-display-text)
