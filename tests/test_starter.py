@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Exercise the starter modes without running Cargo or loading a module."""
 
+import re
 import subprocess
 import tomllib
 import unittest
@@ -91,6 +92,8 @@ class ArgumentTests(StarterTestCase):
 
 
 class SessionStarterTests(StarterTestCase):
+    edit_targets = ("decide", "maintenance")
+    passed = 3
     flags = ()
     entry = "src/lib.rs"
     features = ()
@@ -107,6 +110,7 @@ class SessionStarterTests(StarterTestCase):
         self.assertEqual(
             {str(path.relative_to(project)) for path in project.rglob("*")},
             {
+                "README.md",
                 "Cargo.toml",
                 "Cargo.lock",
                 ".gitignore",
@@ -123,11 +127,29 @@ class SessionStarterTests(StarterTestCase):
             (project / self.entry).read_bytes(),
             self.source.read_bytes(),
         )
-        for name in ("Cargo.toml", "Cargo.lock"):
+        for name in ("Cargo.toml", "Cargo.lock", "README.md"):
             self.assertEqual(
                 (project / name).read_bytes(),
                 (self.templates / f"{name}.in").read_bytes(),
             )
+
+    def test_local_readme_guides_offline_checks(self):
+        result = self.create(*self.flags, "demo")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        readme = (self.directory / "demo/README.md").read_text()
+        self.assertIn("synthetic", readme.lower())
+        if self.entry == "src/main.rs":
+            commands = "cargo test --locked --offline && cargo run --quiet --locked --offline"
+            guidance = ("Synthetic conversation passed.", "live PAM")
+        else:
+            commands = "cargo test --lib --locked --offline && cargo build --locked --offline"
+            guidance = ("Never install or load", "PAM policy")
+        blocks = re.findall(r"^```sh\n(.*?)\n```$", readme, re.MULTILINE | re.DOTALL)
+        self.assertEqual(blocks, ["cargo fetch --locked", commands])
+        expected_result = f"`{self.passed} passed`"
+        for item in (self.entry, *self.edit_targets, *guidance, "credentials", expected_result):
+            with self.subTest(item=item):
+                self.assertIn(item, readme)
 
     def test_only_the_pinned_git_dependency_is_resolved(self):
         project = self.directory / "demo"
@@ -204,6 +226,7 @@ class SessionStarterTests(StarterTestCase):
 
 
 class IdentityStarterTests(SessionStarterTests):
+    edit_targets = ("account_policy", "session_policy")
     flags = ("--identity",)
     package = "pam_identity_demo"
     revision = "ac3050b7e1f3cfed506d99e37c9b50b4f9445063"
@@ -212,6 +235,8 @@ class IdentityStarterTests(SessionStarterTests):
 
 
 class ScriptedStarterTests(SessionStarterTests):
+    edit_targets = ("authentication_status",)
+    passed = 7
     flags = ("--scripted",)
     package = "pam_scripted_demo"
     revision = "130b68defb656d3da5705f639762c3f6fe487a15"
@@ -221,6 +246,8 @@ class ScriptedStarterTests(SessionStarterTests):
 
 
 class ClientStarterTests(SessionStarterTests):
+    edit_targets = ("Demo::respond",)
+    passed = 17
     flags = ("--client",)
     package = "pam_client_demo"
     revision = "48c85ff79c651abe5783908d04c1aa874164779b"
@@ -232,6 +259,8 @@ class ClientStarterTests(SessionStarterTests):
 
 
 class PasswordStarterTests(SessionStarterTests):
+    edit_targets = ("decide", "phase")
+    passed = 4
     flags = ("--password",)
     package = "pam_password_demo"
     revision = "78152192c78c050b96e2e66783ba886fb034e2cb"

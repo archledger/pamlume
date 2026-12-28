@@ -1,0 +1,26 @@
+# Account and session identity policies
+
+Edit `account_policy` and `session_policy` in `src/lib.rs` to try different
+target and requester names. For example, the account check denies the
+synthetic target named `suspended`.
+
+Use synthetic tests only. Never install or load this module, edit PAM policy,
+or supply credentials.
+
+On Linux, you need Git, Rust 1.88.0 or newer, Cargo, a C linker and Linux-PAM
+development files. From this directory, fetch the pinned Pamlume revision from
+GitHub once. If the fetch fails, restore connectivity and repeat this command.
+
+```sh
+cargo fetch --locked
+```
+
+Run these offline checks before editing. After changing the example and its
+tests together, run them again from this directory.
+
+```sh
+cargo test --lib --locked --offline && cargo build --locked --offline
+```
+
+With the original source, the tests report `3 passed`. The module builds
+locally.

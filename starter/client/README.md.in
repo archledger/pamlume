@@ -1,0 +1,25 @@
+# Experimental conversation client
+
+In `src/main.rs`, edit the fixed animal and shelter replies in `Demo::respond`
+and their expected values. The mixed batch uses `fox` and `den`.
+
+Keep all data fixed and synthetic. Never supply credentials or start a live PAM
+transaction.
+
+On Linux, you need Git, Rust 1.88.0 or newer, Cargo, a C linker and Linux-PAM
+development files. From this directory, fetch the pinned Pamlume revision from
+GitHub once. If the fetch fails, restore connectivity and repeat this command.
+
+```sh
+cargo fetch --locked
+```
+
+Run these offline checks before editing. After changing the example and its
+tests together, run them again from this directory.
+
+```sh
+cargo test --locked --offline && cargo run --quiet --locked --offline
+```
+
+With the original source, the tests report `17 passed`. The binary prints
+`Synthetic conversation passed.`
