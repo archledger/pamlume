@@ -7,7 +7,9 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -51,6 +53,24 @@ fixture = {{ {dependency}{options} }}
         )
         self.assertEqual(result.returncode, status, result.stderr + result.stdout)
         return result.stdout
+
+    def test_standalone_checker(self):
+        self.manifest("2021", dev=True)
+        self.cargo("generate-lockfile")
+        checker = shutil.copy(ROOT / "tests/check_starter_features.py", self.project)
+        for mode, status, diagnostic in (
+            ("scripted", 0, "rebuild: pamlume features: (none)"),
+            ("session", 1, "test: expected one pamlume artifact with []: unexpected feature unification"),
+        ):
+            with self.subTest(mode=mode):
+                result = subprocess.run(
+                    [sys.executable, "-I", "-B", checker, mode], cwd=self.project,
+                    timeout=60, text=True, capture_output=True,
+                    env=dict(os.environ, CARGO_HOME=str(self.project / "cargo"),
+                             CARGO_TARGET_DIR=str(self.project / "target")),
+                )
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertIn(diagnostic, result.stderr if status else result.stdout)
 
     def test_dev_feature_in_both_editions(self):
         guide = (ROOT / "docs/testing.md").read_text()

@@ -11,6 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from check_exports import ALL_ENTRIES, ENTRIES
+from check_starter_features import require_finished
 from native import isolate, policies, profiles
 
 
@@ -105,13 +106,6 @@ def environment(args):
                     headers={Path(p).name: value for p, value in runtime.headers.items()},
                     runtime=dict(runtime.runtime), tools=dict(runtime.tools))
     return info
-
-
-def require_finished(messages, success):
-    finished = [m for m in messages if m["reason"] == "build-finished"]
-    if (len(finished) != 1 or finished[0] is not messages[-1]
-            or finished[0]["success"] is not success):
-        raise ValueError(f"expected a single terminal build-finished (success={success})")
 
 
 def select_cdylib(messages, package_id, target, root) -> Path:

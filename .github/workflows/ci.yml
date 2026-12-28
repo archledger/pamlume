@@ -107,6 +107,8 @@ jobs:
           set -eu
           checker=$(mktemp "$RUNNER_TEMP/check_exports.XXXXXXXX.py")
           cp tests/check_exports.py "$checker"
+          feature_checker=$(mktemp "$RUNNER_TEMP/check_starter_features.XXXXXXXX.py")
+          cp tests/check_starter_features.py "$feature_checker"
           python3 -B tests/test_starter.py
           sh starter/create.sh "$RUNNER_TEMP/pam-session"
           sh starter/create.sh --identity "$RUNNER_TEMP/pam-identity"
@@ -123,7 +125,7 @@ jobs:
             export CARGO_NET_OFFLINE=true
             cargo fmt --all -- --check
             cargo clippy --all-targets --locked --offline -- -D warnings -D missing_docs
-            python3 -B "$GITHUB_WORKSPACE/tests/check_starter_features.py" "$starter"
+            python3 -I -B "$feature_checker" "$starter"
             python3 -I -B "$checker" \
               "$CARGO_TARGET_DIR/debug/libpam_${starter}_demo.so" "$@"
           )
@@ -135,6 +137,8 @@ jobs:
       - name: Test and run the standalone client starter
         run: |
           set -eu
+          feature_checker=$(mktemp "$RUNNER_TEMP/check_starter_features.XXXXXXXX.py")
+          cp tests/check_starter_features.py "$feature_checker"
           sh starter/create.sh --client "$RUNNER_TEMP/pam-client"
           cd "$RUNNER_TEMP/pam-client"
           export CARGO_HOME="$RUNNER_TEMP/client-cargo"
@@ -143,7 +147,7 @@ jobs:
           export CARGO_NET_OFFLINE=true
           cargo fmt --all -- --check
           cargo clippy --all-targets --locked --offline -- -D warnings -D missing_docs
-          python3 -B "$GITHUB_WORKSPACE/tests/check_starter_features.py" client
+          python3 -I -B "$feature_checker" client
           "$CARGO_TARGET_DIR/debug/pam_client_demo" >stdout 2>stderr
           printf '%s\n' 'Synthetic conversation passed.' | cmp -s - stdout
           test ! -s stderr
