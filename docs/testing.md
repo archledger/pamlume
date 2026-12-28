@@ -72,6 +72,8 @@ Check for that test name and `1 passed`. The test passes `notice` directly
 to the policy and checks the same message on each manual resume.
 Follow “Replay a pending notice” in `starter/README.md` to see how the
 test identifies a skipped resume at step 3 or a changed notice at step 1.
+CI replays both edits in a temporary copy of the generated project and
+checks that the test passes again after each restoration.
 The generated manifest enables the fixture for tests.
 
 ### Use the development feature

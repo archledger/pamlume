@@ -128,6 +128,9 @@ jobs:
             python3 -I -B "$feature_checker" "$starter"
             python3 -I -B "$checker" \
               "$CARGO_TARGET_DIR/debug/libpam_${starter}_demo.so" "$@"
+            if [ "$starter" = scripted ]; then
+              python3 -I -B "$GITHUB_WORKSPACE/tests/check_scripted_walkthrough.py"
+            fi
           )
           check_starter session Session
           check_starter identity Account Session
