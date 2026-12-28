@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- [`client::assert_auth_reply`](docs/client-consumer.md#check-a-handler-in-your-own-tests)
+  identifies the first mismatched answer and its message, and says which reply is invalid.
 - The [starter feature checker](starter/README.md#check-starter-features-optional)
   reports the expected and observed features or artifact count for the failed phase.
 

@@ -87,6 +87,13 @@ calls and cannot verify native waiting or resumption. The helper omits
 message and answer bytes from its diagnostics. Handler panics propagate
 unchanged, so use only synthetic data.
 
+If the helper reports `unexpected answers (first mismatch at answer 2, message 4)`,
+check the fourth message in the batch. Both positions start at one. In a batch
+of `Info`, `EchoOn`, `Error`, `EchoOff`, only `EchoOn` and `EchoOff` take answers.
+For an invalid reply, `expected reply` points to the test expectation and
+`handler reply` points to the value returned by `respond`. Earlier development
+pins may show shorter messages.
+
 ## One attempt per worker
 
 1. In a disposable offline guest, give each unprivileged worker a fresh

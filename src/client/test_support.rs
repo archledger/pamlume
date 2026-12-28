@@ -41,6 +41,10 @@ use crate::native::{client::PAM_MAX_RESP_SIZE, PAM_MAX_MSG_SIZE, PAM_MAX_NUM_MSG
 ///
 /// Panics before calling the handler for an invalid batch or expectation,
 /// and afterwards for an invalid or mismatched reply. Handler panics propagate.
+///
+/// Positions start at one. For a batch of `Info`, `EchoOn`, `Error`, `EchoOff`,
+/// a first mismatch at answer 2 points to message 4. Only prompts take answers.
+/// Earlier development pins may report shorter diagnostics.
 #[track_caller]
 pub fn assert_auth_reply(
     handler: &mut (impl Conversation + ?Sized),
@@ -51,20 +55,31 @@ pub fn assert_auth_reply(
         (1..=PAM_MAX_NUM_MSG).contains(&messages.len()),
         "invalid message count"
     );
-    for message in messages {
+    for (index, message) in messages.iter().enumerate() {
         assert!(
             message.text.len() < PAM_MAX_MSG_SIZE && !message.text.contains(&0),
-            "invalid message text"
+            "invalid message text at message {}",
+            index + 1
         );
     }
-    let prompts = messages.iter().filter(|m| prompt(m)).count();
-    check_reply(&expected, prompts);
+    let prompt_positions = messages
+        .iter()
+        .enumerate()
+        .filter_map(|(index, message)| prompt(message).then_some(index + 1));
+    let prompts = prompt_positions.clone().count();
+    check_reply(&expected, prompts, "expected reply");
     let actual = handler.respond(messages);
-    check_reply(&actual, prompts);
+    check_reply(&actual, prompts, "handler reply");
 
     match (actual, expected) {
         (Reply::Answers(actual), Reply::Answers(expected)) => {
-            assert!(actual == expected, "unexpected answers");
+            for (index, message) in prompt_positions.enumerate() {
+                assert!(
+                    actual[index] == expected[index],
+                    "unexpected answers (first mismatch at answer {}, message {message})",
+                    index + 1
+                );
+            }
         }
         (Reply::Pending, Reply::Pending) | (Reply::Cancel, Reply::Cancel) => {}
         _ => panic!("unexpected reply"),
@@ -72,18 +87,19 @@ pub fn assert_auth_reply(
 }
 
 #[track_caller]
-fn check_reply(reply: &Reply, prompts: usize) {
+fn check_reply(reply: &Reply, prompts: usize, side: &str) {
     match reply {
         Reply::Answers(answers) => {
-            assert!(answers.len() == prompts, "wrong answer count");
-            for answer in answers {
+            assert!(answers.len() == prompts, "{side}: wrong answer count");
+            for (index, answer) in answers.iter().enumerate() {
                 assert!(
                     answer.len() < PAM_MAX_RESP_SIZE && !answer.contains(&0),
-                    "invalid answer"
+                    "{side}: invalid answer {}",
+                    index + 1
                 );
             }
         }
-        Reply::Pending => assert!(prompts > 0, "pending requires a prompt"),
+        Reply::Pending => assert!(prompts > 0, "{side}: pending requires a prompt"),
         Reply::Cancel => {}
     }
 }

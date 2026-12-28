@@ -82,7 +82,7 @@ fn rejects_bad_batches_before_dispatch() {
             &[prompt, message(Error, text)],
             Cancel,
             None,
-            "invalid message text",
+            "invalid message text at message 2",
         );
     }
 }
@@ -92,8 +92,18 @@ fn validates_each_side_before_comparison() {
     let batch = [message(EchoOn, b"Color"), message(EchoOff, b"Shape")];
     let display = [message(Info, b"Demo")];
     let check = |messages: &[Message<'_>], invalid: fn() -> Reply, reason| {
-        rejects(messages, invalid(), None, reason);
-        rejects(messages, Cancel, Some(invalid()), reason);
+        rejects(
+            messages,
+            invalid(),
+            None,
+            &format!("expected reply: {reason}"),
+        );
+        rejects(
+            messages,
+            Cancel,
+            Some(invalid()),
+            &format!("handler reply: {reason}"),
+        );
     };
     check(&batch, || Answers(vec![vec![]]), "wrong answer count");
     check(&display, || Answers(vec![vec![]]), "wrong answer count");
@@ -101,12 +111,46 @@ fn validates_each_side_before_comparison() {
     check(
         &batch,
         || Answers(vec![vec![], vec![1; 512]]),
-        "invalid answer",
+        "invalid answer 2",
     );
     check(
         &batch,
         || Answers(vec![vec![], vec![1, 0]]),
-        "invalid answer",
+        "invalid answer 2",
+    );
+}
+
+#[test]
+fn locates_the_first_wrong_answer_in_a_mixed_batch() {
+    let batch = [
+        message(Info, b"Demo"),
+        message(EchoOn, b"Color"),
+        message(Error, b"Try again"),
+        message(EchoOff, b"Shape"),
+    ];
+    let expected = || Answers(vec![vec![1], vec![2]]);
+    rejects(
+        &batch,
+        expected(),
+        Some(Answers(vec![vec![1], vec![3]])),
+        "unexpected answers (first mismatch at answer 2, message 4)",
+    );
+    rejects(
+        &batch,
+        expected(),
+        Some(Answers(vec![vec![3], vec![4]])),
+        "unexpected answers (first mismatch at answer 1, message 2)",
+    );
+}
+
+#[test]
+fn validates_later_answers_before_reporting_a_mismatch() {
+    let batch = [message(EchoOn, b"Color"), message(EchoOff, b"Shape")];
+    rejects(
+        &batch,
+        Answers(vec![vec![1], vec![2]]),
+        Some(Answers(vec![vec![3], vec![0]])),
+        "handler reply: invalid answer 2",
     );
 }
 
@@ -119,7 +163,7 @@ fn detects_different_bytes_order_and_decisions() {
             &batch,
             expected(),
             Some(Answers(actual)),
-            "unexpected answers",
+            "unexpected answers (first mismatch at answer 1, message 1)",
         );
     }
     rejects(&batch, expected(), Some(Cancel), "unexpected reply");
