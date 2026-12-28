@@ -34,8 +34,9 @@ Combining either with other arguments exits with status 2.
 ## Project destinations
 
 Use a new destination for each project. The script refuses any existing
-path and copies the source, manifest, lockfile and both license texts
-into the new directory. A failed copy can leave a partial directory.
+path. Each new directory includes the source, manifest, lockfile, both
+license texts, a `.gitignore` file and a README for that starter. A failed
+copy can leave a partial directory.
 Fix the cause and retry with a fresh path in both `create.sh` and `cd`.
 For a directory named after a flag, use `./--help`, `./-h`, `./--client`,
 `./--identity`, `./--scripted` or `./--password` in any mode.
