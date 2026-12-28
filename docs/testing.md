@@ -60,9 +60,10 @@ From a verified checkout with `.run(` in `starter/scripted/src/lib.rs`,
 run `sh starter/create.sh --scripted ../pam-scripted`. In `../pam-scripted`,
 run `cargo fetch --locked`, then `cargo test --lib --locked --offline`.
 Expect seven passing tests covering username requests, notices and
-credential operations. CI checks that the scripted starter enables no
-`pamlume` features in normal builds before and after testing and only
-`test-support` during tests.
+credential operations. CI checks that all four module starters build with no
+`pamlume` features before and after testing. During `cargo test --lib`,
+session, identity and password use no features and scripted uses only
+`test-support`.
 
 To replay just the pending notice, run
 `cargo test --lib --locked --offline -- --exact tests::pending_notice_waits_for_each_resume`.

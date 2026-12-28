@@ -123,12 +123,7 @@ jobs:
             export CARGO_NET_OFFLINE=true
             cargo fmt --all -- --check
             cargo clippy --all-targets --locked --offline -- -D warnings -D missing_docs
-            if [ "$starter" = scripted ]; then
-              python3 -B "$GITHUB_WORKSPACE/tests/check_starter_features.py" scripted
-            else
-              cargo test --lib --locked --offline
-              cargo build --locked --offline
-            fi
+            python3 -B "$GITHUB_WORKSPACE/tests/check_starter_features.py" "$starter"
             python3 -I -B "$checker" \
               "$CARGO_TARGET_DIR/debug/libpam_${starter}_demo.so" "$@"
           )
