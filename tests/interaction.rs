@@ -4,6 +4,9 @@
 use pamlume::{DisplaySink, Error, MessageOutcome, Status, UserAcquisition, UserSource};
 use UserAcquisition::{Name, Pending, Silent};
 
+#[cfg(all(feature = "client", feature = "test-support"))]
+#[path = "interaction/auth_reply.rs"]
+mod auth_reply;
 #[path = "consumers/decision.rs"]
 mod decision;
 #[cfg(not(feature = "test-support"))]

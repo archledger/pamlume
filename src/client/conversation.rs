@@ -152,7 +152,7 @@ impl<C: Conversation> State<C> {
     }
 }
 
-fn prompt(message: &Message<'_>) -> bool {
+pub(super) fn prompt(message: &Message<'_>) -> bool {
     matches!(message.style, Style::EchoOff | Style::EchoOn)
 }
 
