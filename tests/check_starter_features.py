@@ -22,10 +22,11 @@ def cargo(phase, command, *options):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("client", "scripted"))
+    parser.add_argument("mode", choices=("client", "session", "identity", "scripted", "password"))
     mode = parser.parse_args().mode
     normal = ["client"] if mode == "client" else []
-    test_options = ["--lib"] if mode == "scripted" else []
+    test_features = normal + ["test-support"] if mode in ("client", "scripted") else []
+    test_options = [] if mode == "client" else ["--lib"]
 
     metadata = json.loads(cargo("metadata", "metadata", "--format-version=1"))
     packages = [p for p in metadata["packages"] if p["name"] == "pamlume"]
@@ -34,7 +35,7 @@ def main():
 
     for phase, command, options, expected in (
         ("initial build", "build", [], normal),
-        ("test", "test", test_options, normal + ["test-support"]),
+        ("test", "test", test_options, test_features),
         ("rebuild", "build", [], normal),
     ):
         output = cargo(phase, command, "--message-format=json-render-diagnostics", *options)

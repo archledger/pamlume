@@ -123,7 +123,7 @@ class StarterTests(unittest.TestCase):
         self.build = self.result(self.normal, self.done)
         self.test = self.result(self.dev, self.done, output="synthetic test output\n")
 
-        self.scripted = self.result(dict(self.normal, features=[]), self.done)
+        self.no_features = self.result(dict(self.normal, features=[]), self.done)
         self.scripted_test = self.result(dict(self.normal, features=["test-support"]), self.done)
 
     def result(self, *messages, output="", status=0):
@@ -140,7 +140,7 @@ class StarterTests(unittest.TestCase):
         flags = ["--locked", "--offline"]
         output = "--message-format=json-render-diagnostics"
         test_command = ["cargo", "test", *flags, output]
-        if mode == "scripted":
+        if mode in ("session", "identity", "scripted", "password"):
             test_command.append("--lib")
         self.assertEqual([call.args[0] for call in run.call_args_list], [
             ["cargo", "metadata", *flags, "--format-version=1"],
@@ -154,20 +154,33 @@ class StarterTests(unittest.TestCase):
             self.check(self.build, self.test, self.build, mode="unknown")
         self.assertEqual(error.exception.code, 2)
 
+    def test_modules_without_features(self):
+        for mode in ("session", "identity", "password"):
+            with self.subTest(mode=mode):
+                self.check(self.no_features, self.no_features, self.no_features, mode=mode)
+
+    def test_modules_reject_extra_features_in_each_phase(self):
+        for mode in ("session", "identity", "password"):
+            for index, phase in enumerate(("initial build", "test", "rebuild")):
+                phases = [self.no_features] * 3
+                phases[index] = self.scripted_test
+                with self.subTest(mode=mode, phase=phase), self.assertRaisesRegex(SystemExit, "^" + phase):
+                    self.check(*phases, mode=mode)
+
     def test_scripted_features(self):
-        self.check(self.scripted, self.scripted_test, self.scripted, mode="scripted")
+        self.check(self.no_features, self.scripted_test, self.no_features, mode="scripted")
         self.assertIn("initial build: pamlume features: (none)\n", self.output.getvalue())
         self.assertIn("test: pamlume features: test-support\n", self.output.getvalue())
         self.assertIn("rebuild: pamlume features: (none)\n", self.output.getvalue())
 
     def test_scripted_rejects_leaks_and_missing_test_support(self):
         for phase, build, test, rebuild in (
-            ("initial build", self.scripted_test, self.scripted_test, self.scripted),
-            ("initial build", self.build, self.scripted_test, self.scripted),
-            ("test", self.scripted, self.scripted, self.scripted),
-            ("test", self.scripted, self.test, self.scripted),
-            ("rebuild", self.scripted, self.scripted_test, self.scripted_test),
-            ("rebuild", self.scripted, self.scripted_test, self.build),
+            ("initial build", self.scripted_test, self.scripted_test, self.no_features),
+            ("initial build", self.build, self.scripted_test, self.no_features),
+            ("test", self.no_features, self.no_features, self.no_features),
+            ("test", self.no_features, self.test, self.no_features),
+            ("rebuild", self.no_features, self.scripted_test, self.scripted_test),
+            ("rebuild", self.no_features, self.scripted_test, self.build),
         ):
             with self.subTest(phase=phase), self.assertRaisesRegex(SystemExit, "^" + phase):
                 self.check(build, test, rebuild, mode="scripted")
