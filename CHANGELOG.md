@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Add `Script::run` to [catch skipped steps on early returns](docs/testing.md#check-for-skipped-steps-on-early-returns).
+  Check for [extension methods named `run`](docs/compatibility.md#scripted-tests-on-development-pins)
+  before updating.
 - Add [starter generator help](starter/README.md#generator-help). Use
   `./--help` and `./-h` for directories named after the new flags.
 - Add a [password phase starter](starter/README.md#password-phase-starter)
