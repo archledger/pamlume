@@ -58,7 +58,7 @@ mod tests {
 
     #[test]
     fn pending_notice_waits_for_each_resume() {
-        let mut script = Script::new_with_display_text(
+        let script = Script::new_with_display_text(
             [
                 Step::Info(Ok(MessageOutcome::Pending)),
                 Step::Info(Ok(MessageOutcome::Pending)),
@@ -66,13 +66,14 @@ mod tests {
             ],
             [c"Demo access is unavailable."; 3],
         );
-        let args = &[c"notice"];
-        assert_eq!(authentication_status(&mut script, args), Status::INCOMPLETE);
-        assert_eq!(script.calls(), 1);
-        assert_eq!(authentication_status(&mut script, args), Status::INCOMPLETE);
-        assert_eq!(script.calls(), 2);
-        assert_eq!(authentication_status(&mut script, args), Status::AUTH_ERR);
-        script.finish();
+        script.run(|script| {
+            let args = &[c"notice"];
+            assert_eq!(authentication_status(script, args), Status::INCOMPLETE);
+            assert_eq!(script.calls(), 1);
+            assert_eq!(authentication_status(script, args), Status::INCOMPLETE);
+            assert_eq!(script.calls(), 2);
+            assert_eq!(authentication_status(script, args), Status::AUTH_ERR);
+        });
     }
 
     #[test]
@@ -84,12 +85,12 @@ mod tests {
             (Err(Error::Pam(Status::CONV_ERR)), Status::SERVICE_ERR),
             (Err(Error::UnknownStatus(99)), Status::SERVICE_ERR),
         ] {
-            let mut script = Script::new_with_display_text(
+            let script = Script::new_with_display_text(
                 [Step::Info(result)],
                 [c"Demo access is unavailable."],
             );
-            assert_eq!(authentication_status(&mut script, &[c"notice"]), expected);
-            script.finish();
+            let status = script.run(|script| authentication_status(script, &[c"notice"]));
+            assert_eq!(status, expected);
         }
     }
 
@@ -103,31 +104,35 @@ mod tests {
             &[c"notice", c"extra"],
             &[c"extra", c"notice"],
         ] {
-            let mut script = Script::new([Step::User(Some(c"Demo user: "), Ok(Silent))]);
-            assert_eq!(authentication_status(&mut script, args), Status::AUTH_ERR);
-            script.finish();
+            let script = Script::new([Step::User(Some(c"Demo user: "), Ok(Silent))]);
+            let status = script.run(|script| authentication_status(script, args));
+            assert_eq!(status, Status::AUTH_ERR);
         }
     }
 
     #[test]
     fn pending_waits_for_the_next_invocation() {
         let prompt = Some(c"Demo user: ");
-        let mut script = Script::new([
-            Step::User(prompt, Ok(Pending)),
-            Step::User(prompt, Ok(Name(c"demo".to_owned()))),
-        ]);
-        assert_eq!(authentication_status(&mut script, &[]), Status::INCOMPLETE);
-        assert_eq!(script.calls(), 1);
-        assert_eq!(authentication_status(&mut script, &[]), Status::AUTH_ERR);
-        script.finish();
+        for (resumed, expected) in [
+            (Ok(Name(c"demo".to_owned())), Status::AUTH_ERR),
+            (Err(Error::Pam(Status::INCOMPLETE)), Status::SERVICE_ERR),
+        ] {
+            let script =
+                Script::new([Step::User(prompt, Ok(Pending)), Step::User(prompt, resumed)]);
+            script.run(|script| {
+                assert_eq!(authentication_status(script, &[]), Status::INCOMPLETE);
+                assert_eq!(script.calls(), 1);
+                assert_eq!(authentication_status(script, &[]), expected);
+            });
+        }
     }
 
     #[test]
     fn silent_cache_misses_and_unverified_names_are_denied() {
         for outcome in [Silent, Name(c"".to_owned()), Name(c"\xff".to_owned())] {
-            let mut script = Script::new([Step::User(Some(c"Demo user: "), Ok(outcome))]);
-            assert_eq!(authentication_status(&mut script, &[]), Status::AUTH_ERR);
-            script.finish();
+            let script = Script::new([Step::User(Some(c"Demo user: "), Ok(outcome))]);
+            let status = script.run(|script| authentication_status(script, &[]));
+            assert_eq!(status, Status::AUTH_ERR);
         }
     }
 
@@ -138,9 +143,9 @@ mod tests {
             Error::Pam(Status::CONV_ERR),
             Error::UnknownStatus(99),
         ] {
-            let mut script = Script::new([Step::User(Some(c"Demo user: "), Err(error))]);
-            assert_eq!(authentication_status(&mut script, &[]), Status::SERVICE_ERR);
-            script.finish();
+            let script = Script::new([Step::User(Some(c"Demo user: "), Err(error))]);
+            let status = script.run(|script| authentication_status(script, &[]));
+            assert_eq!(status, Status::SERVICE_ERR);
         }
     }
 
