@@ -223,11 +223,12 @@ class ScriptedStarterTests(SessionStarterTests):
 class ClientStarterTests(SessionStarterTests):
     flags = ("--client",)
     package = "pam_client_demo"
-    revision = "116a643d61171911e3d3d546bd94aa22f4bb90e0"
+    revision = "48c85ff79c651abe5783908d04c1aa874164779b"
     templates = ROOT / "starter/client"
     entry = "src/main.rs"
     source = templates / entry
     features = ("client",)
+    dev_features = ("test-support",)
 
 
 class PasswordStarterTests(SessionStarterTests):
