@@ -5,7 +5,22 @@ import argparse
 import json
 import subprocess
 
-from client import verify_features
+
+def require_finished(messages, success):
+    finished = [m for m in messages if m["reason"] == "build-finished"]
+    if (len(finished) != 1 or finished[0] is not messages[-1]
+            or finished[0]["success"] is not success):
+        raise ValueError(f"expected a single terminal build-finished (success={success})")
+
+
+def verify_features(messages, expected, package):
+    require_finished(messages, True)
+    crate, = [m for m in messages if m["reason"] == "compiler-artifact"
+              and m["target"]["name"] == "pamlume"]
+    if sorted(crate["features"]) != expected:
+        raise ValueError("unexpected feature unification")
+    if crate["package_id"] != package["id"]:
+        raise ValueError("wrong package revision")
 
 
 def cargo(phase, command, *options):
@@ -21,7 +36,13 @@ def cargo(phase, command, *options):
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(
+        description="Run from a trusted generated starter after cargo fetch --locked. "
+                    "Builds the starter and runs its tests offline.",
+        epilog="Module builds use no pamlume features. The client starter always "
+               "requires 'client'. Only the scripted and client starters add "
+               "'test-support' for tests.",
+    )
     parser.add_argument("mode", choices=("client", "session", "identity", "scripted", "password"))
     mode = parser.parse_args().mode
     normal = ["client"] if mode == "client" else []

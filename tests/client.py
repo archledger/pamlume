@@ -12,6 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import run
+from check_starter_features import verify_features
 from native import isolate, profiles
 
 
@@ -277,16 +278,6 @@ fn consumed(tx: Transaction<Handler>) {
 """)
     reject(cargo, app, "E0382", "tx")
     path.write_text(original)
-
-
-def verify_features(messages, expected, package):
-    run.require_finished(messages, True)
-    crate, = [m for m in messages if m["reason"] == "compiler-artifact"
-              and m["target"]["name"] == "pamlume"]
-    if sorted(crate["features"]) != expected:
-        raise ValueError("unexpected feature unification")
-    if crate["package_id"] != package["id"]:
-        raise ValueError("wrong package revision")
 
 
 def select_application(messages, package_id, app, root, *, unified):
