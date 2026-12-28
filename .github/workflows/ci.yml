@@ -144,8 +144,7 @@ jobs:
           export CARGO_NET_OFFLINE=true
           cargo fmt --all -- --check
           cargo clippy --all-targets --locked --offline -- -D warnings -D missing_docs
-          cargo test --locked --offline
-          cargo build --locked --offline
+          python3 -B "$GITHUB_WORKSPACE/tests/check_client_starter.py"
           "$CARGO_TARGET_DIR/debug/pam_client_demo" >stdout 2>stderr
           printf '%s\n' 'Synthetic conversation passed.' | cmp -s - stdout
           test ! -s stderr
