@@ -28,10 +28,12 @@ pub enum Step {
 /// A user or display call panics with `extra operation` when the queue is empty,
 /// or `unexpected operation` when the operation, optional prompt or expected
 /// display text differs. Both `run` and `finish` panic with `missing operation`
-/// if steps remain at the completion check.
+/// if steps remain at the completion check. Use [`with_step_numbers`](Self::with_step_numbers)
+/// to append the position to these messages.
 pub struct Script {
     steps: VecDeque<(Step, Option<&'static CStr>)>,
     calls: usize,
+    step_numbers: bool,
 }
 
 impl Script {
@@ -40,6 +42,7 @@ impl Script {
         Self {
             steps: steps.into_iter().map(|step| (step, None)).collect(),
             calls: 0,
+            step_numbers: false,
         }
     }
 
@@ -73,12 +76,50 @@ impl Script {
             })
             .collect();
         assert!(texts.next().is_none(), "extra display text");
-        Self { steps, calls: 0 }
+        Self {
+            steps,
+            calls: 0,
+            step_numbers: false,
+        }
+    }
+
+    /// Appends the one-based call number to operation panics. A missing
+    /// operation names the first unused step. Enabling this again preserves
+    /// progress, including each explicit retry after a pending result.
+    ///
+    /// # Examples
+    ///
+    /// Enable the `test-support` feature for this example.
+    ///
+    /// ```
+    /// use pamlume::test_support::{Script, Step};
+    /// use pamlume::{DisplaySink, MessageOutcome};
+    ///
+    /// let script = Script::new([Step::Info(Ok(MessageOutcome::Accepted))])
+    ///     .with_step_numbers();
+    /// // Skipping the call would panic with "missing operation at step 1".
+    /// script.run(|sink| assert_eq!(sink.info(c"notice"), Ok(MessageOutcome::Accepted)));
+    /// ```
+    #[must_use]
+    pub fn with_step_numbers(mut self) -> Self {
+        self.step_numbers = true;
+        self
+    }
+
+    #[track_caller]
+    fn fail(&self, message: &'static str, step: usize) -> ! {
+        // Copied fixtures may use Rust 2018, where panic! treats a lone string literally.
+        if self.step_numbers {
+            std::panic::panic_any(format!("{message} at step {step}"));
+        }
+        std::panic::panic_any(message);
     }
 
     fn next(&mut self) -> (Step, Option<&'static CStr>) {
         self.calls += 1;
-        self.steps.pop_front().expect("extra operation")
+        self.steps
+            .pop_front()
+            .unwrap_or_else(|| self.fail("extra operation", self.calls))
     }
 
     /// Returns the number of user and display calls attempted so far.
@@ -121,7 +162,9 @@ impl Script {
     ///
     /// Panics with `missing operation` if any steps remain.
     pub fn finish(self) {
-        assert!(self.steps.is_empty(), "missing operation");
+        if !self.steps.is_empty() {
+            self.fail("missing operation", self.calls + 1);
+        }
     }
 }
 
@@ -129,7 +172,7 @@ impl UserSource for Script {
     fn acquire_user(&mut self, prompt: Option<&CStr>) -> Result<UserAcquisition, Error> {
         match self.next() {
             (Step::User(expected, outcome), _) if prompt == expected => outcome,
-            _ => panic!("unexpected operation"),
+            _ => self.fail("unexpected operation", self.calls),
         }
     }
 }
@@ -140,7 +183,7 @@ impl DisplaySink for Script {
             (Step::Info(outcome), text) if text.is_none_or(|expected| message == expected) => {
                 outcome
             }
-            _ => panic!("unexpected operation"),
+            _ => self.fail("unexpected operation", self.calls),
         }
     }
 
@@ -149,7 +192,7 @@ impl DisplaySink for Script {
             (Step::Error(outcome), text) if text.is_none_or(|expected| message == expected) => {
                 outcome
             }
-            _ => panic!("unexpected operation"),
+            _ => self.fail("unexpected operation", self.calls),
         }
     }
 }

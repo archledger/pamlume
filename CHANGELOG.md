@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Add `Script::with_step_numbers` to [locate a failed step](docs/testing.md#locate-a-failed-step)
+  in synthetic tests.
 - The [client starter](starter/README.md#find-a-mismatched-answer) shows
   how to trace a mismatched answer to its prompt.
 - [`client::assert_auth_reply`](docs/client-consumer.md#check-a-handler-in-your-own-tests)
