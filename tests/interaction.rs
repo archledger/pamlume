@@ -301,3 +301,69 @@ fn construction_requires_one_text_per_display_step() {
         );
     });
 }
+
+#[test]
+fn run_returns_a_moved_value_from_an_empty_script() {
+    struct Token(u32);
+    let token = Token(42);
+    let result = Script::new([]).run(move |_| token);
+    assert_eq!(result.0, 42);
+}
+
+#[test]
+fn run_returns_an_error_after_the_last_step() {
+    let script = Script::new([Step::Info(Err(Error::Pam(Status::CONV_ERR)))]);
+    assert_eq!(
+        script.run(|sink| sink.info(c"notice")),
+        Err(Error::Pam(Status::CONV_ERR))
+    );
+}
+
+#[test]
+fn run_checks_for_skipped_steps_on_success() {
+    assert_script_panic("missing operation", || {
+        Script::new([Step::User(None, Ok(Pending))]).run(|_| ());
+    });
+}
+
+#[test]
+fn run_checks_for_skipped_steps_on_early_error() {
+    assert_script_panic("missing operation", || {
+        let script = Script::new([
+            Step::Info(Err(Error::Pam(Status::CONV_ERR))),
+            Step::Error(Ok(MessageOutcome::Accepted)),
+        ]);
+        let _ = script.run(|sink| {
+            assert_eq!(sink.info(c"notice")?, MessageOutcome::Accepted);
+            sink.error(c"stop")
+        });
+    });
+}
+
+#[test]
+fn run_preserves_panics_with_steps_remaining() {
+    assert_script_panic("unexpected operation", || {
+        let script = Script::new_with_display_text(
+            [
+                Step::Info(Ok(MessageOutcome::Accepted)),
+                Step::User(None, Ok(Pending)),
+            ],
+            [c"notice"],
+        );
+        let _ = script.run(|sink| sink.info(c"wrong"));
+    });
+    assert_script_panic("policy panic", || {
+        Script::new([Step::User(None, Ok(Pending))]).run(|_| panic!("policy panic"));
+    });
+}
+
+#[test]
+fn run_leaves_pending_resumption_to_the_policy() {
+    let script = Script::new([Step::User(None, Ok(Pending)), Step::User(None, Ok(Silent))]);
+    script.run(|source| {
+        assert!(matches!(source.acquire_user(None), Ok(Pending)));
+        assert_eq!(source.calls(), 1);
+        assert!(matches!(source.acquire_user(None), Ok(Silent)));
+        assert_eq!(source.calls(), 2);
+    });
+}

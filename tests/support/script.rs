@@ -19,14 +19,16 @@ pub enum Step {
 ///
 /// Each call consumes one step. A pending outcome leaves resumption to the caller.
 /// The script holds the expected prompts, optional display texts and scripted
-/// results until their steps are consumed or dropped. Call
-/// [`finish`](Self::finish) to check that every step was consumed.
+/// results until their steps are consumed or dropped. Use [`run`](Self::run)
+/// to check completion when a policy returns, or call [`finish`](Self::finish)
+/// after driving the script manually.
 ///
 /// # Panics
 ///
 /// A user or display call panics with `extra operation` when the queue is empty,
 /// or `unexpected operation` when the operation, optional prompt or expected
-/// display text differs.
+/// display text differs. Both `run` and `finish` panic with `missing operation`
+/// if steps remain at the completion check.
 pub struct Script {
     steps: VecDeque<(Step, Option<&'static CStr>)>,
     calls: usize,
@@ -82,6 +84,35 @@ impl Script {
     /// Returns the number of user and display calls attempted so far.
     pub fn calls(&self) -> usize {
         self.calls
+    }
+
+    /// Calls `policy` once, checks completion with [`finish`](Self::finish),
+    /// then returns the policy's result unchanged.
+    ///
+    /// The check runs on every normal return, including `Err` returned via `?`.
+    /// The policy must explicitly resume any pending operations it expects.
+    ///
+    /// # Panics
+    ///
+    /// Panics with `missing operation` if steps remain when `policy` returns.
+    /// If `policy` panics, the panic propagates without a completion check.
+    ///
+    /// # Examples
+    ///
+    /// Enable the `test-support` feature for this example.
+    ///
+    /// ```
+    /// use pamlume::test_support::{Script, Step};
+    /// use pamlume::{DisplaySink, MessageOutcome};
+    ///
+    /// let script = Script::new([Step::Info(Ok(MessageOutcome::Accepted))]);
+    /// let outcome = script.run(|sink| sink.info(c"notice"));
+    /// assert_eq!(outcome, Ok(MessageOutcome::Accepted));
+    /// ```
+    pub fn run<T>(mut self, policy: impl FnOnce(&mut Self) -> T) -> T {
+        let result = policy(&mut self);
+        self.finish();
+        result
     }
 
     /// Consumes the script and checks that every step was used.

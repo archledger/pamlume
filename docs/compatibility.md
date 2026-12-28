@@ -68,6 +68,12 @@ For the v0.2.0 preview, copy the fixture from the pinned source.
 both setups require a development pin containing `Script::new_with_display_text`.
 [Set up either style of test](testing.md#script-ordered-interactions).
 
+Development pins with `Script::run` support [automatic completion checks](testing.md#check-for-skipped-steps-on-early-returns).
+Existing `finish()` calls still work. If an extension trait defines `run`,
+the inherent method can shadow it when you update the dependency or the
+copied fixture. Use a qualified call such as `MyTrait::run(script)` to
+keep calling your extension.
+
 ## Requesting user in development
 
 This development checkout adds `Context::requesting_user()` after the

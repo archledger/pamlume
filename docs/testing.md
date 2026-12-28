@@ -173,11 +173,38 @@ prompt panics with `unexpected operation`. A call after the queue is
 empty panics with `extra operation`. Call `finish()` explicitly to catch
 a skipped step as `missing operation`. `Script::new` ignores display text.
 
+### Check for skipped steps on early returns
+
+Choose a development commit with `pub fn run` in `tests/support/script.rs`.
+Enable `test-support` only in the dev entry or copy the fixture from that
+same commit. Keep using `finish()` on v0.2.0 and the scripted starter pin
+`644bcc9`. Both predate `Script::run`.
+
+`run` consumes the script and calls your closure once. It checks for unused
+steps before returning the closure's result, even for an early `Err` from
+`?`. If the closure panics, the panic propagates without a completion check.
+Resume pending operations explicitly.
+
+In `tests/downstream.rs`, change `let mut notices` to `let notices` and
+replace the two notice assertions and `notices.finish()` with this block.
+
+```text
+notices.run(|sink| {
+    assert_eq!(sink.info(c"Checking"), Ok(MessageOutcome::Silent));
+    assert_eq!(sink.error(c"Denied"), Ok(MessageOutcome::Accepted));
+});
+```
+
+Run `cargo test --locked --offline --test downstream`. Expect one pass.
+Remove the `sink.error` assertion and rerun to see `missing operation`.
+Restore the assertion to pass again.
+
 ### Check exact display text
 
 Choose a development pin with `Script::new_with_display_text` in
 `tests/support/script.rs`. The scripted notice starter pins
-`644bcc965c947b2978e6d1367cec6323a1e2b213`, which supports both examples.
+`644bcc965c947b2978e6d1367cec6323a1e2b213`, which supports both tests
+with explicit `finish()` calls.
 Save this separate test as `tests/display.rs`, using the
 same feature substitution or copied fixture. Run
 `cargo test --locked --offline --test display` and expect one passing test.
