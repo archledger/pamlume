@@ -1,8 +1,9 @@
 # Scripted authentication module
 
-In `src/lib.rs`, edit the notice in `authentication_status` and update both scripted tests
-that expect it. A pending notice returns `INCOMPLETE` so the conversation
-can resume.
+In `src/lib.rs`, edit the notice in `authentication_status` and update both
+scripted tests that expect it. A pending notice returns `INCOMPLETE` so the
+conversation can resume. If `pending_notice_waits_for_each_resume` fails,
+count the first request as step 1 and each retry as a new step.
 
 Use synthetic tests only. Never install or load this module, edit PAM policy,
 or supply credentials.

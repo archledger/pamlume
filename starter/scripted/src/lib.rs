@@ -65,7 +65,8 @@ mod tests {
                 Step::Info(Ok(MessageOutcome::Accepted)),
             ],
             [c"Demo access is unavailable."; 3],
-        );
+        )
+        .with_step_numbers();
         script.run(|script| {
             let args = &[c"notice"];
             assert_eq!(authentication_status(script, args), Status::INCOMPLETE);
