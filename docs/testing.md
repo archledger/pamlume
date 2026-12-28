@@ -206,6 +206,23 @@ Run `cargo test --locked --offline --test downstream`. Expect one pass.
 Remove the `sink.error` assertion and rerun to see `missing operation`.
 Restore the assertion to pass again.
 
+### Locate a failed step
+
+Pin a development commit containing `Script::with_step_numbers` and enable
+`test-support` in your dev dependency, or copy `tests/support/script.rs`
+from that commit.
+
+In the example above, change `notices.run` to `notices.with_step_numbers().run`.
+Skip `sink.error` again and rerun the test. The panic now says
+`missing operation at step 2`. Restore the assertion and rerun to check
+that the script passes.
+
+Count from one across user, info and error calls. Each explicit retry after
+a pending result uses another step. For an unexpected or extra operation,
+the number identifies the attempted call. For a missing operation, it
+identifies the first unused step. Without `with_step_numbers()`, the messages
+stay unchanged.
+
 ### Check exact display text
 
 Choose a development pin with `Script::new_with_display_text` in

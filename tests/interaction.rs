@@ -370,3 +370,80 @@ fn run_leaves_pending_resumption_to_the_policy() {
         assert_eq!(source.calls(), 2);
     });
 }
+
+#[test]
+fn numbered_mismatches_identify_only_the_failed_call() {
+    let script = Script::new_with_display_text(
+        [
+            Step::User(None, Ok(Silent)),
+            Step::Error(Ok(MessageOutcome::Silent)),
+        ],
+        [c"expected"],
+    )
+    .with_step_numbers();
+    assert_script_panic("unexpected operation at step 2", || {
+        script.run(|sink| {
+            assert!(matches!(sink.acquire_user(None), Ok(Silent)));
+            let _ = sink.error(c"other");
+        });
+    });
+    assert_script_panic("unexpected operation at step 1", || {
+        let mut script = Script::new([Step::User(None, Ok(Pending))]).with_step_numbers();
+        let _ = script.info(c"wrong kind");
+    });
+    assert_script_panic("unexpected operation at step 1", || {
+        let mut script = Script::new([Step::User(None, Ok(Pending))]).with_step_numbers();
+        let _ = script.acquire_user(Some(c"wrong prompt"));
+    });
+}
+
+#[test]
+fn numbering_preserves_progress_across_retries_and_extra_calls() {
+    use std::panic::AssertUnwindSafe;
+
+    assert_script_panic("extra operation at step 1", || {
+        let _ = Script::new([]).with_step_numbers().info(c"extra");
+    });
+    let mut script = Script::new([Step::User(None, Ok(Pending)), Step::User(None, Ok(Silent))]);
+    assert!(matches!(script.acquire_user(None), Ok(Pending)));
+    let mut script = script.with_step_numbers().with_step_numbers();
+    assert_eq!(script.calls(), 1);
+    assert!(matches!(script.acquire_user(None), Ok(Silent)));
+    assert_script_panic(
+        "extra operation at step 3",
+        AssertUnwindSafe(|| {
+            let _ = script.info(c"extra");
+        }),
+    );
+    assert_eq!(script.calls(), 3);
+    script.finish();
+}
+
+#[test]
+fn numbered_completion_checks_report_the_first_unused_step() {
+    let script = || {
+        Script::new([
+            Step::Info(Err(Error::Pam(Status::CONV_ERR))),
+            Step::Error(Ok(MessageOutcome::Accepted)),
+        ])
+        .with_step_numbers()
+    };
+    assert_script_panic("missing operation at step 2", || {
+        let mut sink = script();
+        let _ = sink.info(c"notice");
+        sink.finish();
+    });
+    assert_script_panic("missing operation at step 2", || {
+        let _ = script().run(|sink| sink.info(c"notice"));
+    });
+    assert_script_panic("policy panic", || {
+        script().run(|_| panic!("policy panic"));
+    });
+    assert_eq!(
+        script().run(|sink| {
+            assert_eq!(sink.info(c"notice"), Err(Error::Pam(Status::CONV_ERR)));
+            sink.error(c"stop")
+        }),
+        Ok(MessageOutcome::Accepted)
+    );
+}

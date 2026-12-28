@@ -74,6 +74,11 @@ the inherent method can shadow it when you update the dependency or the
 copied fixture. Use a qualified call such as `MyTrait::run(script)` to
 keep calling your extension.
 
+For [numbered diagnostics](testing.md#locate-a-failed-step), update the
+development pin or copied fixture to a commit containing `Script::with_step_numbers`.
+This method can also shadow an extension trait method of the same name.
+Use `MyTrait::with_step_numbers(script)` to call the trait method.
+
 ## Requesting user in development
 
 This development checkout adds `Context::requesting_user()` after the
