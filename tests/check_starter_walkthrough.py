@@ -22,7 +22,7 @@ def check(project, test, stage, diagnostic=None):
     result = subprocess.run(
         command,
         cwd=project,
-        env={**os.environ, "CARGO_TARGET_DIR": str(project / "target")},
+        env={**os.environ, "CARGO_TARGET_DIR": str(project / "target"), "RUST_BACKTRACE": "0"},
         capture_output=True,
         text=True,
     )
@@ -54,13 +54,19 @@ def check(project, test, stage, diagnostic=None):
         )
 
     if diagnostic:
-        panics = re.findall(
-            r"^thread '([^']+)'(?: \(\d+\))? panicked at .+:\n(.*)\n"
-            r"(?=note: |stack backtrace:|\n|\Z)",
-            result.stdout,
-            re.MULTILINE,
-        )
-        if panics != [(test, diagnostic)] or lines.count(diagnostic) != 1:
+        headers = [
+            i for i, line in enumerate(lines)
+            if re.fullmatch(r"thread '.+'(?: \(\d+\))? panicked at .+:", line)
+        ]
+        note = "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+        footer = ["", "", "failures:", f"    {test}", ""]
+        if (
+            len(headers) != 1
+            or not lines[headers[0]].startswith(f"thread '{test}'")
+            or lines.count(diagnostic) != 1
+            or lines[headers[0] + 1 : lines.index(summaries[0])]
+            not in ([diagnostic, *footer], [diagnostic, note, *footer])
+        ):
             raise SystemExit(f"{stage} expected one panic with '{diagnostic}'")
     success = "all 17 client tests" if client else "1 passed"
     print(f"{stage} verified {diagnostic or success}", flush=True)
@@ -80,11 +86,11 @@ def scripted_exercises():
 
 
 def client_exercises():
-    before = '''fn answers_only_prompts_in_order() {
-        assert_auth_reply(
+    before = '''assert_auth_reply(
             &mut Demo,
             &mixed_batch(),
-            Reply::Answers(vec![b"fox".to_vec(), b"den".to_vec()]),'''
+            Reply::Answers(vec![b"fox".to_vec(), b"den".to_vec()]),
+        );'''
     return [
         (
             "Changed answer",
@@ -117,6 +123,10 @@ def main():
         for stage, before, after, diagnostic in exercises:
             if original.count(before) != 1:
                 raise SystemExit(f"{stage} expected one edit site in {path}")
+            if test == CLIENT_TEST:
+                location = "fn answers_only_prompts_in_order() {\n        " + before
+                if location not in original:
+                    raise SystemExit(f"{stage} expected the edit site in {test}")
             source.write_text(original.replace(before, after))
             check(project, test, stage, diagnostic)
             source.write_text(original)
