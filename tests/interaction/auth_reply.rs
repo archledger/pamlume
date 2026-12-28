@@ -5,7 +5,7 @@ use pamlume::client::{
     Reply::{self, *},
     Style::{self, *},
 };
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::AssertUnwindSafe;
 
 fn message(style: Style, text: &[u8]) -> Message<'_> {
     Message { style, text }
@@ -65,12 +65,11 @@ fn rejects(batch: &[Message<'_>], expected: Reply, actual: Option<Reply>, reason
         batch,
         reply: Some(actual.unwrap_or(Cancel)),
     };
-    let panic = catch_unwind(AssertUnwindSafe(|| {
-        assert_auth_reply(&mut handler, batch, expected)
-    }))
-    .unwrap_err();
+    super::assert_script_panic(
+        reason,
+        AssertUnwindSafe(|| assert_auth_reply(&mut handler, batch, expected)),
+    );
     assert_eq!(handler.reply.is_none(), should_call);
-    assert!(panic.downcast_ref::<&str>() == Some(&reason));
 }
 
 #[test]
