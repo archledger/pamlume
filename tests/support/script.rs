@@ -108,10 +108,11 @@ impl Script {
 
     #[track_caller]
     fn fail(&self, message: &'static str, step: usize) -> ! {
+        // Copied fixtures may use Rust 2018, where panic! treats a lone string literally.
         if self.step_numbers {
-            panic!("{message} at step {step}");
+            std::panic::panic_any(format!("{message} at step {step}"));
         }
-        panic!("{message}");
+        std::panic::panic_any(message);
     }
 
     fn next(&mut self) -> (Step, Option<&'static CStr>) {
