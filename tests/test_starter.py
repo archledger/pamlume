@@ -140,7 +140,11 @@ class SessionStarterTests(StarterTestCase):
         self.assertIn("synthetic", readme.lower())
         if self.entry == "src/main.rs":
             commands = "cargo test --locked --offline && cargo run --quiet --locked --offline"
-            guidance = ("Synthetic conversation passed.", "live PAM")
+            guidance = (
+                "Synthetic conversation passed.",
+                "live PAM",
+                "unexpected answers (first mismatch at answer 2, message 4)",
+            )
         else:
             commands = "cargo test --lib --locked --offline && cargo build --locked --offline"
             guidance = ("Never install or load", "PAM policy")
@@ -246,11 +250,11 @@ class ScriptedStarterTests(SessionStarterTests):
 
 
 class ClientStarterTests(SessionStarterTests):
-    edit_targets = ("Demo::respond",)
+    edit_targets = ("Demo::respond", "answers_only_prompts_in_order")
     passed = 17
     flags = ("--client",)
     package = "pam_client_demo"
-    revision = "48c85ff79c651abe5783908d04c1aa874164779b"
+    revision = "f6af637c413d9f0094b2f93bcae9a4c5481d11c4"
     templates = ROOT / "starter/client"
     entry = "src/main.rs"
     source = templates / entry

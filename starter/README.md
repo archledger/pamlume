@@ -218,16 +218,19 @@ Use the [offline walkthrough](../docs/client-consumer.md#try-a-conversation-offl
 to run one example in place. To edit and test your own `Conversation`
 handler, generate a separate application with the
 [Linux prerequisites above](#start-a-rust-module). Use a verified development
-checkout where `starter/client/src/main.rs` contains
-`use pamlume::client::assert_auth_reply;`. Earlier copies keep their original
-checks.
+checkout with the updated client template. Check that both `rev` values in
+`starter/client/Cargo.toml.in` match
+[`f6af637c413d9f0094b2f93bcae9a4c5481d11c4`](https://github.com/archledger/pamlume/tree/f6af637c413d9f0094b2f93bcae9a4c5481d11c4).
+That library commit itself still generates a starter with an older pin,
+even though it already imports `assert_auth_reply`.
 
 The demo enables only the experimental `client` feature in `[dependencies]`.
-Tests add `test-support` through `[dev-dependencies]`. Both entries pin the
-library to
-[`48c85ff79c651abe5783908d04c1aa874164779b`](https://github.com/archledger/pamlume/tree/48c85ff79c651abe5783908d04c1aa874164779b).
-That commit still generates the older starter. When updating the library,
-set both `rev` values in `Cargo.toml` to the same verified full commit hash.
+Tests add `test-support` through `[dev-dependencies]`. Previously generated
+projects keep their original files. If your tests already use
+`assert_auth_reply`, you can update the library by setting both `rev` values
+in `Cargo.toml` to the same verified full hash above. Run
+`cargo update -p pamlume` from your project directory and review
+`Cargo.lock` before using `--locked`.
 
 Keep all inputs synthetic and fixed. Never read user input, use credentials
 or log messages or answers. The demo calls `respond` directly and makes no
@@ -250,6 +253,22 @@ cargo run --quiet --locked --offline
 
 Expect `17 passed`. The demo checks the decision and ordered answers for
 one mixed batch and prints only `Synthetic conversation passed.` on success.
+
+### Find a mismatched answer
+
+In `src/main.rs`, change only the second expected answer in
+`answers_only_prompts_in_order` from `b"den"` to `b"hut"`. Leave `Demo` and
+`main` unchanged. Run `cargo test --locked --offline`. Expect
+`unexpected answers (first mismatch at answer 2, message 4)`.
+
+Both positions start at one. The prompts are messages 2 and 4 because the
+batch also contains `Info` at position 1 and `Error` at position 3. Only
+prompts take answers. Restore `b"den"` and rerun the tests for `17 passed`.
+
+For invalid replies, `expected reply` identifies the test's expectation and
+`handler reply` identifies what `respond` returned. The helper omits message
+and answer bytes from its own diagnostics. Handler output and panics pass
+through unchanged.
 
 ### Try a different handler
 
@@ -291,12 +310,6 @@ fn cancels_mixed_batch() {
 Rerun the tests. Look for `tests::cancels_mixed_batch ... ok` and
 `18 passed`. To check your handler, pass it in place of `&mut CancelAll`
 and set the expected reply independently.
-
-To see a failure, change only the first expected answer in
-`answers_only_prompts_in_order` from `b"fox"` to `b"owl"`. Rerun the tests.
-Expect `unexpected answers`. The helper omits message and answer bytes
-from its own diagnostics. Handler output and panics pass through unchanged.
-Restore `b"fox"` and rerun to confirm all 18 pass.
 
 ## Check starter features (optional)
 

@@ -23,3 +23,10 @@ cargo test --locked --offline && cargo run --quiet --locked --offline
 
 With the original source, the tests report `17 passed`. The binary prints
 `Synthetic conversation passed.`
+
+To practice reading a test failure, change only the second expected answer
+in `answers_only_prompts_in_order` from `b"den"` to `b"hut"`. Leave `Demo` and
+`main` unchanged. Run `cargo test --locked --offline` and look for
+`unexpected answers (first mismatch at answer 2, message 4)`.
+Both counts start at one. Only prompts take answers, but the message count
+includes `Info` and `Error`. Restore `b"den"` and rerun the tests.

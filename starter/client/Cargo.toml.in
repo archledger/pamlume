@@ -8,9 +8,9 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [dependencies]
-pamlume = { git = "https://github.com/archledger/pamlume", rev = "48c85ff79c651abe5783908d04c1aa874164779b", features = ["client"] }
+pamlume = { git = "https://github.com/archledger/pamlume", rev = "f6af637c413d9f0094b2f93bcae9a4c5481d11c4", features = ["client"] }
 
 [dev-dependencies]
-pamlume = { git = "https://github.com/archledger/pamlume", rev = "48c85ff79c651abe5783908d04c1aa874164779b", features = ["test-support"] }
+pamlume = { git = "https://github.com/archledger/pamlume", rev = "f6af637c413d9f0094b2f93bcae9a4c5481d11c4", features = ["test-support"] }
 
 [workspace]

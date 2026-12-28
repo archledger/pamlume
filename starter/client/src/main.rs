@@ -129,7 +129,7 @@ mod tests {
 
     // Use a valid expectation so validation reaches the handler's reply.
     #[test]
-    #[should_panic(expected = "wrong answer count")]
+    #[should_panic(expected = "handler reply: wrong answer count")]
     fn rejects_missing_prompt_answer() {
         assert_auth_reply(
             &mut Fixed(Reply::Answers(vec![])),
@@ -139,7 +139,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "wrong answer count")]
+    #[should_panic(expected = "handler reply: wrong answer count")]
     fn display_only_rejects_extra_answer() {
         assert_auth_reply(
             &mut Fixed(Reply::Answers(vec![vec![]])),
@@ -149,7 +149,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "pending requires a prompt")]
+    #[should_panic(expected = "handler reply: pending requires a prompt")]
     fn display_only_cannot_defer() {
         assert_auth_reply(
             &mut Fixed(Reply::Pending),
@@ -159,7 +159,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "invalid answer")]
+    #[should_panic(expected = "handler reply: invalid answer 2")]
     fn rejects_nul_in_last_answer() {
         assert_auth_reply(
             &mut Fixed(Reply::Answers(vec![vec![], b"a\0b".to_vec()])),
@@ -169,7 +169,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "invalid answer")]
+    #[should_panic(expected = "handler reply: invalid answer 1")]
     fn rejects_oversized_answer() {
         assert_auth_reply(
             &mut Fixed(Reply::Answers(vec![vec![1; 512], vec![]])),
@@ -192,7 +192,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "wrong answer count")]
+    #[should_panic(expected = "expected reply: wrong answer count")]
     fn rejects_invalid_expectation_before_dispatch() {
         assert_auth_reply(&mut NeverCalled, &mixed_batch(), Reply::Answers(vec![]));
     }
@@ -218,7 +218,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "invalid message text")]
+    #[should_panic(expected = "invalid message text at message 4")]
     fn rejects_nul_in_last_message() {
         let mut batch = mixed_batch();
         batch[3].text = b"a\0b";
@@ -226,7 +226,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "invalid message text")]
+    #[should_panic(expected = "invalid message text at message 1")]
     fn rejects_oversized_message() {
         assert_auth_reply(&mut NeverCalled, &[message(Info, &[1; 512])], Reply::Cancel);
     }
