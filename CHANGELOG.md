@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The [client starter](starter/README.md#find-a-mismatched-answer) shows
+  how to trace a mismatched answer to its prompt.
 - [`client::assert_auth_reply`](docs/client-consumer.md#check-a-handler-in-your-own-tests)
   identifies the first mismatched answer and its message, and says which reply is invalid.
 - The [starter feature checker](starter/README.md#check-starter-features-optional)
