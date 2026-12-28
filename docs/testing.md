@@ -56,15 +56,17 @@ Take a `&mut impl UserSource` in the function that decides how to handle a
 name. The module passes its borrowed `Context`. A test can pass a script
 instead. Use `DisplaySink` separately for code that sends notices or errors.
 
-From a verified development checkout with the scripted notice tests,
+From a verified checkout with `.run(` in `starter/scripted/src/lib.rs`,
 run `sh starter/create.sh --scripted ../pam-scripted`. In `../pam-scripted`,
 run `cargo fetch --locked`, then `cargo test --lib --locked --offline`.
 Expect seven passing tests covering username requests, notices and
 credential operations. To replay just the pending notice, run
 `cargo test --lib --locked --offline -- --exact tests::pending_notice_waits_for_each_resume`.
 Check for that test name and `1 passed`. The test passes `notice` directly
-to the policy and checks the same message on each resume. The generated
-manifest enables the fixture for tests.
+to the policy and checks the same message on each manual resume.
+Follow “Replay a pending notice” in `starter/README.md` to skip the last
+resume and see `Script::run` catch an unused step. The generated manifest
+enables the fixture for tests.
 
 ### Use the development feature
 
@@ -177,7 +179,7 @@ a skipped step as `missing operation`. `Script::new` ignores display text.
 
 Choose a development commit with `pub fn run` in `tests/support/script.rs`.
 Enable `test-support` only in the dev entry or copy the fixture from that
-same commit. Keep using `finish()` on v0.2.0 and the scripted starter pin
+same commit. Keep using `finish()` on v0.2.0 and the older scripted starter pin
 `644bcc9`. Both predate `Script::run`.
 
 `run` consumes the script and calls your closure once. It checks for unused
@@ -202,8 +204,9 @@ Restore the assertion to pass again.
 ### Check exact display text
 
 Choose a development pin with `Script::new_with_display_text` in
-`tests/support/script.rs`. The scripted notice starter pins
-`644bcc965c947b2978e6d1367cec6323a1e2b213`, which supports both tests
+`tests/support/script.rs`. The current scripted starter pin
+`130b68defb656d3da5705f639762c3f6fe487a15` and the older pin
+`644bcc965c947b2978e6d1367cec6323a1e2b213` support both examples
 with explicit `finish()` calls.
 Save this separate test as `tests/display.rs`, using the
 same feature substitution or copied fixture. Run

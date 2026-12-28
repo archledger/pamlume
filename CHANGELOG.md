@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Use `Script::run` in the scripted starter to
+  [catch a skipped resume](starter/README.md#replay-a-pending-notice).
+  The tests also cover a username lookup that returns an error on resume.
 - Add `Script::run` to [catch skipped steps on early returns](docs/testing.md#check-for-skipped-steps-on-early-returns).
   Check for [extension methods named `run`](docs/compatibility.md#scripted-tests-on-development-pins)
   before updating.
@@ -22,7 +25,7 @@
   in synthetic tests. `Script::new` still ignores display text.
 - Add a [scripted authentication starter](starter/README.md#scripted-authentication-starter)
   with seven synthetic tests and a static check of its authentication exports.
-  Earlier copies ignored all arguments. A sole `notice` now requests a
+  The first copies ignored all arguments. A sole `notice` now requests a
   resumable informational message instead of a username.
 - Add the opt-in `test-support` feature for importing `Script` and `Step`
   in [downstream policy tests](docs/testing.md#script-ordered-interactions).

@@ -103,10 +103,10 @@ Closing always returns `IGNORE`. Neither policy grants access.
 ## Scripted authentication starter
 
 With the [Linux prerequisites above](#start-a-rust-module), run this from
-a verified development checkout containing the notice tests in
-`starter/scripted/src/lib.rs`. The older dependency pin below supplies the
-test fixture. Generate the project from the newer checkout. Never install
-or load the module.
+a verified development checkout where `starter/scripted/src/lib.rs`
+contains `.run(`. The generated project pins Pamlume to `130b68d` for
+`Script::run`. Running the generator at that revision produces the older
+demo with explicit `finish()` calls. Never install or load the module.
 
 ```sh
 (
@@ -134,9 +134,8 @@ cargo test --lib --locked --offline -- --exact tests::pending_notice_waits_for_e
 ```
 
 Check for `tests::pending_notice_waits_for_each_resume ... ok` and `1 passed`.
-The previous starter ignored all arguments. Now a sole `notice` skips username
-lookup. The test passes it directly to the policy as `&[c"notice"]`. It is
-neither a `create.sh` switch nor a command-line action.
+A sole `notice` skips username lookup. The test passes it directly to the
+policy as `&[c"notice"]`. Leave the generator and test commands unchanged.
 
 Each invocation requests `info(c"Demo access is unavailable.")` once.
 The first two requests return `Pending`, so the policy returns `INCOMPLETE`
@@ -144,6 +143,14 @@ each time. The test explicitly resumes with the same script, argument and
 operation. The third request returns `Accepted`, which yields `AUTH_ERR`,
 as would `Silent`. The script checks the exact bytes requested. Even
 `Accepted` cannot confirm that anyone saw the notice.
+
+To skip the last resume, open `src/lib.rs` and find
+`pending_notice_waits_for_each_resume`. Comment out only its last assertion,
+`assert_eq!(authentication_status(script, args), Status::AUTH_ERR);`.
+Keep all three steps and expected messages. Rerun the focused test.
+Expect `missing operation` because `Script::run` checks for unused steps
+when the closure returns normally. Restore the assertion and rerun for
+`1 passed`.
 
 To see a mismatch, change only the text passed to `source.info` in
 `src/lib.rs`. Leave the test expectations unchanged and rerun the command.
@@ -153,7 +160,8 @@ Restore the literal and rerun to confirm the test passes.
 Every other argument list, including no arguments, requests a username.
 A pending lookup resumes with the same prompt. A name or silent cache miss
 yields `AUTH_ERR`. Display and lookup errors, even a raw `INCOMPLETE` error,
-yield `SERVICE_ERR`. Credential deletion returns `IGNORE`. Establish,
+yield `SERVICE_ERR`. The username test covers this error on the first
+resume after `Pending`. Credential deletion returns `IGNORE`. Establish,
 reinitialize and refresh return `CRED_UNAVAIL`. No path grants access.
 
 ## Password phase starter
@@ -328,8 +336,8 @@ Each project's only Cargo dependency is Pamlume. The session starter pins
 and the identity starter pins
 [`ac3050b7e1f3cfed506d99e37c9b50b4f9445063`](https://github.com/archledger/pamlume/tree/ac3050b7e1f3cfed506d99e37c9b50b4f9445063)
 for `requesting_user()`. The scripted starter pins
-[`644bcc965c947b2978e6d1367cec6323a1e2b213`](https://github.com/archledger/pamlume/tree/644bcc965c947b2978e6d1367cec6323a1e2b213)
-for `test-support`. The [client starter](#client-starter) and
+[`130b68defb656d3da5705f639762c3f6fe487a15`](https://github.com/archledger/pamlume/tree/130b68defb656d3da5705f639762c3f6fe487a15)
+for `Script::run` in `test-support`. The [client starter](#client-starter) and
 [password phase starter](#password-phase-starter) list their pins above.
 Pamlume itself has no Cargo dependencies. All five
 development commits offer MIT or Apache-2.0 and share version `0.2.0`
