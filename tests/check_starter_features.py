@@ -1,15 +1,16 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Check feature isolation from the generated client starter's directory."""
+"""Check feature isolation from a generated starter's directory."""
 
+import argparse
 import json
 import subprocess
 
 from client import verify_features
 
 
-def cargo(phase, command, option):
+def cargo(phase, command, *options):
     result = subprocess.run(
-        ["cargo", command, "--locked", "--offline", option],
+        ["cargo", command, "--locked", "--offline", *options],
         stdout=subprocess.PIPE, text=True,
     )
     if result.returncode:
@@ -20,17 +21,23 @@ def cargo(phase, command, option):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("mode", choices=("client", "scripted"))
+    mode = parser.parse_args().mode
+    normal = ["client"] if mode == "client" else []
+    test_options = ["--lib"] if mode == "scripted" else []
+
     metadata = json.loads(cargo("metadata", "metadata", "--format-version=1"))
     packages = [p for p in metadata["packages"] if p["name"] == "pamlume"]
     if len(packages) != 1:
         raise SystemExit(f"metadata: expected one pamlume package, found {len(packages)}")
 
-    for phase, command, expected in (
-        ("initial build", "build", ["client"]),
-        ("test", "test", ["client", "test-support"]),
-        ("rebuild", "build", ["client"]),
+    for phase, command, options, expected in (
+        ("initial build", "build", [], normal),
+        ("test", "test", test_options, normal + ["test-support"]),
+        ("rebuild", "build", [], normal),
     ):
-        output = cargo(phase, command, "--message-format=json-render-diagnostics")
+        output = cargo(phase, command, "--message-format=json-render-diagnostics", *options)
         messages = []
         try:
             for line in output.splitlines():
@@ -43,7 +50,7 @@ def main():
             raise SystemExit(
                 f"{phase}: expected one pamlume artifact with {expected}: {error}"
             ) from error
-        print(f"{phase}: pamlume features: {', '.join(expected)}", flush=True)
+        print(f"{phase}: pamlume features: {', '.join(expected) or '(none)'}", flush=True)
 
 
 if __name__ == "__main__":
