@@ -56,9 +56,10 @@ Take a `&mut impl UserSource` in the function that decides how to handle a
 name. The module passes its borrowed `Context`. A test can pass a script
 instead. Use `DisplaySink` separately for code that sends notices or errors.
 
-From a verified checkout with `.run(` in `starter/scripted/src/lib.rs`,
-run `sh starter/create.sh --scripted ../pam-scripted`. In `../pam-scripted`,
-run `cargo fetch --locked`, then `cargo test --lib --locked --offline`.
+Use a verified checkout with `.with_step_numbers()` in
+`starter/scripted/src/lib.rs`. Run `sh starter/create.sh --scripted ../pam-scripted`.
+In `../pam-scripted`, run `cargo fetch --locked`, then
+`cargo test --lib --locked --offline`.
 Expect seven passing tests covering username requests, notices and
 credential operations. CI checks that all four module starters build with no
 `pamlume` features before and after testing. During `cargo test --lib`,
@@ -69,9 +70,9 @@ To replay just the pending notice, run
 `cargo test --lib --locked --offline -- --exact tests::pending_notice_waits_for_each_resume`.
 Check for that test name and `1 passed`. The test passes `notice` directly
 to the policy and checks the same message on each manual resume.
-Follow “Replay a pending notice” in `starter/README.md` to skip the last
-resume and see `Script::run` catch an unused step. The generated manifest
-enables the fixture for tests.
+Follow “Replay a pending notice” in `starter/README.md` to see how the
+test identifies a skipped resume at step 3 or a changed notice at step 1.
+The generated manifest enables the fixture for tests.
 
 ### Use the development feature
 
@@ -227,9 +228,10 @@ stay unchanged.
 
 Choose a development pin with `Script::new_with_display_text` in
 `tests/support/script.rs`. The current scripted starter pin
-`130b68defb656d3da5705f639762c3f6fe487a15` and the older pin
+`e77c3d81c1833fde5fe57e81ebd65174fb131076` and the older pins
+`130b68defb656d3da5705f639762c3f6fe487a15` and
 `644bcc965c947b2978e6d1367cec6323a1e2b213` support both examples
-with explicit `finish()` calls.
+with explicit `finish()` calls. Both older pins predate step numbers.
 Save this separate test as `tests/display.rs`, using the
 same feature substitution or copied fixture. Run
 `cargo test --locked --offline --test display` and expect one passing test.

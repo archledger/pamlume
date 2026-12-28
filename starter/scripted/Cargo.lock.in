@@ -12,4 +12,4 @@ dependencies = [
 [[package]]
 name = "pamlume"
 version = "0.2.0"
-source = "git+https://github.com/archledger/pamlume?rev=130b68defb656d3da5705f639762c3f6fe487a15#130b68defb656d3da5705f639762c3f6fe487a15"
+source = "git+https://github.com/archledger/pamlume?rev=e77c3d81c1833fde5fe57e81ebd65174fb131076#e77c3d81c1833fde5fe57e81ebd65174fb131076"
