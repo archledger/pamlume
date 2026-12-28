@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Check feature isolation from the generated client starter's directory."""
+
+import json
+import subprocess
+
+from client import verify_features
+
+
+def cargo(phase, command, option):
+    result = subprocess.run(
+        ["cargo", command, "--locked", "--offline", option],
+        stdout=subprocess.PIPE, text=True,
+    )
+    if result.returncode:
+        if command != "metadata":
+            print(result.stdout, end="")
+        raise SystemExit(f"{phase}: cargo {command} exited with status {result.returncode}")
+    return result.stdout
+
+
+def main():
+    metadata = json.loads(cargo("metadata", "metadata", "--format-version=1"))
+    packages = [p for p in metadata["packages"] if p["name"] == "pamlume"]
+    if len(packages) != 1:
+        raise SystemExit(f"metadata: expected one pamlume package, found {len(packages)}")
+
+    for phase, command, expected in (
+        ("initial build", "build", ["client"]),
+        ("test", "test", ["client", "test-support"]),
+        ("rebuild", "build", ["client"]),
+    ):
+        output = cargo(phase, command, "--message-format=json-render-diagnostics")
+        messages = []
+        try:
+            for line in output.splitlines():
+                if line.startswith("{"):
+                    messages.append(json.loads(line))
+                else:
+                    print(line)
+            verify_features(messages, expected, packages[0])
+        except (KeyError, TypeError, ValueError) as error:
+            raise SystemExit(
+                f"{phase}: expected one pamlume artifact with {expected}: {error}"
+            ) from error
+        print(f"{phase}: pamlume features: {', '.join(expected)}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

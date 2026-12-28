@@ -203,8 +203,12 @@ python3 -B tests/client.py --toolchain "$T" --profile debug
 python3 -B tests/client.py --toolchain "$T" --profile release
 ```
 
-Client CI runs the Cargo checks and the synthetic starter binary. The
-[native comparison](../tests/client.py)
+Client CI runs the Cargo checks and the synthetic starter binary.
+For the generated starter, CI checks that Cargo builds Pamlume with only
+`client` before and after the tests. The tests must enable exactly
+`client` and `test-support`.
+
+The [native comparison](../tests/client.py)
 uses Bubblewrap and separate workers. Never invoke a worker directly.
 Each run primes a fresh Cargo home with `cargo fetch --locked` from a
 local `file://` Git mirror pinned to the 40-character checkout revision.
