@@ -297,6 +297,36 @@ Expect `unexpected answers`. The helper omits message and answer bytes
 from its own diagnostics. Handler output and panics pass through unchanged.
 Restore `b"fox"` and rerun to confirm all 18 pass.
 
+## Check starter features (optional)
+
+Use Python 3.10 or later and copy this version of the checker from a clean,
+verified development checkout to a fresh sibling directory. Older versions
+require files from the checkout. Keep the [license texts](../README.md#license)
+with any copy you redistribute.
+
+```sh
+mkdir ../pam-feature-tools &&
+  cp tests/check_starter_features.py ../pam-feature-tools/ &&
+  cmp tests/check_starter_features.py ../pam-feature-tools/check_starter_features.py
+```
+
+Continue when `cmp` succeeds. The checker builds code and runs tests, so use
+a trusted synthetic project with its pin already fetched by `cargo fetch --locked`.
+Cargo's offline flags provide neither a sandbox nor verification of the chosen
+pin. From the checkout root, check the session starter with this command.
+
+```sh
+(cd ../pam-session && python3 -I -B ../pam-feature-tools/check_starter_features.py session)
+```
+
+Use the directory and mode for your starter (`session`, `identity`,
+`scripted`, `password`, or `client`). Module builds enable no pamlume
+features. Client builds enable `client`. Only scripted and client tests add
+`test-support`. A successful check reports the expected features for the
+initial build, test, and rebuild. On failure, read the diagnostic for the
+failed phase. For unexpected features, check the selected mode and the
+dependency feature lists in the generated project's `Cargo.toml`.
+
 ## Inspect the exports (optional)
 
 These checks apply only to the four module starters. After a successful

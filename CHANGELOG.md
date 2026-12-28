@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- [Check starter features](starter/README.md#check-starter-features-optional) from a
+  generated project with a standalone copy of the checker.
 - Add `client::assert_auth_reply` to [check synthetic conversation replies](docs/client-consumer.md#check-a-handler-in-your-own-tests)
   with the `client` and `test-support` features.
 - Use `Script::run` in the scripted starter to
