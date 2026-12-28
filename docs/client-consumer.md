@@ -33,9 +33,10 @@ requirements below apply before making any native calls.
 ### Check a handler in your own tests
 
 [Pin a development commit](choosing-a-revision.md#pin-a-development-commit)
-that includes `client::assert_auth_reply`. Both `v0.2.0` and the client
-starter's pin (`116a643`) predate the helper. Replace both occurrences of
-`VERIFIED_FULL_SHA` in `Cargo.toml` with the same verified full commit hash.
+that includes `client::assert_auth_reply`. The `v0.2.0` tag predates this
+helper. As in the [client starter](../starter/README.md#client-starter),
+use the same verified full commit hash for both entries. Replace both
+occurrences of `VERIFIED_FULL_SHA` in `Cargo.toml`.
 
 ```toml
 [dependencies]
