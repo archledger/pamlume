@@ -30,6 +30,62 @@ Look for `client::Conversation` marked `ok` and **1 passed**. A filter
 that matches zero tests can also exit successfully. The worker isolation
 requirements below apply before making any native calls.
 
+### Check a handler in your own tests
+
+[Pin a development commit](choosing-a-revision.md#pin-a-development-commit)
+that includes `client::assert_auth_reply`. Both `v0.2.0` and the client
+starter's pin (`116a643`) predate the helper. Replace both occurrences of
+`VERIFIED_FULL_SHA` in `Cargo.toml` with the same verified full commit hash.
+
+```toml
+[dependencies]
+pamlume = { git = "https://github.com/archledger/pamlume", rev = "VERIFIED_FULL_SHA", features = ["client"] }
+
+[dev-dependencies]
+pamlume = { git = "https://github.com/archledger/pamlume", rev = "VERIFIED_FULL_SHA", features = ["test-support"] }
+```
+
+With Cargo resolver 2 or 3, integration tests get both features.
+`cargo build --lib` gets only `client` unless another dependency in the
+selected workspace packages enables `test-support`.
+
+Save this as `tests/reply.rs`. Once the lockfile and dependency cache are
+ready, run `cargo test --locked --offline --test reply`.
+
+```rust,test_harness
+use pamlume::client::{assert_auth_reply, Conversation, Message, Reply, Style};
+
+struct Picker;
+
+impl Conversation for Picker {
+    fn respond(&mut self, messages: &[Message<'_>]) -> Reply {
+        match messages {
+            [Message {
+                style: Style::EchoOn,
+                text: b"Color",
+            }] => Reply::Pending,
+            _ => Reply::Cancel,
+        }
+    }
+}
+
+#[test]
+fn wait_only_for_the_known_prompt() {
+    let mut prompt = Message {
+        style: Style::EchoOn,
+        text: b"Color",
+    };
+    assert_auth_reply(&mut Picker, &[prompt], Reply::Pending);
+    prompt.text = b"Size";
+    assert_auth_reply(&mut Picker, &[prompt], Reply::Cancel);
+}
+```
+
+Each assertion checks one synthetic batch and its reply. It makes no PAM
+calls and cannot verify native waiting or resumption. The helper omits
+message and answer bytes from its diagnostics. Handler panics propagate
+unchanged, so use only synthetic data.
+
 ## One attempt per worker
 
 1. In a disposable offline guest, give each unprivileged worker a fresh

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Add `client::assert_auth_reply` to [check synthetic conversation replies](docs/client-consumer.md#check-a-handler-in-your-own-tests)
+  with the `client` and `test-support` features.
 - Use `Script::run` in the scripted starter to
   [catch a skipped resume](starter/README.md#replay-a-pending-notice).
   The tests also cover a username lookup that returns an error on resume.
