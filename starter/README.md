@@ -328,6 +328,14 @@ initial build, test, and rebuild. On failure, read the diagnostic for the
 failed phase. For unexpected features, check the selected mode and the
 dependency feature lists in the generated project's `Cargo.toml`.
 
+If you run the checker in a scripted project with `session`, it reports
+`test: expected pamlume features (none), found test-support`. The scripted
+tests use `test-support`. Retry from that project with the matching mode.
+
+```sh
+python3 -I -B ../pam-feature-tools/check_starter_features.py scripted
+```
+
 ## Inspect the exports (optional)
 
 These checks apply only to the four module starters. After a successful

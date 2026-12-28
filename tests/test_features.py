@@ -60,7 +60,7 @@ fixture = {{ {dependency}{options} }}
         checker = shutil.copy(ROOT / "tests/check_starter_features.py", self.project)
         for mode, status, diagnostic in (
             ("scripted", 0, "rebuild: pamlume features: (none)"),
-            ("session", 1, "test: expected one pamlume artifact with []: unexpected feature unification"),
+            ("session", 1, "test: expected pamlume features (none), found test-support"),
         ):
             with self.subTest(mode=mode):
                 result = subprocess.run(
@@ -220,6 +220,34 @@ class StarterTests(unittest.TestCase):
         ):
             with self.subTest(phase=phase), self.assertRaisesRegex(SystemExit, phase):
                 self.check(build, test, rebuild)
+
+    def test_feature_difference_shows_empty_and_sorted_lists(self):
+        for features, found in (([], "(none)"), (["test-support", "client", "client"],
+                                                 "client, client, test-support")):
+            with self.subTest(features=features), self.assertRaises(SystemExit) as error:
+                self.check(self.build, self.result(dict(self.dev, features=features), self.done), self.build)
+            self.assertEqual(str(error.exception), f"test: expected pamlume features client, test-support, found {found}")
+
+    def test_artifact_count_in_each_phase(self):
+        for index, phase in enumerate(("initial build", "test", "rebuild")):
+            for count in (0, 2):
+                phases = [self.build, self.test, self.build]
+                phases[index] = self.result(*([self.normal] * count), self.done)
+                with self.subTest(phase=phase, count=count), self.assertRaises(SystemExit) as error:
+                    self.check(*phases)
+                self.assertEqual(str(error.exception), f"{phase}: expected one pamlume artifact, found {count}")
+
+    def test_wrong_revision_precedes_feature_mismatch(self):
+        artifact = dict(self.normal, package_id="other", features=[])
+        with self.assertRaises(SystemExit) as error:
+            self.check(self.result(artifact, self.done), self.test, self.build)
+        self.assertEqual(str(error.exception), "initial build: wrong package revision")
+
+    def test_rejects_malformed_features(self):
+        for features in ("", {}, {"client": 1}, None, [1], [""], ["bad\nname"]):
+            with self.subTest(features=features), self.assertRaisesRegex(ValueError, "^invalid pamlume features$"):
+                verify_features([dict(self.normal, features=features), self.done],
+                                ["client"] if features == {"client": 1} else [], {"id": "pinned"})
 
     def test_requires_unique_package(self):
         package = {"name": "pamlume", "id": "pinned"}
