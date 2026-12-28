@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Offline feature contracts for downstream consumers."""
 
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -8,7 +10,9 @@ import re
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
+import check_client_starter
 from client import verify_features
 
 
@@ -106,3 +110,63 @@ fixture = {{ {dependency}{options} }}
                 self.assertEqual(error["target"]["name"], "consumer")
                 self.assertEqual(error["message"]["code"]["code"], "E0432")
                 self.assertIn(f"fixture::{module}", error["message"]["message"])
+
+
+class ClientStarterTests(unittest.TestCase):
+    def setUp(self):
+        metadata = {"packages": [{"name": "pamlume", "id": "pinned"}]}
+        self.metadata = subprocess.CompletedProcess([], 0, json.dumps(metadata))
+        self.normal = {"reason": "compiler-artifact", "target": {"name": "pamlume"},
+                       "package_id": "pinned", "features": ["client"], "fresh": True}
+        self.dev = dict(self.normal, features=["client", "test-support"])
+        self.done = {"reason": "build-finished", "success": True}
+        self.build = self.result(self.normal, self.done)
+        self.test = self.result(self.dev, self.done, output="synthetic test output\n")
+
+    def result(self, *messages, output="", status=0):
+        stdout = "".join(json.dumps(message) + "\n" for message in messages) + output
+        return subprocess.CompletedProcess([], status, stdout)
+
+    def check(self, build, test, rebuild):
+        self.output = StringIO()
+        with patch("subprocess.run", side_effect=[self.metadata, build, test, rebuild]):
+            with redirect_stdout(self.output):
+                check_client_starter.main()
+
+    def test_cached_rebuild_and_visible_output(self):
+        self.check(self.build, self.test, self.build)
+        self.assertIn("synthetic test output", self.output.getvalue())
+        self.assertIn("initial build: pamlume features: client\n", self.output.getvalue())
+        self.assertIn("test: pamlume features: client, test-support\n", self.output.getvalue())
+        self.assertIn("rebuild: pamlume features: client\n", self.output.getvalue())
+
+    def test_features_in_each_phase(self):
+        for phase, build, test, rebuild in (
+            ("initial build", self.test, self.test, self.build),
+            ("test", self.build, self.build, self.build),
+            ("rebuild", self.build, self.test, self.test),
+        ):
+            with self.subTest(phase=phase), self.assertRaisesRegex(SystemExit, phase):
+                self.check(build, test, rebuild)
+
+    def test_requires_unique_package(self):
+        package = {"name": "pamlume", "id": "pinned"}
+        for packages in ([], [package, dict(package, id="other")]):
+            self.metadata.stdout = json.dumps({"packages": packages})
+            with self.subTest(packages=packages), self.assertRaisesRegex(SystemExit, "metadata"):
+                self.check(self.build, self.test, self.build)
+
+    def test_requires_one_matching_artifact_and_completed_build(self):
+        for messages in ((self.done,), (self.normal, self.normal, self.done),
+                         (dict(self.normal, package_id="other"), self.done),
+                         (self.normal,), (self.normal, dict(self.done, success=False)),
+                         (self.done, self.normal)):
+            with self.subTest(messages=messages), self.assertRaisesRegex(SystemExit, "initial build"):
+                self.check(self.result(*messages), self.test, self.build)
+
+    def test_failed_test_process_even_after_successful_compile(self):
+        for messages in ((), (self.dev, self.done)):
+            failure = self.result(*messages, status=101, output="failed assertion\n")
+            with self.subTest(messages=messages), self.assertRaisesRegex(SystemExit, "test.*101"):
+                self.check(self.build, failure, self.build)
+            self.assertIn("failed assertion", self.output.getvalue())
