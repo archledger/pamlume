@@ -442,3 +442,20 @@ dev-dependency to the same revision and keep `test-support` on the dev entry onl
 Run `cargo fetch` online without `--locked` to update
 `Cargo.lock`. Check that both `?rev=` and `#` record that commit. Repeat
 the locked offline checks and keep the manifest and lockfile together.
+
+### Compare all five starters (maintainers)
+
+At scope freeze and after a library version change, verify the candidate
+commit as above. From a trusted checkout on Linux with Python 3.11+, Rust
+1.88, Linux-PAM development files and `readelf`, run:
+
+```sh
+python3 -B tests/compare_starter_pins.py "$reviewed_full_sha" "$library_version"
+```
+
+Use the full lowercase SHA from `https://github.com/archledger/pamlume` and
+its package version (for example, `0.2.0`). This manual check fetches online
+into a fresh Cargo home, verifies both sets of pins before building, then
+checks features, tests, module exports, synthetic client output and walkthroughs
+offline. It restores the temporary copies and compares manifests and locks
+byte for byte before cleanup. Resolve any mismatch before nomination.
