@@ -3,9 +3,9 @@
 
 extern crate renamed;
 use renamed::{
-    Arguments, AuthToken, Context, ConversationError, DisplaySink, Echo, EnvError, Error, Message,
-    MessageOutcome, NewPassword, OldPassword, PasswordError, PromptOutcome, Session, SessionFlags,
-    Status, TokenAcquisition, TokenError, UserAcquisition, UserSource,
+    Arguments, AuthToken, Context, ConversationError, DiagnosticLevel, DisplaySink, Echo, EnvError,
+    Error, Message, MessageOutcome, NewPassword, OldPassword, PasswordError, PromptOutcome,
+    Session, SessionFlags, Status, TokenAcquisition, TokenError, UserAcquisition, UserSource,
 };
 
 mod fixture;

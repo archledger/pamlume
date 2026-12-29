@@ -54,14 +54,12 @@ static int message_conversation(int n, const struct pam_message **msg, struct pa
     return PAM_SUCCESS;
 }
 
-static void check_warning(int receiver, bool expected)
+static void check_log(int receiver, const char *priority, const char *suffix)
 {
     char packet[1024];
     const int flags = MSG_DONTWAIT | MSG_TRUNC;
-    if (expected) {
-        const char priority[] = "<84>"; // LOG_AUTHPRIV | LOG_WARNING
-        const char suffix[] = " fixture(stack-message:auth): probe %s %% %m \xff";
-        const size_t suffix_len = sizeof(suffix) - 1;
+    if (priority) {
+        const size_t priority_len = strlen(priority), suffix_len = strlen(suffix);
         ssize_t n = recv(receiver, packet, sizeof(packet), flags);
         assert(n >= 0 && (size_t)n <= sizeof(packet));
 #ifdef PAMLUME_MUSL
@@ -69,12 +67,37 @@ static void check_warning(int receiver, bool expected)
         assert(n && packet[n - 1] == '\n');
         --n;
 #endif
-        assert((size_t)n >= sizeof(priority) - 1 + suffix_len);
-        assert(!memcmp(packet, priority, sizeof(priority) - 1));
+        assert((size_t)n >= priority_len + suffix_len);
+        assert(!memcmp(packet, priority, priority_len));
         assert(!memcmp(packet + n - suffix_len, suffix, suffix_len));
     }
     assert(recv(receiver, packet, sizeof(packet), flags) == -1 &&
            (errno == EAGAIN || errno == EWOULDBLOCK));
+}
+
+static void diagnostics(pam_handle_t *handle, int receiver)
+{
+    const struct {
+        int selector;
+        const char *priority, *suffix;
+    } cases[] = {
+        {204, "<83>", " fixture(stack-message:auth): error %s %% %m \xff"},
+        {205, "<84>", " fixture(stack-message:auth): warning %s %% %m \xff"},
+        {206, "<86>", " fixture(stack-message:auth): info %s %% %m \xff"},
+    };
+    const int bits[] = {0, PAM_SILENT};
+    const int before = prompts;
+    for (size_t i = 0; i < LENGTH(cases); ++i) {
+        message_selector = cases[i].selector;
+        printf("%d diagnostic %d receiver %d\n", handle_id, message_selector, receiver >= 0);
+        for (size_t j = 0; j < LENGTH(bits); ++j) {
+            int previous = calls;
+            assert(step(handle, AUTH, bits[j], PAM_PERM_DENIED) == PAM_PERM_DENIED);
+            assert(calls == previous + 1 && event.bits == bits[j] && prompts == before);
+            if (receiver >= 0)
+                check_log(receiver, cases[i].priority, cases[i].suffix);
+        }
+    }
 }
 
 static void message_stack(void)
@@ -130,12 +153,15 @@ static void message_stack(void)
             assert(calls == before + 1 && event.bits == call->bits && !app.next);
             assert(result == call->expected);
             if (receiver >= 0)
-                check_warning(receiver, call->message == &info);
+                check_log(receiver, call->message == &info ? "<84>" : NULL,
+                          " fixture(stack-message:auth): probe %s %% %m \xff");
         } while (i < LENGTH(plan) && plan[i].id == handle_id);
         // Later conversation failures can generate libpam's own diagnostics.
         if (receiver >= 0) {
+            diagnostics(handle, receiver);
             assert(close(receiver) == 0);
             assert(unlink(address.sun_path) == 0);
+            diagnostics(handle, -1);
         }
         assert(pam_end(handle, result) == PAM_SUCCESS);
         assert(calls && calls == returns);

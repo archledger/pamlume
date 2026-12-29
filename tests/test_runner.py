@@ -876,13 +876,20 @@ time.sleep(6)
             for flags, status in calls:
                 lines.append(f"{handle} event pam_sm_authenticate A {flags} {flags & 1} 1 {status}\n")
                 lines.append(f"{handle} result pam_authenticate {flags} {status}\n")
+            if handle == 1:
+                for receiver in (1, 0):
+                    for selector in (204, 205, 206):
+                        lines.append(f"1 diagnostic {selector} receiver {receiver}\n")
+                        for flags in (0, 32768):
+                            lines.append(f"1 event pam_sm_authenticate A {flags} 0 1 6\n")
+                            lines.append(f"1 result pam_authenticate {flags} 6\n")
             lines.extend([f"{handle} visible {visible}\n", f"{handle} prompts {prompts}\n"])
         report = head + "".join(lines)
         loaded, handles = policies.check_stack(case, digest, report, "")
         self.assertEqual(loaded, digest)
         self.assertEqual(handles["2"][-2:], ["visible 1", "prompts 2"])
         for i, line in enumerate(lines):
-            changed = line.rsplit(" ", 1)[0] + " 0\n"
+            changed = line.rsplit(" ", 1)[0] + (" 1\n" if line.endswith(" 0\n") else " 0\n")
             for replacement in ("", line + line, changed):
                 bad = "".join(lines[:i] + [replacement] + lines[i + 1:])
                 with self.subTest(index=i), self.assertRaises(ValueError):

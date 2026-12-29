@@ -130,6 +130,8 @@ fn input(ctx: &mut Context<'_>, selector: i32) -> Status {
 }
 
 fn display(ctx: &mut Context<'_>, selector: i32) -> Status {
+    use super::DiagnosticLevel;
+
     let result = match selector {
         200 => {
             ctx.warning(c"probe %s %% %m \xff");
@@ -143,7 +145,16 @@ fn display(ctx: &mut Context<'_>, selector: i32) -> Status {
             };
             DisplaySink::error(ctx, &long)
         }
-        _ => return Status::SERVICE_ERR,
+        _ => {
+            let (level, text) = match selector {
+                204 => (DiagnosticLevel::Error, c"error %s %% %m \xff"),
+                205 => (DiagnosticLevel::Warning, c"warning %s %% %m \xff"),
+                206 => (DiagnosticLevel::Info, c"info %s %% %m \xff"),
+                _ => return Status::SERVICE_ERR,
+            };
+            ctx.log_diagnostic(level, text);
+            return Status::PERM_DENIED;
+        }
     };
     match result {
         Ok(MessageOutcome::Accepted) => Status::PERM_DENIED,

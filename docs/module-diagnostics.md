@@ -72,9 +72,11 @@ and check the handle, priority, format and literal bytes for each level
 and the existing `warning` method with silence on and off. These tests
 cannot establish delivery to a log receiver.
 
-**Release only.** Keep every [warning check](../tests/native/message.h).
-Add separate synthetic [fixture inputs](../tests/consumers/fixture.rs)
-for the three levels with silence on and off. In approved
+**Pending release verification.** Alongside the existing
+[warning checks](../tests/native/message.h), `stack-message` handle 1 uses
+[fixture selectors](../tests/consumers/fixture.rs) 204 (Error), 205 (Warning)
+and 206 (Info) with silence off and on. Each must return `PAM_PERM_DENIED`
+without increasing the five display prompts. In approved
 [disposable offline guests](qualification.md), require one datagram per
 case at the private receiver with the expected priority, prefix and
 literal bytes, the musl newline where applicable and no extra packets.
