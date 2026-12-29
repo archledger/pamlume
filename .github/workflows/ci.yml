@@ -109,7 +109,7 @@ jobs:
           cp tests/check_exports.py "$checker"
           feature_checker=$(mktemp "$RUNNER_TEMP/check_starter_features.XXXXXXXX.py")
           cp tests/check_starter_features.py "$feature_checker"
-          python3 -B tests/test_starter.py
+          python3 -B -m unittest discover -s tests -p 'test*starter*.py'
           sh starter/create.sh "$RUNNER_TEMP/pam-session"
           sh starter/create.sh --identity "$RUNNER_TEMP/pam-identity"
           sh starter/create.sh --scripted "$RUNNER_TEMP/pam-scripted"
