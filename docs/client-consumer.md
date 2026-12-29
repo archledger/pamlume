@@ -94,6 +94,10 @@ For an invalid reply, `expected reply` points to the test expectation and
 `handler reply` points to the value returned by `respond`. Earlier development
 pins may show shorter messages.
 
+CI replays the [mismatched answer walkthrough](../starter/README.md#find-a-mismatched-answer)
+in a temporary copy of the generated client and checks that all 17 tests pass
+again after restoring the answer.
+
 ## One attempt per worker
 
 1. In a disposable offline guest, give each unprivileged worker a fresh

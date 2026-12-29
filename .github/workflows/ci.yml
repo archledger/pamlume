@@ -129,7 +129,7 @@ jobs:
             python3 -I -B "$checker" \
               "$CARGO_TARGET_DIR/debug/libpam_${starter}_demo.so" "$@"
             if [ "$starter" = scripted ]; then
-              python3 -I -B "$GITHUB_WORKSPACE/tests/check_scripted_walkthrough.py"
+              python3 -I -B "$GITHUB_WORKSPACE/tests/check_starter_walkthrough.py" scripted
             fi
           )
           check_starter session Session
@@ -154,6 +154,7 @@ jobs:
           "$CARGO_TARGET_DIR/debug/pam_client_demo" >stdout 2>stderr
           printf '%s\n' 'Synthetic conversation passed.' | cmp -s - stdout
           test ! -s stderr
+          python3 -I -B "$GITHUB_WORKSPACE/tests/check_starter_walkthrough.py" client
 
       - name: Format (crate and edition 2021/2024 consumers)
         run: |
