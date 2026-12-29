@@ -433,6 +433,31 @@ In a checkout containing `tests/prompt_password.rs`, run
 compiles the example and tests its policies with synthetic outcomes.
 The tests never invoke the exported hooks or call PAM.
 
+In a development checkout containing the following test, replay just the
+session-label request by running
+
+```sh
+cargo test --locked --offline --test prompt_password -- --exact replay_pending_label_prompt
+```
+
+Expect `1 passed` and `5 filtered out`. The first call to `request_label` receives a synthetic
+`Pending` and returns `INCOMPLETE`. The test explicitly calls the same
+policy again. Both operations check the echo style and exact prompt text.
+The second passes three synthetic bytes, including invalid UTF-8, to the
+policy's reader. It checks the raw byte count before returning the reply
+outcome. The policy returns `CRED_INSUFFICIENT`.
+
+To see a mismatch, remove only the trailing space from the prompt literal
+in `request_label` and rerun the focused command. The assertion reports
+`unexpected label prompt` without printing the prompt or reply bytes.
+Restore the space and rerun to see `1 passed`. These synthetic calls
+do not exercise PAM, callback delivery or native cleanup.
+
+The policy takes a `FnOnce` operation, so it can request at most one
+prompt per call. The authentication hook forwards the echo style and
+message to `Context::prompt` and passes the borrowed reply bytes to the
+same reader.
+
 The authentication hook calls `Context::prompt` once per invocation for
 a session label. Under `PAM_SILENT` it skips the conversation and reader.
 Otherwise the application decides whether to display the prompt.

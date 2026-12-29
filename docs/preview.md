@@ -146,6 +146,7 @@ Neither dependency pin includes this test. The preparation script
 extracts the earlier `docs/testing.md` from `c61a908` for the downstream test.
 
 From the root of the Pamlume checkout containing this guide, run
-`cargo test --locked --offline --test prompt_password`. Expect four
+`cargo test --locked --offline --test prompt_password`. Expect six
 passing [policy tests](testing.md#test-prompt-and-password-decisions)
-with synthetic outcomes. No PAM callback runs.
+including a pending label request replayed with synthetic reply bytes.
+No PAM callback runs.
