@@ -14,9 +14,9 @@ mod decision;
 mod script;
 use decision::decide;
 #[cfg(feature = "test-support")]
-use pamlume::test_support::{Expectation, Script, Step};
+use pamlume::test_support::{assert_messages, Expectation, Script, Step};
 #[cfg(not(feature = "test-support"))]
-use script::{Expectation, Script, Step};
+use script::{assert_messages, Expectation, Script, Step};
 
 #[test]
 fn same_decision_for_script_and_guest() {
@@ -593,4 +593,61 @@ fn inline_expectations_check_arguments_before_returning_results() {
 #[test]
 fn empty_expectations_require_no_calls() {
     Script::from_expectations([]).finish();
+}
+
+#[test]
+fn assert_messages_accepts_empty_and_borrowed_batches() {
+    use pamlume::Message::*;
+    let bytes = c"\xff".to_owned();
+    assert_messages(&[], &[]);
+    assert_messages(
+        &[Info(&bytes), Error(&bytes), EchoOn(&bytes), EchoOff(&bytes)],
+        &[
+            Info(c"\xff"),
+            Error(c"\xff"),
+            EchoOn(c"\xff"),
+            EchoOff(c"\xff"),
+        ],
+    );
+}
+
+#[test]
+fn assert_messages_reports_first_difference_without_contents() {
+    use pamlume::Message::*;
+    let expected = [Info(c"a"), Error(c"b"), EchoOn(c"\xff"), EchoOff(c"d")];
+    let mut actual = expected;
+    actual.swap(0, 1);
+    assert_script_panic("wrong message count (expected 4, got 3)", || {
+        assert_messages(&actual[..3], &expected)
+    });
+    assert_script_panic("unexpected style at message 1", || {
+        assert_messages(&actual, &expected)
+    });
+    actual = expected;
+    actual[1] = Info(c"b");
+    assert_script_panic("unexpected style at message 2", || {
+        assert_messages(&actual, &expected)
+    });
+    actual[1] = expected[1];
+    actual[2] = EchoOn(c"\xfe");
+    actual[3] = Error(c"e");
+    assert_script_panic("unexpected text at message 3", || {
+        assert_messages(&actual, &expected)
+    });
+}
+
+#[test]
+fn assert_messages_distinguishes_echo_modes_and_trailing_spaces() {
+    use pamlume::Message::{EchoOff, EchoOn};
+    let expected = [EchoOn(c"Sample label? "), EchoOff(c"Sample label? ")];
+    let mut actual = expected;
+    actual.swap(0, 1);
+    assert_script_panic("unexpected style at message 1", || {
+        assert_messages(&actual, &expected)
+    });
+    actual = expected;
+    actual[1] = EchoOff(c"Sample label?");
+    assert_script_panic("unexpected text at message 2", || {
+        assert_messages(&actual, &expected)
+    });
 }

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Compare synthetic module messages in order with
+  [`test_support::assert_messages`](docs/testing.md#batch-conversations) from a development
+  pin containing the helper. The scripted starter pin `506550e` predates it.
 - [Replay a pending multi-prompt form](docs/testing.md#batch-conversations)
   offline and check the exact message order, text and resumed reply slots.
 - [Replay a pending session-label prompt](docs/testing.md#test-prompt-and-password-decisions)

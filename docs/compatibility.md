@@ -68,6 +68,10 @@ For the v0.2.0 preview, copy the fixture from the pinned source.
 both setups require a development pin containing `Script::new_with_display_text`.
 [Set up either style of test](testing.md#script-ordered-interactions).
 
+For [batch message comparisons](testing.md#batch-conversations), use a development
+pin or copied fixture containing `assert_messages`. The scripted starter pin
+`506550e` predates this helper.
+
 To [check selected messages](testing.md#check-selected-messages), use a development
 pin or copied fixture containing `Expectation` and `Script::from_expectations`.
 The scripted starter pins `506550e` and pairs each expected notice text

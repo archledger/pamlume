@@ -119,7 +119,7 @@ mod module;
 mod native;
 mod status;
 
-/// Scripted user and display interactions for tests with synthetic inputs.
+/// Scripted user and display interactions and ordered message comparisons for synthetic tests.
 #[cfg(feature = "test-support")]
 #[path = "../tests/support/script.rs"]
 pub mod test_support;

@@ -405,6 +405,18 @@ To see the text check fail, remove the trailing space from the label prompt
 in the `FORM` constant only. Run the focused command and look for
 `unexpected form message order or text`. Restore the space and rerun it.
 
+In your own test, replace the manual comparison in `check_form` with
+`script::assert_messages(messages, &expected)`. Define `expected` independently
+of `FORM`, listing the module-side `Message` values in order. Removing the
+same trailing space then reports `unexpected text at message 2`. Positions
+start at one and include displays. Diagnostics omit message contents.
+
+Choose a development pin containing `assert_messages` for either setup.
+Import `pamlume::test_support as script` with the dev dependency's
+`test-support` feature enabled, or copy `tests/support/script.rs` as described
+in [Script ordered interactions](#script-ordered-interactions). The helper
+compares styles and exact text bytes and accepts empty batches.
+
 The `authenticate` hook calls `Context::converse` once per invocation.
 `Replies::get` uses zero-based message indices. Displays occupy 0 and 2,
 so read the label at 1 and the code at 3. The form requests echo for

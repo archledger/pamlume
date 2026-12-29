@@ -87,6 +87,10 @@ fixture = {{ {dependency}{options} }}
         self.manifest("2021", dev=True)
         source = """
 use fixture::{DisplaySink, UserSource, MessageOutcome::Accepted, test_support::{Script, Step}};
+use fixture::{Message::{Info, Error}, test_support::assert_messages};
+#[test] fn count() { assert_messages(&[], &[Info(c"a")]); } // count
+#[test] fn message_style() { assert_messages(&[Error(c"a")], &[Info(c"a")]); } // message_style
+#[test] fn message_text() { assert_messages(&[Info(c"a")], &[Info(c"b")]); } // message_text
 fn notice() -> Step { Step::Info(Ok(Accepted)) }
 fn one() -> Script { Script::new([notice()]).with_step_numbers() }
 
@@ -116,7 +120,7 @@ fn policy(sink: &mut impl DisplaySink) {
             output = self.cargo("test", "--lib", status=101)
         sites = {code.split(" // ")[1]: line for line, code in enumerate(source.splitlines(), 1)
                  if " // " in code}
-        self.assertEqual(len(sites), 10)
+        self.assertEqual(len(sites), 13)
         for name, line in sites.items():
             with self.subTest(case=name):
                 self.assertRegex(output, rf"'{name}'.*panicked at src/lib\.rs:{line}:")
