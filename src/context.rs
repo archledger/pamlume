@@ -69,6 +69,18 @@ pub enum MessageOutcome {
     Pending,
 }
 
+/// Severity of a module diagnostic submitted by [`Context::log_diagnostic`].
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum DiagnosticLevel {
+    /// An error condition (`LOG_ERR`).
+    Error,
+    /// A warning (`LOG_WARNING`), as in [`Context::warning`].
+    Warning,
+    /// An informational event (`LOG_INFO`).
+    Info,
+}
+
 impl Context<'_> {
     /// Copies the current service name, preserving empty and non-UTF-8 values.
     ///
@@ -221,13 +233,43 @@ impl Context<'_> {
     /// Exclude identities, secrets, untrusted input and line breaks. Pamlume
     /// does not sanitize the message or control where it goes.
     pub fn warning(&mut self, message: &CStr) {
-        const LOG_WARNING: c_int = 4;
-        // SAFETY: The handle is live and exclusive. The fixed %s consumes one
-        // const char pointer, and both C strings live through the call.
+        self.log_diagnostic(DiagnosticLevel::Warning, message);
+    }
+
+    /// Submits one literal diagnostic through Linux-PAM at the selected severity.
+    ///
+    /// This calls `pam_syslog` once, even under `PAM_SILENT`, without invoking
+    /// the conversation or changing the process log mask. Delivery is not
+    /// guaranteed. The module still chooses its callback result. For messages
+    /// to the application, use [`Self::info`] or [`Self::error`].
+    ///
+    /// Percent signs and non-UTF-8 bytes pass through literally. Supply only
+    /// trusted, nonsensitive, single-line text. Exclude identities, secrets
+    /// and untrusted input. Pamlume does not sanitize the message or control
+    /// its destination. Linux-PAM may add module, service and operation names.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use pamlume::{Context, DiagnosticLevel, Status};
+    ///
+    /// fn invalid_config(ctx: &mut Context<'_>) -> Status {
+    ///     ctx.log_diagnostic(DiagnosticLevel::Error, c"Invalid module configuration");
+    ///     Status::ABORT
+    /// }
+    /// ```
+    pub fn log_diagnostic(&mut self, level: DiagnosticLevel, message: &CStr) {
+        let priority: c_int = match level {
+            DiagnosticLevel::Error => 3,
+            DiagnosticLevel::Warning => 4,
+            DiagnosticLevel::Info => 6,
+        };
+        // SAFETY: The handle is live and exclusive and the match limits the priority.
+        // The fixed %s reads one const char pointer. Both strings stay readable and immutable.
         unsafe {
             native::pam_syslog(
                 self.handle.as_ptr(),
-                LOG_WARNING,
+                priority,
                 c"%s".as_ptr(),
                 message.as_ptr(),
             );
@@ -386,6 +428,7 @@ unsafe fn arguments<'a>(argc: c_int, argv: *mut *const c_char) -> Result<Argumen
 #[cfg(test)]
 pub(crate) mod item_tests {
     use super::*;
+    use std::cell::Cell;
 
     struct Items {
         // Expected Linux-PAM selector, return code and successful output.
@@ -397,6 +440,17 @@ pub(crate) mod item_tests {
         /// # Safety
         /// Use only the three getters backed by this test handle.
         unsafe fn context(&mut self, silent: bool) -> Context<'_> {
+            Context {
+                handle: NonNull::from(self).cast(),
+                callback: Callback::Other,
+                silent,
+                _call: PhantomData,
+            }
+        }
+
+        /// # Safety
+        /// Call only `warning` and `log_diagnostic` on this synthetic handle.
+        unsafe fn logging_context(&mut self, silent: bool) -> Context<'_> {
             Context {
                 handle: NonNull::from(self).cast(),
                 callback: Callback::Other,
@@ -446,13 +500,81 @@ pub(crate) mod item_tests {
         panic!("unexpected conversation")
     }
 
+    struct ExpectedLog {
+        handle: *const c_void,
+        priority: c_int,
+        message: &'static CStr,
+    }
+
+    thread_local! {
+        static EXPECTED_LOG: Cell<Option<ExpectedLog>> = const { Cell::new(None) };
+    }
+
+    fn expect_log(expected: ExpectedLog, submit: impl FnOnce()) {
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                EXPECTED_LOG.set(None);
+            }
+        }
+
+        let _reset = Reset;
+        assert!(EXPECTED_LOG.replace(Some(expected)).is_none());
+        submit();
+        assert!(EXPECTED_LOG.take().is_none(), "missing diagnostic");
+    }
+
+    /// # Safety
+    /// Both strings must satisfy `CStr::from_ptr` throughout this call.
     pub(crate) unsafe fn pam_syslog(
-        _: *const c_void,
-        _: c_int,
-        _: *const c_char,
-        _: *const c_char,
+        handle: *const c_void,
+        priority: c_int,
+        format: *const c_char,
+        message: *const c_char,
     ) {
-        panic!("unexpected logging")
+        let expected = EXPECTED_LOG.take().expect("unexpected diagnostic");
+        assert_eq!(handle, expected.handle);
+        assert_eq!(priority, expected.priority);
+        // SAFETY: The caller keeps both strings readable and immutable through the comparison.
+        let (format, message) = unsafe { (CStr::from_ptr(format), CStr::from_ptr(message)) };
+        assert_eq!(format, c"%s");
+        assert_eq!(message, expected.message);
+    }
+
+    #[test]
+    fn diagnostics_submit_once_even_when_silent_and_preserve_callback_results() {
+        use crate::DiagnosticLevel::{Error, Info, Warning};
+
+        for silent in [false, true] {
+            for (message, status) in [(c"%s %m \xff", Status::IGNORE), (c"", Status::SUCCESS)] {
+                for (level, priority) in [
+                    (Some(Error), 3),
+                    (Some(Warning), 4),
+                    (Some(Info), 6),
+                    (None, 4),
+                ] {
+                    let mut items = Items {
+                        lookups: &[],
+                        live: None,
+                    };
+                    // SAFETY: Only logging methods see this fresh handle.
+                    let mut ctx = unsafe { items.logging_context(silent) };
+                    let expected = ExpectedLog {
+                        handle: ctx.handle.as_ptr(),
+                        priority,
+                        message,
+                    };
+                    let code = crate::dispatch::guarded(|| {
+                        expect_log(expected, || match level {
+                            Some(level) => ctx.log_diagnostic(level, message),
+                            None => ctx.warning(message),
+                        });
+                        status
+                    });
+                    assert_eq!(code, status.code(), "level={level:?}, silent={silent}");
+                }
+            }
+        }
     }
 
     #[test]

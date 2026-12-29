@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Check registration, callback borrows and trait bounds without linking a PAM module."""
+"""Check downstream module APIs without linking a PAM module."""
 
 import json
 import subprocess
@@ -68,6 +68,50 @@ class RegistrationTests(unittest.TestCase):
                 result = self.compile_consumer(source, edition)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stderr, "")
+
+    def test_diagnostic_methods_with_same_name_extension(self):
+        source = """
+            use renamed::{Context, DiagnosticLevel};
+            use std::ffi::CStr;
+
+            trait Extension {
+                fn log_diagnostic(&mut self, _: DiagnosticLevel, _: &CStr) -> bool { true }
+            }
+            impl Extension for Context<'_> {}
+
+            pub fn check<'call>(ctx: &mut Context<'call>, message: &CStr) {
+                let _: fn(&mut Context<'call>, &CStr) = Context::warning;
+                let _: fn(&mut Context<'call>, DiagnosticLevel, &CStr) = Context::log_diagnostic;
+                let _: () = ctx.log_diagnostic(DiagnosticLevel::Error, message);
+                let _: bool = Extension::log_diagnostic(ctx, DiagnosticLevel::Info, message);
+            }
+        """
+        for edition in ("2021", "2024"):
+            with self.subTest(edition=edition):
+                result = self.compile_consumer(source, edition)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, "")
+
+    def test_diagnostic_level_requires_wildcard(self):
+        source = """
+            use renamed::DiagnosticLevel;
+
+            pub fn check(level: DiagnosticLevel) {
+                match level {
+                    DiagnosticLevel::Error | DiagnosticLevel::Warning | DiagnosticLevel::Info => {}
+                    _ => {}
+                }
+            }
+        """
+        for edition in ("2021", "2024"):
+            with self.subTest(edition=edition):
+                result = self.compile_consumer(source, edition)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, "")
+                result = self.compile_consumer(source.replace("_ => {}", ""), edition)
+                error, = self.errors_at(result, {"E0004"}, "match level {")
+                notes = [c["message"] for c in error["children"] if c["level"] == "note"]
+                self.assertTrue(any("non-exhaustive" in note for note in notes), error)
 
     def register(self, selection):
         source = """
