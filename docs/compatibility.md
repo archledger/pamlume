@@ -110,6 +110,19 @@ the extension. A call may fail to compile. Even if the return types match,
 it can silently change behavior. To keep calling your extension on
 `&mut Context<'_>`, use the trait name, as in `MyTrait::requesting_user(ctx)`.
 
+## Diagnostic levels in development
+
+The [module diagnostics API](module-diagnostics.md) adds
+`Context::log_diagnostic` and `pamlume::DiagnosticLevel` after v0.2.0.
+Existing `Context::warning` calls need no changes. If you have a
+`log_diagnostic` extension, check method resolution before updating.
+Use `MyTrait::log_diagnostic(ctx, level, message)` to select the extension
+explicitly. Import `DiagnosticLevel` by name to avoid glob conflicts.
+
+`DiagnosticLevel` is `#[non_exhaustive]` from its introduction. Include a
+wildcard arm when matching it outside Pamlume. The exhaustive enums
+below retain their existing contracts.
+
 ## Compatibility across pre-1.0 releases
 
 Follow [Cargo's compatibility guidance](https://doc.rust-lang.org/cargo/reference/semver.html).

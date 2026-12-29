@@ -142,9 +142,9 @@ unsafe extern "C" {
     ) -> c_int;
 
     /// # Safety
-    /// Use a live, exclusive module handle, `LOG_WARNING` and a fixed `%s`
-    /// format with one `const char *`. Both C strings must stay readable
-    /// and immutable until return.
+    /// Use a live, exclusive module handle and only `LOG_ERR`, `LOG_WARNING`
+    /// or `LOG_INFO`. Use a fixed `%s` format with one `const char *`.
+    /// Both C strings must stay readable and immutable until return.
     #[cfg(not(test))]
     pub(crate) fn pam_syslog(pamh: *const c_void, priority: c_int, fmt: *const c_char, ...);
 }

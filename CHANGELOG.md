@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Add [`DiagnosticLevel` and `Context::log_diagnostic`](docs/module-diagnostics.md)
+  for error, warning and informational messages through `pam_syslog`.
+  `Context::warning` keeps its signature and behavior.
 - Compare synthetic module messages in order with
   [`test_support::assert_messages`](docs/testing.md#batch-conversations) from a development
   pin containing the helper. The scripted starter pin `506550e` predates it.

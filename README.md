@@ -488,15 +488,19 @@ remain `Error::Pam`. Unknown codes yield `Error::UnknownStatus`.
 
 ## Logging a warning
 
-`ctx.warning(message)` borrows a `&CStr` and calls
-`pam_syslog` once at `LOG_WARNING`, even under `PAM_SILENT`. It skips the
-application conversation and returns `()`. Linux-PAM reports no delivery
-status. The module still chooses its callback result.
+Use `ctx.warning(c"Helper unavailable")` for a warning at `LOG_WARNING`.
+On a [development pin with diagnostic levels](docs/module-diagnostics.md),
+use `ctx.log_diagnostic(pamlume::DiagnosticLevel::Error, c"Invalid rule")`
+to report an error. Choose `Info` for a routine event or `Warning` for
+the same behavior as `ctx.warning(message)`.
 
-Use a short, trusted diagnostic such as `ctx.warning(c"Helper unavailable")`.
-The fixed `%s` format keeps percent signs literal. It cannot protect sensitive
-data or prevent a receiver from treating line breaks as separate entries.
-Keep identities, secrets, untrusted text and line breaks out of warnings.
+Both methods borrow a `&CStr` and call `pam_syslog` once, even under
+`PAM_SILENT`. They skip the application conversation and return `()`.
+Linux-PAM reports no delivery status. The module still chooses its
+callback result.
+
+The fixed `%s` format keeps percent signs literal. Use only short, trusted
+messages. Exclude identities, secrets, untrusted text and line breaks.
 Pamlume cannot control log routing or retention.
 
 ## Named PAM environment variables

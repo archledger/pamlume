@@ -125,9 +125,9 @@ mod status;
 pub mod test_support;
 
 pub use context::{
-    Arguments, AuthToken, Context, ConversationError, Echo, EnvError, Message, MessageOutcome,
-    NewPassword, OldPassword, PasswordAccess, PasswordError, PromptOutcome, Replies, Reply,
-    TokenAcquisition, TokenError, UserAcquisition,
+    Arguments, AuthToken, Context, ConversationError, DiagnosticLevel, Echo, EnvError, Message,
+    MessageOutcome, NewPassword, OldPassword, PasswordAccess, PasswordError, PromptOutcome,
+    Replies, Reply, TokenAcquisition, TokenError, UserAcquisition,
 };
 pub use flags::{
     AccountFlags, AuthFlags, CredentialFlags, CredentialOperation, PasswordFlags, PasswordPhase,
