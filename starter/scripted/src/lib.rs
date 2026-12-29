@@ -68,12 +68,10 @@ mod tests {
         )
         .with_step_numbers();
         script.run(|script| {
-            let args = &[c"notice"];
-            assert_eq!(authentication_status(script, args), Status::INCOMPLETE);
-            assert_eq!(script.calls(), 1);
-            assert_eq!(authentication_status(script, args), Status::INCOMPLETE);
-            assert_eq!(script.calls(), 2);
-            assert_eq!(authentication_status(script, args), Status::AUTH_ERR);
+            let notify = |script: &mut Script| authentication_status(script, &[c"notice"]);
+            assert_eq!(script.run_step(notify), Status::INCOMPLETE);
+            assert_eq!(script.run_step(notify), Status::INCOMPLETE);
+            assert_eq!(script.run_step(notify), Status::AUTH_ERR);
         });
     }
 
@@ -121,9 +119,9 @@ mod tests {
             let script =
                 Script::new([Step::User(prompt, Ok(Pending)), Step::User(prompt, resumed)]);
             script.run(|script| {
-                assert_eq!(authentication_status(script, &[]), Status::INCOMPLETE);
-                assert_eq!(script.calls(), 1);
-                assert_eq!(authentication_status(script, &[]), expected);
+                let lookup = |script: &mut Script| authentication_status(script, &[]);
+                assert_eq!(script.run_step(lookup), Status::INCOMPLETE);
+                assert_eq!(script.run_step(lookup), expected);
             });
         }
     }

@@ -240,12 +240,13 @@ class IdentityStarterTests(SessionStarterTests):
 
 class ScriptedStarterTests(SessionStarterTests):
     edit_targets = (
-        "authentication_status", "pending_notice_waits_for_each_resume", "script.run", "source.info"
+        "authentication_status", "pending_notice_waits_for_each_resume",
+        "`script.run`", "`script.run_step`", "source.info",
     )
     passed = 7
     flags = ("--scripted",)
     package = "pam_scripted_demo"
-    revision = "7cf69e0e3254ef47f7e662e7b65081d8578fa8a0"
+    revision = "b05471647a2232ff06f22e87d39493bc4b68d6cd"
     templates = ROOT / "starter/scripted"
     source = templates / "src/lib.rs"
     dev_features = ("test-support",)
