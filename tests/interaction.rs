@@ -447,3 +447,90 @@ fn numbered_completion_checks_report_the_first_unused_step() {
         Ok(MessageOutcome::Accepted)
     );
 }
+
+#[test]
+fn run_step_leaves_resumption_to_the_caller() {
+    let script = Script::new([
+        Step::User(None, Ok(Pending)),
+        Step::User(None, Ok(Silent)),
+        Step::Info(Err(Error::Pam(Status::CONV_ERR))),
+    ]);
+    script.run(|script| {
+        let acquire = |s: &mut Script| s.acquire_user(None);
+        assert!(matches!(script.run_step(acquire), Ok(Pending)));
+        assert_eq!(script.calls(), 1);
+        assert!(matches!(script.run_step(acquire), Ok(Silent)));
+        let result = script.run_step(|sink| {
+            let _ = sink.info(c"notice")?;
+            Ok(())
+        });
+        assert_eq!(result, Err(Error::Pam(Status::CONV_ERR)));
+    });
+}
+
+#[test]
+fn run_step_returns_a_moved_value() {
+    let token = String::from("token");
+    let mut script = Script::new([Step::Info(Ok(MessageOutcome::Accepted))]);
+    let result = script.run_step(move |sink| {
+        assert_eq!(sink.info(c"notice"), Ok(MessageOutcome::Accepted));
+        token
+    });
+    assert_eq!(result, "token");
+    script.finish();
+}
+
+#[test]
+fn run_step_checks_the_count_even_on_error() {
+    assert_script_panic("missing operation in run_step", || {
+        let _ = Script::new([]).run_step(|_| Err::<(), _>(Error::Pam(Status::CONV_ERR)));
+    });
+    assert_script_panic("extra operation in run_step", || {
+        let mut script = Script::new([
+            Step::Info(Ok(MessageOutcome::Pending)),
+            Step::Info(Err(Error::Pam(Status::CONV_ERR))),
+        ]);
+        let _ = script.run_step(|sink| {
+            assert_eq!(sink.info(c"notice")?, MessageOutcome::Pending);
+            let _ = sink.info(c"notice")?;
+            Ok::<_, Error>(())
+        });
+    });
+}
+
+#[test]
+fn run_step_reports_the_first_missing_or_surplus_call_after_prior_progress() {
+    let script = || Script::new((0..4).map(|_| Step::User(None, Ok(Pending)))).with_step_numbers();
+    assert_script_panic("missing operation in run_step at step 2", || {
+        let mut script = script();
+        script.acquire_user(None).unwrap();
+        script.run_step(|_| ());
+    });
+    assert_script_panic("extra operation in run_step at step 3", || {
+        let mut script = script();
+        script.acquire_user(None).unwrap();
+        script.run_step(|source| {
+            for _ in 0..3 {
+                source.acquire_user(None).unwrap();
+            }
+        });
+    });
+    assert_script_panic("missing operation at step 2", || {
+        let mut script = script();
+        script.run_step(|source| source.acquire_user(None)).unwrap();
+        script.finish();
+    });
+}
+
+#[test]
+fn run_step_preserves_immediate_panics() {
+    assert_script_panic("policy panic", || {
+        Script::new([]).run_step(|_| panic!("policy panic"));
+    });
+    assert_script_panic("unexpected operation", || {
+        let _ = Script::new([Step::User(None, Ok(Pending))]).run_step(|sink| sink.info(c"other"));
+    });
+    assert_script_panic("extra operation", || {
+        let _ = Script::new([]).run_step(|sink| sink.info(c"notice"));
+    });
+}

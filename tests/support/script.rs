@@ -156,6 +156,44 @@ impl Script {
         result
     }
 
+    /// Calls `policy` once and checks that it attempted exactly one operation.
+    /// Keep the same script in place because the check compares its call count before and after `policy`.
+    ///
+    /// Returns the result unchanged, including an `Err` returned via `?`.
+    /// Resume pending operations explicitly. Use [`finish`](Self::finish) or
+    /// an enclosing [`run`](Self::run) to check that the whole script was used.
+    ///
+    /// # Panics
+    ///
+    /// Panics with `missing operation in run_step` for zero calls or
+    /// `extra operation in run_step` for multiple calls on normal return.
+    /// Panics from the policy or script propagate without a count check.
+    ///
+    /// # Examples
+    ///
+    /// Enable the `test-support` feature for this example.
+    ///
+    /// ```
+    /// use pamlume::test_support::{Script, Step};
+    /// use pamlume::{DisplaySink, MessageOutcome::{Accepted, Pending}};
+    ///
+    /// let mut script = Script::new([Step::Info(Ok(Pending)), Step::Info(Ok(Accepted))]);
+    /// let notify = |sink: &mut Script| sink.info(c"notice");
+    /// assert_eq!(script.run_step(notify), Ok(Pending));
+    /// assert_eq!(script.run_step(notify), Ok(Accepted));
+    /// script.finish();
+    /// ```
+    #[track_caller]
+    pub fn run_step<T>(&mut self, policy: impl FnOnce(&mut Self) -> T) -> T {
+        let before = self.calls();
+        let result = policy(self);
+        match self.calls().saturating_sub(before) {
+            0 => self.fail("missing operation in run_step", before + 1),
+            1 => result,
+            _ => self.fail("extra operation in run_step", before + 2),
+        }
+    }
+
     /// Consumes the script and checks that every step was used.
     ///
     /// # Panics

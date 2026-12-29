@@ -74,6 +74,12 @@ the inherent method can shadow it when you update the dependency or the
 copied fixture. Use a qualified call such as `MyTrait::run(script)` to
 keep calling your extension.
 
+To [check one operation per policy call](testing.md#check-one-operation-per-policy-call),
+use a development pin or refresh your fixture from a commit containing
+`Script::run_step`. Older copies and the current scripted starter pin lack
+this helper. If it shadows an extension method, use a qualified call such
+as `MyTrait::run_step(&mut script, policy)`.
+
 For [numbered diagnostics](testing.md#locate-a-failed-step), update the
 development pin or copied fixture to a commit containing `Script::with_step_numbers`.
 This method can also shadow an extension trait method of the same name.

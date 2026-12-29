@@ -236,6 +236,27 @@ user or display call in your policy. A skipped step points to `run` or
 `finish`, and a wrong text count points to `new_with_display_text`.
 Calls through trait objects or function pointers can point inside the fixture.
 
+### Check one operation per policy call
+
+Use `Script::run_step` only when each invocation should make exactly one
+user or display call. Pin a development commit containing this method and
+enable `test-support`, or copy `tests/support/script.rs` from that commit.
+
+In the downstream test above, replace the two calls to `decide` and the
+manual count check with the following lines. Keep the final `user.finish()`
+to check for unused steps.
+
+```text
+assert_eq!(user.run_step(decide), Status::INCOMPLETE);
+// Explicitly resume after the pending result.
+assert_eq!(user.run_step(decide), Status::PERM_DENIED);
+```
+
+Each `run_step` checks the call count when the policy returns, even on
+`Err`. A policy that retries immediately can consume both steps and pass
+`finish()`. With `with_step_numbers()`, the first `run_step` catches that
+retry as `extra operation in run_step at step 2`.
+
 ### Check exact display text
 
 Choose a development pin with `Script::new_with_display_text` in

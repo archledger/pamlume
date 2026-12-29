@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Use `Script::run_step` to [check one operation per policy call](docs/testing.md#check-one-operation-per-policy-call)
+  and catch premature retries in synthetic tests.
 - [Script failures](docs/testing.md#locate-a-failed-step) now point to the
   direct call in your test or policy.
 - The scripted starter's [pending notice test](starter/README.md#replay-a-pending-notice)
