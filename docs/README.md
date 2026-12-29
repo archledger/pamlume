@@ -32,6 +32,7 @@ retain GPL-3.0-or-later.
 - [Register callback groups](../README.md#writing-a-module) and
   [check exported symbols](../README.md#checking-module-exports).
 - [Script policy tests without a PAM transaction](testing.md).
+- [Review the proposed severity levels for module diagnostics](module-diagnostics.md).
 - [Check who owns each reply](ownership.md) and
   [review native safety limits](../README.md#native-safety-and-failure-limits).
 
