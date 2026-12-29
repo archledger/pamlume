@@ -17,15 +17,16 @@ NOTICE = "Demo access is unavailable"
 def caller_line(source, call):
     start = 0
     end = len(source)
-    if call == "script.run":
+    if call in ("script.run", "script.run_step"):
         signature = "fn pending_notice_waits_for_each_resume() {"
         if source.count(signature) != 1:
             raise SystemExit(f"expected one {SCRIPTED_TEST} in src/lib.rs")
         start = source.index(signature)
         end = source.index("\n    }", start)
     anchor = call + "("
-    if source.count(anchor, start, end) != 1:
-        raise SystemExit(f"expected one {call} call in the exercise")
+    expected = 3 if call == "script.run_step" else 1
+    if source.count(anchor, start, end) != expected:
+        raise SystemExit(f"expected {expected} occurrences of {call} in the exercise")
     return source.count("\n", 0, source.index(anchor, start, end)) + 1
 
 
@@ -92,7 +93,7 @@ def check(project, test, stage, diagnostic=None, caller=None):
 
 
 def scripted_exercises():
-    last_resume = "assert_eq!(authentication_status(script, args), Status::AUTH_ERR);"
+    last_resume = "assert_eq!(script.run_step(notify), Status::AUTH_ERR);"
     return [
         (
             "Skipped resume",
@@ -107,6 +108,16 @@ def scripted_exercises():
             f'source.info(c"{NOTICE}")',
             "unexpected operation at step 1",
             "source.info",
+        ),
+        (
+            "Premature retry",
+            'let notify = |script: &mut Script| authentication_status(script, &[c"notice"]);',
+            """let notify = |script: &mut Script| {
+                let _ = authentication_status(script, &[c"notice"]);
+                authentication_status(script, &[c"notice"])
+            };""",
+            "extra operation in run_step at step 2",
+            "script.run_step",
         ),
     ]
 

@@ -76,9 +76,11 @@ keep calling your extension.
 
 To [check one operation per policy call](testing.md#check-one-operation-per-policy-call),
 use a development pin or refresh your fixture from a commit containing
-`Script::run_step`. Older copies and the current scripted starter pin lack
-this helper. If it shadows an extension method, use a qualified call such
-as `MyTrait::run_step(&mut script, policy)`.
+`Script::run_step`. The current scripted starter pins Pamlume to `b054716`
+for this helper. The generator at `b054716` still pins `7cf69e0`, which lacks
+it. Changing the pin in an existing project leaves its tests unchanged.
+If the helper shadows an extension method, use a qualified call such as
+`MyTrait::run_step(&mut script, policy)`.
 
 For [numbered diagnostics](testing.md#locate-a-failed-step), update the
 development pin or copied fixture to a commit containing `Script::with_step_numbers`.

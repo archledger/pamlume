@@ -5,6 +5,8 @@ scripted tests that expect it. A pending notice returns `INCOMPLETE` so the
 conversation can resume. If `pending_notice_waits_for_each_resume` fails,
 count the first request as step 1 and each retry as a new step.
 For a missing step, look at `script.run` and check the resumes in its closure.
+For an extra operation in `script.run_step`, check whether the policy retried
+before returning `INCOMPLETE`.
 For an unexpected notice, compare the bytes passed to `source.info` with the
 expected text.
 

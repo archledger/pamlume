@@ -58,7 +58,8 @@ instead. Use `DisplaySink` separately for code that sends notices or errors.
 
 For the [scripted authentication starter](../starter/README.md#scripted-authentication-starter),
 use a verified checkout where both `rev` values in
-`starter/scripted/Cargo.toml.in` start with `7cf69e0`.
+`starter/scripted/Cargo.toml.in` start with `b054716`. The generator at
+`b054716` itself still uses the earlier pin `7cf69e0`.
 Run `sh starter/create.sh --scripted ../pam-scripted`.
 In `../pam-scripted`, run `cargo fetch --locked`, then
 `cargo test --lib --locked --offline`.
@@ -73,8 +74,9 @@ To replay just the pending notice, run
 Check for that test name and `1 passed`. The test passes `notice` directly
 to the policy and checks the same message on each manual resume.
 [Replay a pending notice](../starter/README.md#replay-a-pending-notice)
-to see how a skipped resume at step 3 points to `script.run` and a changed
-notice at step 1 points to `source.info`. CI replays both edits in a
+to see how a skipped resume at step 3 points to `script.run`, a changed
+notice at step 1 points to `source.info` and a premature retry at step 2
+points to the first `script.run_step`. CI replays all three edits in a
 temporary copy, checks the step and source line, then verifies that the
 test passes after each restoration.
 The generated manifest enables the fixture for tests.
@@ -261,8 +263,10 @@ retry as `extra operation in run_step at step 2`.
 
 Choose a development pin with `Script::new_with_display_text` in
 `tests/support/script.rs`. The current scripted starter pin
-`7cf69e0e3254ef47f7e662e7b65081d8578fa8a0` supports both examples with
-explicit `finish()` calls, as do three earlier pins.
+`b05471647a2232ff06f22e87d39493bc4b68d6cd` supports both examples with
+explicit `finish()` calls, as do four earlier pins.
+`7cf69e0e3254ef47f7e662e7b65081d8578fa8a0` supports caller tracking but
+predates `run_step`.
 `e77c3d81c1833fde5fe57e81ebd65174fb131076` supports step numbers but predates
 caller tracking. Both `130b68defb656d3da5705f639762c3f6fe487a15` and
 `644bcc965c947b2978e6d1367cec6323a1e2b213` predate step numbers.

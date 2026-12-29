@@ -105,11 +105,12 @@ Closing always returns `IGNORE`. Neither policy grants access.
 
 With the [Linux prerequisites above](#start-a-rust-module), run this from
 a verified development checkout where both `rev` values in
-`starter/scripted/Cargo.toml.in` start with `7cf69e0`. This library revision
-reports the failing call and step number. The generator at `7cf69e0` itself
-still pins `e77c3d8`, which reports step numbers but points inside the fixture.
-Previously generated projects keep their original files. To change revisions,
-[update the Git pin](#update-the-git-pin). Never install or load the module.
+`starter/scripted/Cargo.toml.in` start with `b054716` and the pending tests
+in `starter/scripted/src/lib.rs` use `script.run_step`. The generator at
+`b054716` itself still pins `7cf69e0`, which lacks `run_step`.
+Previously generated projects keep their original files.
+[Updating the Git pin](#update-the-git-pin) alone leaves the tests unchanged.
+Never install or load the module.
 
 ```sh
 (
@@ -149,12 +150,16 @@ as would `Silent`. The script checks the exact bytes requested. Even
 
 This test uses `.with_step_numbers()`. The first request is step 1.
 Each retry after `Pending` counts as another step, even for the same notice.
+The outer `script.run` checks for unused steps when the closure returns.
+Each `script.run_step` checks that one policy invocation consumes exactly
+one step. The pending username test uses the same checks.
+
 Try these edits separately in the generated `src/lib.rs`. Line numbers below
-refer to the original template and may shift after other edits.
+refer to the generated file with just that edit.
 
 1. Skip the last resume. In `pending_notice_waits_for_each_resume`, comment
    out only the last assertion,
-   `assert_eq!(authentication_status(script, args), Status::AUTH_ERR);`.
+   `assert_eq!(script.run_step(notify), Status::AUTH_ERR);`.
    Keep all three steps and expected messages. Rerun the focused test above.
    Expect `missing operation at step 3`. The panic points to `script.run`
    at `src/lib.rs:70`, where the script checks for unused steps after the
@@ -166,6 +171,24 @@ refer to the original template and may shift after other edits.
    points to `source.info` at `src/lib.rs:14`. The first request already
    differs from the expected bytes. The diagnostic omits both strings.
    Restore the period and rerun for `1 passed`.
+3. Simulate a premature retry. In `pending_notice_waits_for_each_resume`,
+   replace only the `let notify` line with this closure. Keep all three
+   assertions and expected messages unchanged.
+
+   ```rust
+   let notify = |script: &mut Script| {
+       let _ = authentication_status(script, &[c"notice"]);
+       authentication_status(script, &[c"notice"])
+   };
+   ```
+
+   Rerun the focused test. Both requests match and return `Pending`, so
+   the closure still returns `INCOMPLETE`. Expect
+   `extra operation in run_step at step 2` at the first `script.run_step`
+   (`src/lib.rs:75` after the edit). The second request should have waited
+   for the next invocation. Restore the original line
+   `let notify = |script: &mut Script| authentication_status(script, &[c"notice"]);`
+   and rerun for `1 passed`.
 
 Every other argument list, including no arguments, requests a username.
 A pending lookup resumes with the same prompt. A name or silent cache miss
@@ -403,8 +426,8 @@ Each project's only Cargo dependency is Pamlume. The session starter pins
 and the identity starter pins
 [`ac3050b7e1f3cfed506d99e37c9b50b4f9445063`](https://github.com/archledger/pamlume/tree/ac3050b7e1f3cfed506d99e37c9b50b4f9445063)
 for `requesting_user()`. The scripted starter pins
-[`7cf69e0e3254ef47f7e662e7b65081d8578fa8a0`](https://github.com/archledger/pamlume/tree/7cf69e0e3254ef47f7e662e7b65081d8578fa8a0)
-for caller tracking and step numbers in `test-support`. The
+[`b05471647a2232ff06f22e87d39493bc4b68d6cd`](https://github.com/archledger/pamlume/tree/b05471647a2232ff06f22e87d39493bc4b68d6cd)
+for `Script::run_step` in `test-support`. The
 [client starter](#client-starter) and
 [password phase starter](#password-phase-starter) list their pins above.
 Pamlume itself has no Cargo dependencies. All five
