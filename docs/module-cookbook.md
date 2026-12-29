@@ -149,3 +149,6 @@ for how to check call counts and when a request can safely resume.
 
 For a single session-label prompt, [replay the request and its
 byte reader](testing.md#test-prompt-and-password-decisions) with synthetic input.
+
+For a multi-prompt form, [replay the full batch](testing.md#batch-conversations)
+and check which reply slots the resumed request reads.

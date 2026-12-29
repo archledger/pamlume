@@ -381,8 +381,29 @@ library. Run the test from the root of a checkout containing the example.
 cargo test --locked --offline --test batch_conversation
 ```
 
+A development checkout containing `replay_pending_form` runs seven cases,
+including two deferrals followed by cancellation (`ABORT`).
 Cargo compiles the exported hooks. The tests check message positions and
 policy with synthetic inputs, without invoking the hooks or calling PAM.
+
+To replay a pending form in the development checkout, run
+
+```sh
+cargo test --locked --offline --test batch_conversation -- --exact replay_pending_form
+```
+
+Expect `1 passed` and `6 filtered out`. The replay explicitly calls the
+private `request_form` helper twice. The `authenticate` hook uses the same
+helper. On each call the test checks all
+four message styles and their exact bytes in order. The pending request
+returns `INCOMPLETE` with zero reply reads. The next request reads slots
+1 and 3 in order and returns `AUTH_ERR` for an empty label and a nonempty
+code. This synthetic test does not exercise native callbacks, message
+delivery or reply cleanup.
+
+To see the text check fail, remove the trailing space from the label prompt
+in the `FORM` constant only. Run the focused command and look for
+`unexpected form message order or text`. Restore the space and rerun it.
 
 The `authenticate` hook calls `Context::converse` once per invocation.
 `Replies::get` uses zero-based message indices. Displays occupy 0 and 2,

@@ -49,16 +49,24 @@ fn form_status(result: Result<PromptOutcome<[Field; 2]>, ConversationError>) -> 
     }
 }
 
+fn request_form(
+    converse: impl FnOnce(&[Message<'_>]) -> Result<PromptOutcome<[Field; 2]>, ConversationError>,
+) -> Status {
+    form_status(converse(&FORM))
+}
+
 struct Example;
 
 impl Authentication for Example {
     fn authenticate(ctx: &mut Context<'_>, _: AuthFlags, _: Arguments<'_>) -> Status {
-        form_status(ctx.converse(&FORM, |replies| {
-            read_fields(|index| {
-                let reply = replies.get(index);
-                field(reply.as_ref().map(pamlume::Reply::expose_bytes))
+        request_form(|messages| {
+            ctx.converse(messages, |replies| {
+                read_fields(|index| {
+                    let reply = replies.get(index);
+                    field(reply.as_ref().map(pamlume::Reply::expose_bytes))
+                })
             })
-        }))
+        })
     }
 
     fn set_credentials(_: &mut Context<'_>, _: CredentialFlags, _: Arguments<'_>) -> Status {
@@ -124,5 +132,73 @@ fn access_errors_cannot_grant_or_defer() {
         Error::UnknownStatus(-1),
     ] {
         assert_eq!(form_status(Err(Access(error))), Status::SERVICE_ERR);
+    }
+}
+
+fn check_form(messages: &[Message<'_>]) {
+    use Message::{EchoOff, EchoOn, Error, Info};
+    assert!(
+        matches!(messages, [Info(title), EchoOn(label), Error(warning), EchoOff(code)]
+            if *title == c"Example form" && *label == c"Sample label? "
+                && *warning == c"Use only sample data." && *code == c"Sample code? "),
+        "unexpected form message order or text"
+    );
+}
+
+#[test]
+fn replay_pending_form() {
+    let mut requests = 0;
+    let mut reads = Vec::new();
+    for (attempt, expected) in [Status::INCOMPLETE, Status::AUTH_ERR]
+        .into_iter()
+        .enumerate()
+    {
+        let status = request_form(|messages| {
+            check_form(messages);
+            requests += 1;
+            if requests == 1 {
+                return Ok(Pending);
+            }
+            let fields = read_fields(|index| {
+                reads.push(index);
+                field(match index {
+                    1 => Some(b""),
+                    3 => Some(b"\xff"),
+                    _ => None,
+                })
+            });
+            assert!(
+                matches!(fields, [Empty, Nonempty]),
+                "unexpected field states"
+            );
+            Ok(Reply(fields))
+        });
+        assert_eq!(requests, attempt + 1);
+        assert_eq!(status, expected);
+        if attempt == 0 {
+            assert!(reads.is_empty());
+        }
+    }
+    assert_eq!(reads, [1, 3]);
+}
+
+#[test]
+fn repeated_pending_form_can_be_canceled() {
+    let mut requests = 0;
+    for (attempt, expected) in [Status::INCOMPLETE, Status::INCOMPLETE, Status::ABORT]
+        .into_iter()
+        .enumerate()
+    {
+        let status = request_form(|messages| {
+            check_form(messages);
+            requests += 1;
+            if requests < 3 {
+                Ok(Pending)
+            } else {
+                Err(Access(Error::Pam(Status::ABORT)))
+            }
+        });
+        assert_eq!(requests, attempt + 1);
+        assert_eq!(status, expected);
     }
 }

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- [Replay a pending multi-prompt form](docs/testing.md#batch-conversations)
+  offline and check the exact message order, text and resumed reply slots.
 - [Replay a pending session-label prompt](docs/testing.md#test-prompt-and-password-decisions)
   and check its byte reader offline.
 - Use `Script::from_expectations` to [check selected messages](docs/testing.md#check-selected-messages)
