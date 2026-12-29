@@ -111,7 +111,8 @@ fn policy(sink: &mut impl DisplaySink) {
 #[test] fn generic() { one().run(policy); }
 """
         self.lib.write_text(source)
-        output = self.cargo("test", "--lib", status=101)
+        with patch.dict(os.environ, RUST_TEST_NOCAPTURE="0"):
+            output = self.cargo("test", "--lib", status=101)
         sites = {code.split(" // ")[1]: line for line, code in enumerate(source.splitlines(), 1)
                  if " // " in code}
         self.assertEqual(len(sites), 9)
