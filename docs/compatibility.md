@@ -19,6 +19,21 @@ and merged preview have identical `src/` trees. All three manifests say
 for synthetic tests only. Verify each
 [exact GitHub pin](releasing.md#freeze-the-inputs) independently.
 
+## Source comparison for the v0.3.0 proposal
+
+The preview and development manifests both say `0.2.0`. Identify the
+source by commit before choosing imports or enabling features.
+
+| Revision | Module API and test support |
+| --- | --- |
+| v0.1.0 `8982f74df8257ec09bfb69dad43fed0da1899627` | Stable baseline. No `client` or `test-support` feature. |
+| v0.2.0 `980f2d0354d0a08b9a28063fa705fd0a08d98067` | Synthetic-only preview. Adds policy traits, prompts, batches and password readers. Copy the scripted fixture for tests. |
+| Development `2191bb2bfb9d6ce9ec5da8af9fcd6ef308ec76ff` | Adds `requesting_user`, module error traits and diagnostic levels by default. `test-support` is opt-in. |
+
+Both tags specify `GPL-3.0-or-later`. The development revision specifies
+`MIT OR Apache-2.0`. All three keep `publish = false`. Use the proposed
+changes for synthetic tests only. Release qualification remains paused.
+
 ## What carries over from v0.1.0
 
 - The four [service traits and six callbacks](../README.md#writing-a-module)
@@ -41,6 +56,8 @@ for synthetic tests only. Verify each
 
 ## Additions since v0.1.0
 
+The following additions first shipped in the v0.2.0 developer preview.
+
 `UserSource` and `DisplaySink` let [policy tests](testing.md) substitute
 scripted username and display outcomes. `Context::prompt` and
 `Context::converse` add single prompts and bounded text batches.
@@ -56,12 +73,15 @@ does not prove confirmation or an account change.
 The experimental [client](client-consumer.md) is outside the freeze.
 It is absent from v0.1.0 and disabled by default. Review it separately.
 Its unsafe start is limited to the private synthetic `pamlume-probe`
-fixture in a disposable offline Linux-PAM 1.7.3 guest.
+fixture in a disposable offline Linux-PAM 1.7.3 guest. Development keeps
+that boundary. Enabling both `client` and `test-support` adds the synthetic
+`pamlume::client::assert_auth_reply` helper.
 
 ## Scripted tests on development pins
 
-Development pins with `test-support` export `pamlume::test_support::{Script, Step}`
-when enabled. The fixture adds no Cargo dependencies and works with Rust 1.88.
+On the reviewed development pin, enable `test-support` for tests and replace
+local fixture imports with `pamlume::test_support::{Script, Step, Expectation, assert_messages}`
+as needed. The fixture adds no Cargo dependencies and works with Rust 1.88.
 It is outside the frozen default module API and independent of `client`.
 For the v0.2.0 preview, copy the fixture from the pinned source.
 `Script::new` ignores display text. For [exact text checks](testing.md#check-exact-display-text),
@@ -100,13 +120,15 @@ Use `MyTrait::with_step_numbers(script)` to call the trait method.
 
 ## Requesting user in development
 
-This development checkout adds `Context::requesting_user()` after the
-v0.2.0 freeze. The v0.2.0 tag lacks this method even though both manifests
-say `0.2.0`. [Pin the exact development commit](choosing-a-revision.md#pin-a-development-commit).
+[Pin the exact development commit](choosing-a-revision.md#pin-a-development-commit)
+for `Context::requesting_user()`. It copies the unverified `PAM_RUSER`
+without prompting. Keep using `cached_user()` for the target account.
 
 If an extension trait already defines `requesting_user`, review calls to
-`ctx.requesting_user()` before updating. The new inherent method can shadow
-the extension. A call may fail to compile. Even if the return types match,
+`ctx.requesting_user()` before updating. Rust considers receiver types in
+order. For each matching receiver, inherent methods take precedence over
+trait methods. A call that switches to
+the inherent method may fail to compile. Even if the return types match,
 it can silently change behavior. To keep calling your extension on
 `&mut Context<'_>`, use the trait name, as in `MyTrait::requesting_user(ctx)`.
 
@@ -114,8 +136,9 @@ it can silently change behavior. To keep calling your extension on
 
 The [module diagnostics API](module-diagnostics.md) adds
 `Context::log_diagnostic` and `pamlume::DiagnosticLevel` after v0.2.0.
-Existing `Context::warning` calls need no changes. If you have a
-`log_diagnostic` extension, check method resolution before updating.
+Choose `Error`, `Warning` or `Info`. Existing `Context::warning` calls
+still submit at `Warning`. If you have a `log_diagnostic` extension,
+check method resolution before updating.
 Use `MyTrait::log_diagnostic(ctx, level, message)` to select the extension
 explicitly. Import `DiagnosticLevel` by name to avoid glob conflicts.
 
@@ -155,13 +178,23 @@ type and lifetime with the frozen definition and the fixture's signature.
 Restore the frozen definition for an unintended API change.
 If the fixture omitted an existing variant, add its explicit match arm.
 
-Review even defaulted methods for ambiguity. New inherent methods can
-shadow extensions and glob imports can collide. Use explicit imports and
-qualified calls like `NamePrompt::prompt(ctx)` in the
+Review even defaulted methods for ambiguity. If two glob imports introduce
+the same name, using it can become ambiguous. For example, with both features
+enabled, `client::*` and `test_support::*` both supply `Step`. Import
+`pamlume::test_support::Step as ScriptStep` and `pamlume::client::Step as ClientStep`
+explicitly. Check qualified calls like `NamePrompt::prompt(ctx)` in the
 [two-pin check](preview.md#optional-compatibility-check).
 
-That check exercises representative Rust policies. Verify the native ABI
-and runtime behavior separately. [Runtime evidence](support.md) applies
+That check exercises representative Rust policies.
+[Ordinary CI](../.github/workflows/ci.yml) runs the registration and
+[grouped export tests](../tests/test_group_exports.py) on Rust 1.88.0 and
+stable. Coverage includes 2021 and 2024 consumers, exhaustive matches,
+renamed imports, invalid registrations and selected group symbols.
+Reserve the guest harness's full negative consumer run and the release
+guide's candidate comparison for R1 after the owner nominates a revision.
+
+Verify the native ABI and runtime behavior separately.
+[Runtime evidence](support.md) applies
 only to the listed revisions and operations. A stable release requires the
 [comparison of consecutive candidates](releasing.md#compare-the-public-interface),
 [six acceptance gates](releasing.md#apply-the-six-gates) and separate
