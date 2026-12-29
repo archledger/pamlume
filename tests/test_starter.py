@@ -8,6 +8,8 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import check_starter_pin as pin
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "starter/create.sh"
 GIT = "https://github.com/archledger/pamlume"
@@ -99,7 +101,7 @@ class SessionStarterTests(StarterTestCase):
     features = ()
     dev_features = ()
     package = "pam_session_demo"
-    revision = "e2957b9d746d04855aac106c14a64b1ea13499d8"
+    revision = pin.SHIPPED["session"]
     templates = ROOT / "starter"
     source = ROOT / "starter/src/lib.rs"
 
@@ -185,6 +187,8 @@ class SessionStarterTests(StarterTestCase):
                 }
             }
         self.assertEqual(manifest, expected)
+        mode = self.flags[0][2:] if self.flags else "session"
+        pin.check_files(project, mode, self.revision, "0.2.0")
         lock = tomllib.loads((project / "Cargo.lock").read_text())
         self.assertEqual(set(lock), {"version", "package"})
         self.assertEqual(lock["version"], 4)
@@ -233,7 +237,7 @@ class IdentityStarterTests(SessionStarterTests):
     edit_targets = ("account_policy", "session_policy")
     flags = ("--identity",)
     package = "pam_identity_demo"
-    revision = "ac3050b7e1f3cfed506d99e37c9b50b4f9445063"
+    revision = pin.SHIPPED["identity"]
     templates = ROOT / "starter/identity"
     source = ROOT / "tests/identity_policy.rs"
 
@@ -246,7 +250,7 @@ class ScriptedStarterTests(SessionStarterTests):
     passed = 7
     flags = ("--scripted",)
     package = "pam_scripted_demo"
-    revision = "506550e75a38589a8e2a4fdefff53818f54e900e"
+    revision = pin.SHIPPED["scripted"]
     templates = ROOT / "starter/scripted"
     source = templates / "src/lib.rs"
     dev_features = ("test-support",)
@@ -257,7 +261,7 @@ class ClientStarterTests(SessionStarterTests):
     passed = 17
     flags = ("--client",)
     package = "pam_client_demo"
-    revision = "f6af637c413d9f0094b2f93bcae9a4c5481d11c4"
+    revision = pin.SHIPPED["client"]
     templates = ROOT / "starter/client"
     entry = "src/main.rs"
     source = templates / entry
@@ -270,9 +274,56 @@ class PasswordStarterTests(SessionStarterTests):
     passed = 4
     flags = ("--password",)
     package = "pam_password_demo"
-    revision = "78152192c78c050b96e2e66783ba886fb034e2cb"
+    revision = pin.SHIPPED["password"]
     templates = ROOT / "starter/password"
     source = templates / "src/lib.rs"
+
+
+class PinTests(StarterTestCase):
+    def test_generated_and_repinned_files(self):
+        project = self.directory / "demo"
+        self.create("--scripted", project).check_returncode()
+        manifest = project / "Cargo.toml"
+        lock = project / "Cargo.lock"
+        original = manifest.read_text()
+        locked = lock.read_text()
+        rev = ScriptedStarterTests.revision
+        other = ClientStarterTests.revision
+        repinned = original.replace(rev, other)
+        updated = locked.replace(rev, other)
+        alias = '\n[build-dependencies]\nx = { package = "pamlume", path = "." }'
+        for case, toml, packages in (
+            ("dev only", repinned.replace(other, rev, 1), locked),
+            ("same version", repinned, updated),
+            ("url", original.replace(GIT, GIT + ".git"), locked),
+            ("missing dev", original.split("[dev-dependencies]")[0] + "[workspace]\n", locked),
+            ("alias", original + alias, locked),
+            ("target", original + '\n[target.unix.dependencies]\npamlume = "0.2"', locked),
+            ("stale lock", original, updated),
+            ("short", original.replace(rev, rev[:7]), locked),
+            ("requested", original, locked.replace(rev, other, 1)),
+            ("resolved", original, locked.replace("#" + rev, "#" + other)),
+            ("version", original, locked.replace("0.2.0", "0.3.0")),
+            ("duplicate", original, locked + '\n[[package]]\nname = "pamlume"'),
+        ):
+            with self.subTest(case=case):
+                manifest.write_text(toml)
+                lock.write_text(packages)
+                with self.assertRaises(ValueError):
+                    pin.check_files(project, "scripted", rev, "0.2.0")
+        manifest.write_text(repinned)
+        lock.write_text(updated)
+        pin.check_files(project, "scripted", other, "0.2.0")
+        with self.assertRaises(ValueError):
+            pin.check_files(project, "scripted", other, "0.3.0")
+
+    def test_metadata_identity(self):
+        package = dict(name="pamlume", version="0.2.0", source="opaque", id="opaque id")
+        pin.check_metadata([package], "opaque", "0.2.0")
+        for packages in ([], [package, package], [dict(package, source="other")],
+                         [dict(package, version="0.3.0")], [dict(package, source=None)]):
+            with self.subTest(packages=packages), self.assertRaises(ValueError):
+                pin.check_metadata(packages, "opaque", "0.2.0")
 
 
 class CompatibilityTableTests(unittest.TestCase):
