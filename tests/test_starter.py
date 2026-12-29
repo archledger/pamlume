@@ -284,16 +284,23 @@ class CompatibilityTableTests(unittest.TestCase):
         (ClientStarterTests, "Client", "client-starter", "client::assert_auth_reply"),
     )
 
+    def compatibility_section(self, readme):
+        section = re.search(r"^## Starter compatibility\n(.*?)(?=^## |\Z)", readme, re.M | re.S)
+        self.assertIsNotNone(section, "missing starter compatibility section")
+        return section
+
     def assert_compatibility_table(self, readme):
-        heading = "## Starter compatibility"
-        self.assertTrue(heading in readme, "missing starter compatibility section")
-        section = readme.split(heading, 1)[1].split("\n## ", 1)[0]
+        section = self.compatibility_section(readme).group(1)
         blocks = re.findall(r"(?:^\|[^\n]*(?:\n|$))+", section, re.MULTILINE)
         self.assertEqual(len(blocks), 1, "expected one contiguous compatibility table")
         rows = blocks[0].splitlines()
         self.assertEqual(len(rows), 2 + len(self.starters))
         self.assertRegex(rows[1], r"^(?:\| *:?-{3,}:? *){6}\|$")
-        header = [cell.strip() for cell in rows[0].strip("|").split("|")]
+
+        def cells(row):
+            return [cell.strip() for cell in row.removeprefix("|").removesuffix("|").split("|")]
+
+        header = cells(rows[0])
         self.assertEqual(header, [
             "Generator mode", "Library revision", "Library license",
             "Normal build", "Tests", "Required capability",
@@ -312,34 +319,44 @@ class CompatibilityTableTests(unittest.TestCase):
                 "[MIT OR Apache-2.0](../README.md#license)",
                 build, tests, f"`{capability}`" if starter.flags else capability,
             ])
-        actual = [[cell.strip() for cell in row.strip("|").split("|")] for row in rows[2:]]
+        actual = [cells(row) for row in rows[2:]]
         self.assertCountEqual(actual, expected)
 
     def test_documented_compatibility(self):
         self.assert_compatibility_table((ROOT / "starter/README.md").read_text())
 
-    def test_broken_table_or_walkthrough_fails(self):
+    def test_broken_table_fails(self):
         readme = (ROOT / "starter/README.md").read_text()
-        delimiter = "| --- " * 6 + "|"
-        for original, replacement in (
-            (delimiter, "| --- " * 5 + "|"),
-            (delimiter, delimiter + "\n"),
-            ("## Session starter", "## Session example"),
-        ):
+        section = self.compatibility_section(readme)
+        delimiter = re.search(r"^\|[^\n]*\n(\|[^\n]*)$", section.group(1), re.M)
+        self.assertIsNotNone(delimiter, "missing table header or delimiter")
+        start = section.start(1) + delimiter.start(1)
+        end = section.start(1) + delimiter.end(1)
+        line = readme[start:end]
+        for replacement in (line.rsplit("|", 2)[0] + "|", line + "\n"):
             with self.subTest(replacement=replacement):
-                changed = readme.replace(original, replacement, 1)
-                self.assertNotEqual(changed, readme)
+                self.assertNotEqual(replacement, line)
                 with self.assertRaises(AssertionError):
-                    self.assert_compatibility_table(changed)
+                    self.assert_compatibility_table(readme[:start] + replacement + readme[end:])
+
+    def test_broken_walkthrough_fails(self):
+        readme = (ROOT / "starter/README.md").read_text()
+        changed, count = re.subn(r"^## Session starter$", "## Session example", readme, flags=re.M)
+        self.assertEqual(count, 1, "expected one session walkthrough heading")
+        with self.assertRaises(AssertionError):
+            self.assert_compatibility_table(changed)
 
     def test_swapped_library_targets_fail(self):
         readme = (ROOT / "starter/README.md").read_text()
+        section = self.compatibility_section(readme)
+        body = section.group(1)
         first = f"[{SessionStarterTests.revision[:7]}]({GIT}/tree/{SessionStarterTests.revision})"
         second = f"[{IdentityStarterTests.revision[:7]}]({GIT}/tree/{IdentityStarterTests.revision})"
-        swapped = readme.replace(first, "SWAP").replace(second, first).replace("SWAP", second)
-        self.assertNotEqual(swapped, readme)
+        self.assertEqual(body.count(first), 1, "expected one session pin")
+        self.assertEqual(body.count(second), 1, "expected one identity pin")
+        swapped = body.replace(first, "SWAP").replace(second, first).replace("SWAP", second)
         with self.assertRaises(AssertionError):
-            self.assert_compatibility_table(swapped)
+            self.assert_compatibility_table(readme[:section.start(1)] + swapped + readme[section.end(1):])
 
 
 if __name__ == "__main__":
