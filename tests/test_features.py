@@ -92,6 +92,7 @@ fn one() -> Script { Script::new([notice()]).with_step_numbers() }
 
 #[test] fn unfinished() { one().finish(); } // unfinished
 #[test] fn returned() { one().run(|_| ()); } // returned
+#[test] fn skipped() { one().run_step(|_| ()); } // skipped
 #[test] fn extra() { let _ = Script::new([]).info(c"notice"); } // extra
 #[test] fn user() { let _ = one().acquire_user(None); } // user
 #[test] fn style() { let _ = one().error(c"notice"); } // style
@@ -115,7 +116,7 @@ fn policy(sink: &mut impl DisplaySink) {
             output = self.cargo("test", "--lib", status=101)
         sites = {code.split(" // ")[1]: line for line, code in enumerate(source.splitlines(), 1)
                  if " // " in code}
-        self.assertEqual(len(sites), 9)
+        self.assertEqual(len(sites), 10)
         for name, line in sites.items():
             with self.subTest(case=name):
                 self.assertRegex(output, rf"'{name}'.*panicked at src/lib\.rs:{line}:")
