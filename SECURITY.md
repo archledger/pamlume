@@ -53,8 +53,8 @@ authentication, authorization, locality, lockout or fallback decisions.
   `Authentication::authenticate`. `AuthToken` borrows PAM-owned bytes without
   making library-owned copies or promising physical memory erasure. Callers
   must protect any copies they make and keep secrets, identifiers, untrusted
-  text and line breaks out of `info()`, `error()`, `warning()`, panic payloads
-  and PAM environment variables.
+  text and line breaks out of `info()`, `error()`, `warning()`,
+  `log_diagnostic()`, panic payloads and PAM environment variables.
 - **Password changes.** Only `Password::change_token` can borrow
   `PasswordAccess`. Read the previous value in either phase, acquire it
   only during preliminary checks, and access the proposed replacement
