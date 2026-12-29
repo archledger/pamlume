@@ -68,6 +68,11 @@ For the v0.2.0 preview, copy the fixture from the pinned source.
 both setups require a development pin containing `Script::new_with_display_text`.
 [Set up either style of test](testing.md#script-ordered-interactions).
 
+To [check selected messages](testing.md#check-selected-messages), use a development
+pin or copied fixture containing `Expectation` and `Script::from_expectations`.
+The scripted starter still pins `b054716`, which lacks both. Existing exhaustive
+matches on `Step` still compile.
+
 Development pins with `Script::run` support [automatic completion checks](testing.md#check-for-skipped-steps-on-early-returns).
 Existing `finish()` calls still work. If an extension trait defines `run`,
 the inherent method can shadow it when you update the dependency or the

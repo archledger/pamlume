@@ -99,7 +99,7 @@ pamlume = { git = "https://github.com/archledger/pamlume", rev = "VERIFIED_FULL_
 pamlume = { git = "https://github.com/archledger/pamlume", rev = "VERIFIED_FULL_SHA", features = ["test-support"] }
 ```
 
-In either example, replace the entire `pub mod script { ... }` block
+In each example, replace the entire `pub mod script { ... }` block
 with this import. Keep the other imports. If you renamed the dependency,
 replace `pamlume` in both places. No fixture file is needed.
 
@@ -263,7 +263,7 @@ retry as `extra operation in run_step at step 2`.
 
 Choose a development pin with `Script::new_with_display_text` in
 `tests/support/script.rs`. The current scripted starter pin
-`b05471647a2232ff06f22e87d39493bc4b68d6cd` supports both examples with
+`b05471647a2232ff06f22e87d39493bc4b68d6cd` supports the first two examples with
 explicit `finish()` calls, as do four earlier pins.
 `7cf69e0e3254ef47f7e662e7b65081d8578fa8a0` supports caller tracking but
 predates `run_step`.
@@ -304,6 +304,40 @@ Too few or too many texts panic at construction. Swapping these notices
 causes `unexpected operation` even though both use `info`. The script
 checks the exact bytes submitted to the sink on silent, pending and
 failed calls too. Even `Accepted` cannot prove anyone saw a message.
+
+### Check selected messages
+
+Use `Script::from_expectations` when only some messages need exact wording.
+Pair each required text with its result. Wrap other operations in
+`Expectation::Step` to check the display style or the exact username prompt.
+Here the progress text can vary, but the final notice must say `Done`.
+
+Pin a development commit containing `Expectation` and `Script::from_expectations`.
+The scripted starter pin `b054716` predates both. Save this test as
+`tests/mixed.rs` with the same feature import or copied fixture. Run
+`cargo test --locked --offline --test mixed` and expect one passing test.
+
+```rust,test_harness
+pub mod script {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/support/script.rs"
+    ));
+}
+use pamlume::{DisplaySink, MessageOutcome::Accepted};
+use script::{Expectation, Script, Step};
+
+#[test]
+fn checks_only_the_final_notice_text() {
+    let mut notices = Script::from_expectations([
+        Expectation::Step(Step::Info(Ok(Accepted))),
+        Expectation::Info(c"Done", Ok(Accepted)),
+    ]);
+    assert_eq!(notices.info(c"Checking 2 items"), Ok(Accepted));
+    assert_eq!(notices.info(c"Done"), Ok(Accepted));
+    notices.finish();
+}
+```
 
 The fixture never logs arguments. Use synthetic values for all prompts and
 scripted results. These tests exercise policy decisions without credentials

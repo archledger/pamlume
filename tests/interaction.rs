@@ -14,9 +14,9 @@ mod decision;
 mod script;
 use decision::decide;
 #[cfg(feature = "test-support")]
-use pamlume::test_support::{Script, Step};
+use pamlume::test_support::{Expectation, Script, Step};
 #[cfg(not(feature = "test-support"))]
-use script::{Script, Step};
+use script::{Expectation, Script, Step};
 
 #[test]
 fn same_decision_for_script_and_guest() {
@@ -533,4 +533,64 @@ fn run_step_preserves_immediate_panics() {
     assert_script_panic("extra operation", || {
         let _ = Script::new([]).run_step(|sink| sink.info(c"notice"));
     });
+}
+
+#[test]
+fn inline_expectations_mix_text_checks_across_resumption() {
+    let prompt = Some(c"Name: ");
+    Script::from_expectations([
+        Expectation::Step(Step::Info(Ok(MessageOutcome::Accepted))),
+        Expectation::Step(Step::User(prompt, Ok(Name(c"probe".to_owned())))),
+        Expectation::Info(c"\xff", Ok(MessageOutcome::Pending)),
+        Expectation::Info(c"\xff", Ok(MessageOutcome::Accepted)),
+        Expectation::Step(Step::Error(Ok(MessageOutcome::Silent))),
+        Expectation::Error(c"", Err(Error::UnknownStatus(97))),
+    ])
+    .run(|script| {
+        assert_eq!(script.info(c"progress"), Ok(MessageOutcome::Accepted));
+        assert_eq!(decide(script, prompt, c"probe"), Status::PERM_DENIED);
+        let notify = |sink: &mut Script| sink.info(c"\xff");
+        assert_eq!(script.run_step(notify), Ok(MessageOutcome::Pending));
+        assert_eq!(script.run_step(notify), Ok(MessageOutcome::Accepted));
+        assert_eq!(script.error(c"warning"), Ok(MessageOutcome::Silent));
+        assert_eq!(script.error(c""), Err(Error::UnknownStatus(97)));
+    });
+}
+
+#[test]
+fn inline_expectations_check_arguments_before_returning_results() {
+    assert_script_panic("unexpected operation", || {
+        let mut script =
+            Script::from_expectations([Expectation::Info(c"\xff", Ok(MessageOutcome::Pending))]);
+        let _ = script.info(c"\xfe");
+    });
+    assert_script_panic("unexpected operation", || {
+        let mut script =
+            Script::from_expectations([Expectation::Error(c"", Ok(MessageOutcome::Silent))]);
+        let _ = script.error(c"other");
+    });
+    assert_script_panic("unexpected operation at step 2", || {
+        let mut script = Script::from_expectations([
+            Expectation::Step(Step::Info(Ok(MessageOutcome::Accepted))),
+            Expectation::Error(c"expected", Err(Error::UnknownStatus(97))),
+        ])
+        .with_step_numbers();
+        assert_eq!(script.info(c"progress"), Ok(MessageOutcome::Accepted));
+        let _ = script.error(c"submitted");
+    });
+    assert_script_panic("unexpected operation", || {
+        let mut script =
+            Script::from_expectations([Expectation::Error(c"same", Ok(MessageOutcome::Accepted))]);
+        let _ = script.info(c"same");
+    });
+    assert_script_panic("unexpected operation", || {
+        let mut script =
+            Script::from_expectations([Expectation::Step(Step::User(Some(c"Name: "), Ok(Silent)))]);
+        let _ = script.acquire_user(None);
+    });
+}
+
+#[test]
+fn empty_expectations_require_no_calls() {
+    Script::from_expectations([]).finish();
 }
