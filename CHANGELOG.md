@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- [Script failures](docs/testing.md#locate-a-failed-step) now point to the
+  direct call in your test or policy.
 - The scripted starter's [pending notice test](starter/README.md#replay-a-pending-notice)
   now reports which step failed if you skip a resume or change the notice.
 - Add `Script::with_step_numbers` to [locate a failed step](docs/testing.md#locate-a-failed-step)

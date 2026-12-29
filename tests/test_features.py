@@ -83,6 +83,42 @@ fixture = {{ {dependency}{options} }}
             sources[target] = imports + body
         self.check_dev_features(sources)
 
+    def test_script_panics_point_to_consumer_calls(self):
+        self.manifest("2021", dev=True)
+        source = """
+use fixture::{DisplaySink, UserSource, MessageOutcome::Accepted, test_support::{Script, Step}};
+fn notice() -> Step { Step::Info(Ok(Accepted)) }
+fn one() -> Script { Script::new([notice()]).with_step_numbers() }
+
+#[test] fn unfinished() { one().finish(); } // unfinished
+#[test] fn returned() { one().run(|_| ()); } // returned
+#[test] fn extra() { let _ = Script::new([]).info(c"notice"); } // extra
+#[test] fn user() { let _ = one().acquire_user(None); } // user
+#[test] fn style() { let _ = one().error(c"notice"); } // style
+#[test] fn text() {
+    let mut script = Script::new_with_display_text([notice()], [c"expected"]);
+    let _ = script.info(c"other"); // text
+}
+#[test] fn missing_text() {
+    let _ = Script::new_with_display_text([notice()], []); // missing_text
+}
+#[test] fn extra_text() {
+    let _ = Script::new_with_display_text([], [c"extra"]); // extra_text
+}
+fn policy(sink: &mut impl DisplaySink) {
+    let _ = sink.error(c"notice"); // generic
+}
+#[test] fn generic() { one().run(policy); }
+"""
+        self.lib.write_text(source)
+        output = self.cargo("test", "--lib", status=101)
+        sites = {code.split(" // ")[1]: line for line, code in enumerate(source.splitlines(), 1)
+                 if " // " in code}
+        self.assertEqual(len(sites), 9)
+        for name, line in sites.items():
+            with self.subTest(case=name):
+                self.assertRegex(output, rf"'{name}'.*panicked at src/lib\.rs:{line}:")
+
     def test_client_reply_in_both_editions(self):
         guide = (ROOT / "docs/client-consumer.md").read_text()
         examples = re.findall(r"^```rust,test_harness\n(.*?)^```$", guide, re.M | re.S)

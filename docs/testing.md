@@ -226,6 +226,13 @@ the number identifies the attempted call. For a missing operation, it
 identifies the first unused step. Without `with_step_numbers()`, the messages
 stay unchanged.
 
+With a development pin or copied fixture that includes caller tracking,
+Rust reports the line of the failing call even without step numbers.
+For direct, statically dispatched calls, a wrong operation points to the
+user or display call in your policy. A skipped step points to `run` or
+`finish`, and a wrong text count points to `new_with_display_text`.
+Calls through trait objects or function pointers can point inside the fixture.
+
 ### Check exact display text
 
 Choose a development pin with `Script::new_with_display_text` in

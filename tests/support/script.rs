@@ -58,26 +58,23 @@ impl Script {
     /// Construction panics with `missing display text` for too few texts or
     /// `extra display text` for too many. A mismatched display call panics
     /// with `unexpected operation`.
+    #[track_caller]
     pub fn new_with_display_text(
         steps: impl IntoIterator<Item = Step>,
         texts: impl IntoIterator<Item = &'static CStr>,
     ) -> Self {
         let mut texts = texts.into_iter();
-        let steps = steps
-            .into_iter()
-            .map(|step| {
-                let text = match step {
-                    Step::User(..) => None,
-                    Step::Info(_) | Step::Error(_) => {
-                        Some(texts.next().expect("missing display text"))
-                    }
-                };
-                (step, text)
-            })
-            .collect();
+        let mut queue = VecDeque::new();
+        for step in steps {
+            let text = match step {
+                Step::User(..) => None,
+                Step::Info(_) | Step::Error(_) => Some(texts.next().expect("missing display text")),
+            };
+            queue.push_back((step, text));
+        }
         assert!(texts.next().is_none(), "extra display text");
         Self {
-            steps,
+            steps: queue,
             calls: 0,
             step_numbers: false,
         }
@@ -115,11 +112,13 @@ impl Script {
         std::panic::panic_any(message);
     }
 
+    #[track_caller]
     fn next(&mut self) -> (Step, Option<&'static CStr>) {
         self.calls += 1;
-        self.steps
-            .pop_front()
-            .unwrap_or_else(|| self.fail("extra operation", self.calls))
+        match self.steps.pop_front() {
+            Some(step) => step,
+            None => self.fail("extra operation", self.calls),
+        }
     }
 
     /// Returns the number of user and display calls attempted so far.
@@ -150,6 +149,7 @@ impl Script {
     /// let outcome = script.run(|sink| sink.info(c"notice"));
     /// assert_eq!(outcome, Ok(MessageOutcome::Accepted));
     /// ```
+    #[track_caller]
     pub fn run<T>(mut self, policy: impl FnOnce(&mut Self) -> T) -> T {
         let result = policy(&mut self);
         self.finish();
@@ -161,6 +161,7 @@ impl Script {
     /// # Panics
     ///
     /// Panics with `missing operation` if any steps remain.
+    #[track_caller]
     pub fn finish(self) {
         if !self.steps.is_empty() {
             self.fail("missing operation", self.calls + 1);
@@ -169,6 +170,7 @@ impl Script {
 }
 
 impl UserSource for Script {
+    #[track_caller]
     fn acquire_user(&mut self, prompt: Option<&CStr>) -> Result<UserAcquisition, Error> {
         match self.next() {
             (Step::User(expected, outcome), _) if prompt == expected => outcome,
@@ -178,6 +180,7 @@ impl UserSource for Script {
 }
 
 impl DisplaySink for Script {
+    #[track_caller]
     fn info(&mut self, message: &CStr) -> Result<MessageOutcome, Error> {
         match self.next() {
             (Step::Info(outcome), text) if text.is_none_or(|expected| message == expected) => {
@@ -187,6 +190,7 @@ impl DisplaySink for Script {
         }
     }
 
+    #[track_caller]
     fn error(&mut self, message: &CStr) -> Result<MessageOutcome, Error> {
         match self.next() {
             (Step::Error(outcome), text) if text.is_none_or(|expected| message == expected) => {
