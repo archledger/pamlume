@@ -105,10 +105,9 @@ Closing always returns `IGNORE`. Neither policy grants access.
 
 With the [Linux prerequisites above](#start-a-rust-module), run this from
 a verified development checkout where both `rev` values in
-`starter/scripted/Cargo.toml.in` start with `b054716` and the pending tests
-in `starter/scripted/src/lib.rs` use `script.run_step`. The generator at
-`b054716` itself still pins `7cf69e0`, which lacks `run_step`.
-Previously generated projects keep their original files.
+`starter/scripted/Cargo.toml.in` start with `506550e`. The generator at
+`506550e` still pins `b054716`, which supports `run_step` but predates
+`from_expectations`. Previously generated projects keep their original files.
 [Updating the Git pin](#update-the-git-pin) alone leaves the tests unchanged.
 Never install or load the module.
 
@@ -127,7 +126,7 @@ If the fetch fails, run `cd ../pam-scripted` from the checkout. Retry
 `cargo fetch --locked`, then run the two offline commands above.
 
 Expect `7 passed`. The tests call the policy directly without starting a PAM
-transaction. Only the test module imports `Script` and `Step`.
+transaction. Only the test module imports `Expectation`, `Script` and `Step`.
 
 ### Replay a pending notice
 
@@ -145,8 +144,9 @@ Each invocation requests `info(c"Demo access is unavailable.")` once.
 The first two requests return `Pending`, so the policy returns `INCOMPLETE`
 each time. The test explicitly resumes with the same script, argument and
 operation. The third request returns `Accepted`, which yields `AUTH_ERR`,
-as would `Silent`. The script checks the exact bytes requested. Even
-`Accepted` cannot confirm that anyone saw the notice.
+as would `Silent`. Even `Accepted` cannot confirm that anyone saw the notice.
+In the call to `Script::from_expectations`, each `Expectation::Info` pairs
+the exact notice bytes with the result for that invocation.
 
 This test uses `.with_step_numbers()`. The first request is step 1.
 Each retry after `Pending` counts as another step, even for the same notice.
@@ -162,7 +162,7 @@ refer to the generated file with just that edit.
    `assert_eq!(script.run_step(notify), Status::AUTH_ERR);`.
    Keep all three steps and expected messages. Rerun the focused test above.
    Expect `missing operation at step 3`. The panic points to `script.run`
-   at `src/lib.rs:70`, where the script checks for unused steps after the
+   at `src/lib.rs:68`, where the script checks for unused steps after the
    closure returns. Look inside the closure for the skipped resume.
    Restore the assertion and rerun for `1 passed`.
 2. Remove the final period from the notice passed to `source.info` in
@@ -185,7 +185,7 @@ refer to the generated file with just that edit.
    Rerun the focused test. Both requests match and return `Pending`, so
    the closure still returns `INCOMPLETE`. Expect
    `extra operation in run_step at step 2` at the first `script.run_step`
-   (`src/lib.rs:75` after the edit). The second request should have waited
+   (`src/lib.rs:73` after the edit). The second request should have waited
    for the next invocation. Restore the original line
    `let notify = |script: &mut Script| authentication_status(script, &[c"notice"]);`
    and rerun for `1 passed`.
@@ -426,8 +426,8 @@ Each project's only Cargo dependency is Pamlume. The session starter pins
 and the identity starter pins
 [`ac3050b7e1f3cfed506d99e37c9b50b4f9445063`](https://github.com/archledger/pamlume/tree/ac3050b7e1f3cfed506d99e37c9b50b4f9445063)
 for `requesting_user()`. The scripted starter pins
-[`b05471647a2232ff06f22e87d39493bc4b68d6cd`](https://github.com/archledger/pamlume/tree/b05471647a2232ff06f22e87d39493bc4b68d6cd)
-for `Script::run_step` in `test-support`. The
+[`506550e75a38589a8e2a4fdefff53818f54e900e`](https://github.com/archledger/pamlume/tree/506550e75a38589a8e2a4fdefff53818f54e900e)
+for `Script::from_expectations` in `test-support`. The
 [client starter](#client-starter) and
 [password phase starter](#password-phase-starter) list their pins above.
 Pamlume itself has no Cargo dependencies. All five

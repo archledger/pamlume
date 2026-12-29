@@ -58,8 +58,9 @@ instead. Use `DisplaySink` separately for code that sends notices or errors.
 
 For the [scripted authentication starter](../starter/README.md#scripted-authentication-starter),
 use a verified checkout where both `rev` values in
-`starter/scripted/Cargo.toml.in` start with `b054716`. The generator at
-`b054716` itself still uses the earlier pin `7cf69e0`.
+`starter/scripted/Cargo.toml.in` start with `506550e`. The generator at
+`506550e` still pins `b054716`, which has `run_step` but lacks
+`from_expectations`. Updating an existing project’s pin leaves its tests unchanged.
 Run `sh starter/create.sh --scripted ../pam-scripted`.
 In `../pam-scripted`, run `cargo fetch --locked`, then
 `cargo test --lib --locked --offline`.
@@ -72,7 +73,8 @@ session, identity and password use no features and scripted uses only
 To replay just the pending notice, run
 `cargo test --lib --locked --offline -- --exact tests::pending_notice_waits_for_each_resume`.
 Check for that test name and `1 passed`. The test passes `notice` directly
-to the policy and checks the same message on each manual resume.
+to the policy. Each `Expectation::Info` pairs the expected notice text
+with the result for that invocation.
 [Replay a pending notice](../starter/README.md#replay-a-pending-notice)
 to see how a skipped resume at step 3 points to `script.run`, a changed
 notice at step 1 points to `source.info` and a premature retry at step 2
@@ -262,7 +264,7 @@ retry as `extra operation in run_step at step 2`.
 ### Check exact display text
 
 Choose a development pin with `Script::new_with_display_text` in
-`tests/support/script.rs`. The current scripted starter pin
+`tests/support/script.rs`. The earlier scripted starter pin
 `b05471647a2232ff06f22e87d39493bc4b68d6cd` supports the first two examples with
 explicit `finish()` calls, as do four earlier pins.
 `7cf69e0e3254ef47f7e662e7b65081d8578fa8a0` supports caller tracking but
@@ -313,7 +315,7 @@ Pair each required text with its result. Wrap other operations in
 Here the progress text can vary, but the final notice must say `Done`.
 
 Pin a development commit containing `Expectation` and `Script::from_expectations`.
-The scripted starter pin `b054716` predates both. Save this test as
+The current scripted starter pin `506550e` includes both. Save this test as
 `tests/mixed.rs` with the same feature import or copied fixture. Run
 `cargo test --locked --offline --test mixed` and expect one passing test.
 

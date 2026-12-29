@@ -50,7 +50,7 @@ export_module!(ScriptedDemo: Authentication);
 mod tests {
     use super::{authentication_status, credential_status};
     use pamlume::{
-        test_support::{Script, Step},
+        test_support::{Expectation, Script, Step},
         CredentialOperation::*,
         Error, MessageOutcome, Status,
         UserAcquisition::{Name, Pending, Silent},
@@ -58,14 +58,12 @@ mod tests {
 
     #[test]
     fn pending_notice_waits_for_each_resume() {
-        let script = Script::new_with_display_text(
-            [
-                Step::Info(Ok(MessageOutcome::Pending)),
-                Step::Info(Ok(MessageOutcome::Pending)),
-                Step::Info(Ok(MessageOutcome::Accepted)),
-            ],
-            [c"Demo access is unavailable."; 3],
-        )
+        let notice = c"Demo access is unavailable.";
+        let script = Script::from_expectations([
+            Expectation::Info(notice, Ok(MessageOutcome::Pending)),
+            Expectation::Info(notice, Ok(MessageOutcome::Pending)),
+            Expectation::Info(notice, Ok(MessageOutcome::Accepted)),
+        ])
         .with_step_numbers();
         script.run(|script| {
             let notify = |script: &mut Script| authentication_status(script, &[c"notice"]);
@@ -84,10 +82,10 @@ mod tests {
             (Err(Error::Pam(Status::CONV_ERR)), Status::SERVICE_ERR),
             (Err(Error::UnknownStatus(99)), Status::SERVICE_ERR),
         ] {
-            let script = Script::new_with_display_text(
-                [Step::Info(result)],
-                [c"Demo access is unavailable."],
-            );
+            let script = Script::from_expectations([Expectation::Info(
+                c"Demo access is unavailable.",
+                result,
+            )]);
             let status = script.run(|script| authentication_status(script, &[c"notice"]));
             assert_eq!(status, expected);
         }
