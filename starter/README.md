@@ -1,22 +1,33 @@
 # Start a Rust module
 
-Writing an application? [Test a client conversation](#client-starter) in
-a standalone Rust binary.
-
-For modules, choose the default [session starter](#session-starter) for a rule based on
-module arguments, the [account and session starter](#account-and-session-starter)
-for target and requester names, the [scripted authentication starter](#scripted-authentication-starter)
-for a resumable username request or notice, or the
-[password phase starter](#password-phase-starter) to test phase flags.
-Each creates a standalone
-Linux-PAM `cdylib` for synthetic tests. Never install or load these modules,
-change PAM policy or supply credentials.
+Choose a module starter for a standalone Linux-PAM `cdylib` or choose the
+client starter for a standalone Rust binary. Use synthetic inputs only.
+Never install or load these modules, change PAM policy or supply credentials.
+The default module tests a rule based on session arguments. Use identity for
+target and requester names, scripted for resumable username requests or
+notices, and password for phase flags. The client tests a conversation.
 
 For all five starters, use an unprivileged shell on Linux with Git,
 Rust 1.88.0 or later, Cargo,
 a C linker and the Linux-PAM development headers and library (`libpam.so`).
 Start at the root of a
 [clean, verified GitHub checkout](../docs/choosing-a-revision.md#pin-a-development-commit).
+
+## Starter compatibility
+
+Run the generator from the verified checkout above. Each generated project
+fetches its own Pamlume library revision. Follow the mode link for instructions
+or open the revision link to copy the full 40-character hash from its URL.
+All five development pins share version `0.2.0` with the GPL-3.0-or-later
+preview. The feature columns show the Pamlume features active in each build.
+
+| Generator mode | Library revision | Library license | Normal build | Tests | Required capability |
+| --- | --- | --- | --- | --- | --- |
+| [Session (default)](#session-starter) | [e2957b9](https://github.com/archledger/pamlume/tree/e2957b9d746d04855aac106c14a64b1ea13499d8) | [MIT OR Apache-2.0](../README.md#license) | none | none | session arguments |
+| [Account and session (`--identity`)](#account-and-session-starter) | [ac3050b](https://github.com/archledger/pamlume/tree/ac3050b7e1f3cfed506d99e37c9b50b4f9445063) | [MIT OR Apache-2.0](../README.md#license) | none | none | `requesting_user` |
+| [Authentication (`--scripted`)](#scripted-authentication-starter) | [506550e](https://github.com/archledger/pamlume/tree/506550e75a38589a8e2a4fdefff53818f54e900e) | [MIT OR Apache-2.0](../README.md#license) | none | `test-support` | `Script::from_expectations` |
+| [Password (`--password`)](#password-phase-starter) | [7815219](https://github.com/archledger/pamlume/tree/78152192c78c050b96e2e66783ba886fb034e2cb) | [MIT OR Apache-2.0](../README.md#license) | none | none | `PasswordFlags::phase` |
+| [Client (`--client`)](#client-starter) | [f6af637](https://github.com/archledger/pamlume/tree/f6af637c413d9f0094b2f93bcae9a4c5481d11c4) | [MIT OR Apache-2.0](../README.md#license) | `client` | `client`, `test-support` | `client::assert_auth_reply` |
 
 ## Generator help
 
@@ -200,10 +211,8 @@ reinitialize and refresh return `CRED_UNAVAIL`. No path grants access.
 ## Password phase starter
 
 With the [Linux prerequisites above](#start-a-rust-module), start at the
-root of a verified checkout that supports `--password`. The generated
-project pins Pamlume to
-[`78152192c78c050b96e2e66783ba886fb034e2cb`](https://github.com/archledger/pamlume/tree/78152192c78c050b96e2e66783ba886fb034e2cb).
-That earlier commit supplies the library and lacks the generator flag.
+root of a verified checkout that supports `--password`. The library revision in the
+[compatibility table](#starter-compatibility) predates that generator flag.
 
 ```sh
 (
@@ -251,8 +260,8 @@ to run one example in place. To edit and test your own `Conversation`
 handler, generate a separate application with the
 [Linux prerequisites above](#start-a-rust-module). Use a verified development
 checkout with the updated client template. Check that both `rev` values in
-`starter/client/Cargo.toml.in` match
-[`f6af637c413d9f0094b2f93bcae9a4c5481d11c4`](https://github.com/archledger/pamlume/tree/f6af637c413d9f0094b2f93bcae9a4c5481d11c4).
+`starter/client/Cargo.toml.in` match the client revision in the
+[compatibility table](#starter-compatibility).
 That library commit itself still generates a starter with an older pin,
 even though it already imports `assert_auth_reply`.
 
@@ -260,7 +269,7 @@ The demo enables only the experimental `client` feature in `[dependencies]`.
 Tests add `test-support` through `[dev-dependencies]`. Previously generated
 projects keep their original files. If your tests already use
 `assert_auth_reply`, you can update the library by setting both `rev` values
-in `Cargo.toml` to the same verified full hash above. Run
+in `Cargo.toml` to the full client hash from the [compatibility table](#starter-compatibility). Run
 `cargo update -p pamlume` from your project directory and review
 `Cargo.lock` before using `--locked`.
 
@@ -421,18 +430,9 @@ Python and pass the generated module path and the same groups.
 
 ## Update the Git pin
 
-Each project's only Cargo dependency is Pamlume. The session starter pins
-[`e2957b9d746d04855aac106c14a64b1ea13499d8`](https://github.com/archledger/pamlume/tree/e2957b9d746d04855aac106c14a64b1ea13499d8)
-and the identity starter pins
-[`ac3050b7e1f3cfed506d99e37c9b50b4f9445063`](https://github.com/archledger/pamlume/tree/ac3050b7e1f3cfed506d99e37c9b50b4f9445063)
-for `requesting_user()`. The scripted starter pins
-[`506550e75a38589a8e2a4fdefff53818f54e900e`](https://github.com/archledger/pamlume/tree/506550e75a38589a8e2a4fdefff53818f54e900e)
-for `Script::from_expectations` in `test-support`. The
-[client starter](#client-starter) and
-[password phase starter](#password-phase-starter) list their pins above.
-Pamlume itself has no Cargo dependencies. All five
-development commits offer MIT or Apache-2.0 and share version `0.2.0`
-with the GPL-3.0-or-later preview. All are for synthetic tests only.
+Each project's only Cargo dependency is Pamlume. Pamlume itself has no Cargo
+dependencies. Find the current templates' library revisions in the
+[compatibility table](#starter-compatibility).
 
 To switch commits,
 [verify the new revision and license](../docs/choosing-a-revision.md#pin-a-development-commit).

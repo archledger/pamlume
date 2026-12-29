@@ -275,5 +275,72 @@ class PasswordStarterTests(SessionStarterTests):
     source = templates / "src/lib.rs"
 
 
+class CompatibilityTableTests(unittest.TestCase):
+    starters = (
+        (SessionStarterTests, "Session", "session-starter", "session arguments"),
+        (IdentityStarterTests, "Account and session", "account-and-session-starter", "requesting_user"),
+        (ScriptedStarterTests, "Authentication", "scripted-authentication-starter", "Script::from_expectations"),
+        (PasswordStarterTests, "Password", "password-phase-starter", "PasswordFlags::phase"),
+        (ClientStarterTests, "Client", "client-starter", "client::assert_auth_reply"),
+    )
+
+    def assert_compatibility_table(self, readme):
+        heading = "## Starter compatibility"
+        self.assertTrue(heading in readme, "missing starter compatibility section")
+        section = readme.split(heading, 1)[1].split("\n## ", 1)[0]
+        blocks = re.findall(r"(?:^\|[^\n]*(?:\n|$))+", section, re.MULTILINE)
+        self.assertEqual(len(blocks), 1, "expected one contiguous compatibility table")
+        rows = blocks[0].splitlines()
+        self.assertEqual(len(rows), 2 + len(self.starters))
+        self.assertRegex(rows[1], r"^(?:\| *:?-{3,}:? *){6}\|$")
+        header = [cell.strip() for cell in rows[0].strip("|").split("|")]
+        self.assertEqual(header, [
+            "Generator mode", "Library revision", "Library license",
+            "Normal build", "Tests", "Required capability",
+        ])
+        headings = {line.lower().replace(" ", "-") for line in re.findall(r"^## (.+)$", readme, re.M)}
+        expected = []
+        for starter, name, anchor, capability in self.starters:
+            self.assertIn(anchor, headings)
+            mode = f"`{starter.flags[0]}`" if starter.flags else "default"
+            rev = starter.revision
+            build = ", ".join(f"`{f}`" for f in starter.features) or "none"
+            tests = ", ".join(f"`{f}`" for f in (*starter.features, *starter.dev_features)) or "none"
+            expected.append([
+                f"[{name} ({mode})](#{anchor})",
+                f"[{rev[:7]}]({GIT}/tree/{rev})",
+                "[MIT OR Apache-2.0](../README.md#license)",
+                build, tests, f"`{capability}`" if starter.flags else capability,
+            ])
+        actual = [[cell.strip() for cell in row.strip("|").split("|")] for row in rows[2:]]
+        self.assertCountEqual(actual, expected)
+
+    def test_documented_compatibility(self):
+        self.assert_compatibility_table((ROOT / "starter/README.md").read_text())
+
+    def test_broken_table_or_walkthrough_fails(self):
+        readme = (ROOT / "starter/README.md").read_text()
+        delimiter = "| --- " * 6 + "|"
+        for original, replacement in (
+            (delimiter, "| --- " * 5 + "|"),
+            (delimiter, delimiter + "\n"),
+            ("## Session starter", "## Session example"),
+        ):
+            with self.subTest(replacement=replacement):
+                changed = readme.replace(original, replacement, 1)
+                self.assertNotEqual(changed, readme)
+                with self.assertRaises(AssertionError):
+                    self.assert_compatibility_table(changed)
+
+    def test_swapped_library_targets_fail(self):
+        readme = (ROOT / "starter/README.md").read_text()
+        first = f"[{SessionStarterTests.revision[:7]}]({GIT}/tree/{SessionStarterTests.revision})"
+        second = f"[{IdentityStarterTests.revision[:7]}]({GIT}/tree/{IdentityStarterTests.revision})"
+        swapped = readme.replace(first, "SWAP").replace(second, first).replace("SWAP", second)
+        self.assertNotEqual(swapped, readme)
+        with self.assertRaises(AssertionError):
+            self.assert_compatibility_table(swapped)
+
+
 if __name__ == "__main__":
     unittest.main()
