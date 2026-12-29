@@ -123,6 +123,7 @@ jobs:
             export CARGO_TARGET_DIR="$RUNNER_TEMP/$starter-target"
             cargo fetch --locked
             export CARGO_NET_OFFLINE=true
+            python3 -I -B "$GITHUB_WORKSPACE/tests/check_starter_pin.py" "$starter"
             cargo fmt --all -- --check
             cargo clippy --all-targets --locked --offline -- -D warnings -D missing_docs
             python3 -I -B "$feature_checker" "$starter"
@@ -148,6 +149,7 @@ jobs:
           export CARGO_TARGET_DIR="$RUNNER_TEMP/client-target"
           cargo fetch --locked
           export CARGO_NET_OFFLINE=true
+          python3 -I -B "$GITHUB_WORKSPACE/tests/check_starter_pin.py" client
           cargo fmt --all -- --check
           cargo clippy --all-targets --locked --offline -- -D warnings -D missing_docs
           python3 -I -B "$feature_checker" client
