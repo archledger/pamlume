@@ -1,9 +1,46 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Synthetic inputs only. Never store or print the caller's arguments.
 
-use pamlume::{DisplaySink, Error, MessageOutcome, UserAcquisition, UserSource};
+use pamlume::{DisplaySink, Error, Message, MessageOutcome, UserAcquisition, UserSource};
 use std::collections::VecDeque;
 use std::ffi::CStr;
+
+/// Compares the styles and exact text bytes of two synthetic message batches in order.
+///
+/// # Panics
+///
+/// Reports unequal counts or the one-based position of the first style or text
+/// difference. Message contents are omitted.
+///
+/// ```
+/// use pamlume::{test_support::assert_messages, Message};
+///
+/// let prompt = c"Label?".to_owned();
+/// let actual = [Message::Info(c"Ready"), Message::EchoOn(&prompt)];
+/// assert_messages(&actual, &[Message::Info(c"Ready"), Message::EchoOn(c"Label?")]);
+/// ```
+#[track_caller]
+pub fn assert_messages(actual: &[Message<'_>], expected: &[Message<'_>]) {
+    if actual.len() != expected.len() {
+        panic!(
+            "wrong message count (expected {}, got {})",
+            expected.len(),
+            actual.len()
+        );
+    }
+    for (index, pair) in actual.iter().zip(expected).enumerate() {
+        let (actual_text, expected_text) = match pair {
+            (Message::Info(a), Message::Info(b))
+            | (Message::Error(a), Message::Error(b))
+            | (Message::EchoOn(a), Message::EchoOn(b))
+            | (Message::EchoOff(a), Message::EchoOff(b)) => (a, b),
+            _ => panic!("unexpected style at message {}", index + 1),
+        };
+        if actual_text != expected_text {
+            panic!("unexpected text at message {}", index + 1);
+        }
+    }
+}
 
 /// One expected operation and its scripted result. Use only synthetic values.
 pub enum Step {
