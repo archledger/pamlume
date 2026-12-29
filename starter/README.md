@@ -104,11 +104,12 @@ Closing always returns `IGNORE`. Neither policy grants access.
 ## Scripted authentication starter
 
 With the [Linux prerequisites above](#start-a-rust-module), run this from
-a verified development checkout where `starter/scripted/src/lib.rs`
-contains `.with_step_numbers()`. The generated project pins Pamlume to
-`e77c3d8`. The generator at `e77c3d8` itself still pins `130b68d` and
-produces a demo without step numbers. Previously generated projects keep
-their original files. Never install or load the module.
+a verified development checkout where both `rev` values in
+`starter/scripted/Cargo.toml.in` start with `7cf69e0`. This library revision
+reports the failing call and step number. The generator at `7cf69e0` itself
+still pins `e77c3d8`, which reports step numbers but points inside the fixture.
+Previously generated projects keep their original files. To change revisions,
+[update the Git pin](#update-the-git-pin). Never install or load the module.
 
 ```sh
 (
@@ -148,20 +149,23 @@ as would `Silent`. The script checks the exact bytes requested. Even
 
 This test uses `.with_step_numbers()`. The first request is step 1.
 Each retry after `Pending` counts as another step, even for the same notice.
-Try these edits separately in the generated `src/lib.rs`.
+Try these edits separately in the generated `src/lib.rs`. Line numbers below
+refer to the original template and may shift after other edits.
 
 1. Skip the last resume. In `pending_notice_waits_for_each_resume`, comment
    out only the last assertion,
    `assert_eq!(authentication_status(script, args), Status::AUTH_ERR);`.
    Keep all three steps and expected messages. Rerun the focused test above.
-   Expect `missing operation at step 3`. When the closure returns,
-   `Script::run` finds the third step unused. Restore the assertion and
-   rerun for `1 passed`.
+   Expect `missing operation at step 3`. The panic points to `script.run`
+   at `src/lib.rs:70`, where the script checks for unused steps after the
+   closure returns. Look inside the closure for the skipped resume.
+   Restore the assertion and rerun for `1 passed`.
 2. Remove the final period from the notice passed to `source.info` in
    `authentication_status`. Leave the test expectations unchanged. Rerun
-   the focused test and expect `unexpected operation at step 1`. The first
-   request already differs from the expected bytes. The diagnostic omits
-   both strings. Restore the period and rerun for `1 passed`.
+   the focused test and expect `unexpected operation at step 1`. The panic
+   points to `source.info` at `src/lib.rs:14`. The first request already
+   differs from the expected bytes. The diagnostic omits both strings.
+   Restore the period and rerun for `1 passed`.
 
 Every other argument list, including no arguments, requests a username.
 A pending lookup resumes with the same prompt. A name or silent cache miss
@@ -399,8 +403,8 @@ Each project's only Cargo dependency is Pamlume. The session starter pins
 and the identity starter pins
 [`ac3050b7e1f3cfed506d99e37c9b50b4f9445063`](https://github.com/archledger/pamlume/tree/ac3050b7e1f3cfed506d99e37c9b50b4f9445063)
 for `requesting_user()`. The scripted starter pins
-[`e77c3d81c1833fde5fe57e81ebd65174fb131076`](https://github.com/archledger/pamlume/tree/e77c3d81c1833fde5fe57e81ebd65174fb131076)
-for `Script::with_step_numbers` in `test-support`. The
+[`7cf69e0e3254ef47f7e662e7b65081d8578fa8a0`](https://github.com/archledger/pamlume/tree/7cf69e0e3254ef47f7e662e7b65081d8578fa8a0)
+for caller tracking and step numbers in `test-support`. The
 [client starter](#client-starter) and
 [password phase starter](#password-phase-starter) list their pins above.
 Pamlume itself has no Cargo dependencies. All five

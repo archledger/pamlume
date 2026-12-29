@@ -14,7 +14,22 @@ CLIENT_TEST = "tests::answers_only_prompts_in_order"
 NOTICE = "Demo access is unavailable"
 
 
-def check(project, test, stage, diagnostic=None):
+def caller_line(source, call):
+    start = 0
+    end = len(source)
+    if call == "script.run":
+        signature = "fn pending_notice_waits_for_each_resume() {"
+        if source.count(signature) != 1:
+            raise SystemExit(f"expected one {SCRIPTED_TEST} in src/lib.rs")
+        start = source.index(signature)
+        end = source.index("\n    }", start)
+    anchor = call + "("
+    if source.count(anchor, start, end) != 1:
+        raise SystemExit(f"expected one {call} call in the exercise")
+    return source.count("\n", 0, source.index(anchor, start, end)) + 1
+
+
+def check(project, test, stage, diagnostic=None, caller=None):
     client = test == CLIENT_TEST
     command = ["cargo", "test", "--locked", "--offline"]
     if not client:
@@ -68,6 +83,10 @@ def check(project, test, stage, diagnostic=None):
             not in ([diagnostic, *footer], [diagnostic, note, *footer])
         ):
             raise SystemExit(f"{stage} expected one panic with '{diagnostic}'")
+        if not client:
+            number = caller_line((project / "src/lib.rs").read_text(), caller)
+            if not re.search(rf" panicked at src/lib\.rs:{number}:[1-9][0-9]*:$", lines[headers[0]]):
+                raise SystemExit(f"{stage} expected {caller} at src/lib.rs:{number}")
     success = "all 17 client tests" if client else "1 passed"
     print(f"{stage} verified {diagnostic or success}", flush=True)
 
@@ -75,12 +94,19 @@ def check(project, test, stage, diagnostic=None):
 def scripted_exercises():
     last_resume = "assert_eq!(authentication_status(script, args), Status::AUTH_ERR);"
     return [
-        ("Skipped resume", last_resume, "// " + last_resume, "missing operation at step 3"),
+        (
+            "Skipped resume",
+            last_resume,
+            "// " + last_resume,
+            "missing operation at step 3",
+            "script.run",
+        ),
         (
             "Changed notice",
             f'source.info(c"{NOTICE}.")',
             f'source.info(c"{NOTICE}")',
             "unexpected operation at step 1",
+            "source.info",
         ),
     ]
 
@@ -97,6 +123,7 @@ def client_exercises():
             before,
             before.replace('b"den"', 'b"hut"'),
             "unexpected answers (first mismatch at answer 2, message 4)",
+            None,
         ),
     ]
 
@@ -120,7 +147,7 @@ def main():
         original = Path(path).read_text()
         source.write_text(original)
         check(project, test, baseline)
-        for stage, before, after, diagnostic in exercises:
+        for stage, before, after, diagnostic, caller in exercises:
             if original.count(before) != 1:
                 raise SystemExit(f"{stage} expected one edit site in {path}")
             if test == CLIENT_TEST:
@@ -128,7 +155,7 @@ def main():
                 if location not in original:
                     raise SystemExit(f"{stage} expected the edit site in {test}")
             source.write_text(original.replace(before, after))
-            check(project, test, stage, diagnostic)
+            check(project, test, stage, diagnostic, caller)
             source.write_text(original)
             check(project, test, f"{stage} restoration")
 
