@@ -138,8 +138,18 @@ The runtime file `libpam.so.0` alone won't satisfy `-lpam`.
 
 ## Check the maintenance example offline
 
-Run this from the root of a current Pamlume checkout with Cargo's default
-target and output directory. Pamlume v0.1.0 predates the checker.
+If Cargo reports `` no example target named `maintenance` ``, check
+which package you're testing. The generated session starter depends on
+Pamlume, but it's a separate package with no examples. Pamlume v0.1.0
+predates both the example and the export checker.
+
+Change to the root of a current Pamlume checkout containing
+`examples/maintenance.rs`. Run
+`cargo test --example maintenance --locked --offline` to
+[check all three tests](multi-group-testing.md#check-all-three-tests).
+
+To build the example as a shared library (`cdylib`) and check its
+exports, use Cargo's default target and output directory.
 You need Rust 1.88.0 or later, Cargo, a C linker, Linux-PAM development
 files, Python 3.10 or later and GNU `readelf` at `/usr/bin/readelf`.
 Never install or load the example.
