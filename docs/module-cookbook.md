@@ -146,3 +146,6 @@ conversation error (`CONV_ERR`). The first script still has only one call.
 The test explicitly calls the function again with the same prompt. Even
 the expected name gives `PERM_DENIED`. See [scripted policy tests](testing.md)
 for how to check call counts and when a request can safely resume.
+
+For a single session-label prompt, [replay the request and its
+byte reader](testing.md#test-prompt-and-password-decisions) with synthetic input.

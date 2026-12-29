@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- [Replay a pending session-label prompt](docs/testing.md#test-prompt-and-password-decisions)
+  and check its byte reader offline.
 - Use `Script::from_expectations` to [check selected messages](docs/testing.md#check-selected-messages)
   and pair each expected text with its result. The scripted starter now pins
   `506550e` and uses these inline expectations for every notice.
