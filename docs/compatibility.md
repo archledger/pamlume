@@ -70,8 +70,10 @@ both setups require a development pin containing `Script::new_with_display_text`
 
 To [check selected messages](testing.md#check-selected-messages), use a development
 pin or copied fixture containing `Expectation` and `Script::from_expectations`.
-The scripted starter still pins `b054716`, which lacks both. Existing exhaustive
-matches on `Step` still compile.
+The scripted starter pins `506550e` and pairs each expected notice text
+with its result. The generator at `506550e` still pins `b054716`, which predates
+`Expectation` and `Script::from_expectations`. Existing exhaustive matches on
+`Step` still compile.
 
 Development pins with `Script::run` support [automatic completion checks](testing.md#check-for-skipped-steps-on-early-returns).
 Existing `finish()` calls still work. If an extension trait defines `run`,
@@ -81,8 +83,8 @@ keep calling your extension.
 
 To [check one operation per policy call](testing.md#check-one-operation-per-policy-call),
 use a development pin or refresh your fixture from a commit containing
-`Script::run_step`. The current scripted starter pins Pamlume to `b054716`
-for this helper. The generator at `b054716` still pins `7cf69e0`, which lacks
+`Script::run_step`. The earlier scripted starter pin `b054716` includes this helper.
+The generator at `b054716` still pins `7cf69e0`, which lacks
 it. Changing the pin in an existing project leaves its tests unchanged.
 If the helper shadows an extension method, use a qualified call such as
 `MyTrait::run_step(&mut script, policy)`.

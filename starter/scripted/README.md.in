@@ -1,7 +1,8 @@
 # Scripted authentication module
 
 In `src/lib.rs`, edit the notice in `authentication_status` and update both
-scripted tests that expect it. A pending notice returns `INCOMPLETE` so the
+scripted tests that expect it. Each `Expectation::Info` pairs the expected
+notice text with its result. A pending notice returns `INCOMPLETE` so the
 conversation can resume. If `pending_notice_waits_for_each_resume` fails,
 count the first request as step 1 and each retry as a new step.
 For a missing step, look at `script.run` and check the resumes in its closure.
