@@ -1,8 +1,10 @@
 # Choose a Pamlume revision
 
 Check the [license at your Git commit](provenance.md#license-and-dependencies).
-Both published tags and the older snapshots below use GPL-3.0-or-later.
-Cargo version `0.2.0` alone cannot distinguish the preview from development.
+Both published tags and the historical examples below use GPL-3.0-or-later.
+This checkout uses `0.3.0` (unreleased). The [five starters](../starter/README.md#starter-compatibility)
+pin MIT OR Apache-2.0 development commits that share version `0.2.0` with
+the GPL-3.0-or-later preview.
 
 - **Choose MIT or Apache-2.0.** [Pin a development commit](#pin-a-development-commit).
 - **Evaluate the published preview.** Use the

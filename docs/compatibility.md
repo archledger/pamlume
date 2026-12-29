@@ -21,8 +21,9 @@ for synthetic tests only. Verify each
 
 ## Source comparison for the v0.3.0 proposal
 
-The preview and development manifests both say `0.2.0`. Identify the
-source by commit before choosing imports or enabling features.
+This checkout uses `0.3.0` (unreleased). The preview and the development
+snapshot `2191bb2` below both use `0.2.0`. Identify the source by commit
+before choosing imports or enabling features.
 
 | Revision | Module API and test support |
 | --- | --- |
@@ -190,8 +191,9 @@ That check exercises representative Rust policies.
 [grouped export tests](../tests/test_group_exports.py) on Rust 1.88.0 and
 stable. Coverage includes 2021 and 2024 consumers, exhaustive matches,
 renamed imports, invalid registrations and selected group symbols.
-Reserve the guest harness's full negative consumer run and the release
-guide's candidate comparison for R1 after the owner nominates a revision.
+Wait until the owner nominates an exact reviewed revision before running
+the guest harness's full negative consumer tests and following the
+[release procedure for comparing candidates](releasing.md#compare-the-public-interface).
 
 Verify the native ABI and runtime behavior separately.
 [Runtime evidence](support.md) applies
