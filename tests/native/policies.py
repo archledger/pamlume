@@ -59,6 +59,11 @@ def password_attempt(statuses, result, prompts, flags=0, *, resumed=False):
 
 
 SESSION = operation("open_session") + operation("close_session", 0x8000)
+DIAGNOSTICS = [
+    row for receiver in (1, 0) for selector in (204, 205, 206)
+    for row in (f"diagnostic {selector} receiver {receiver}",
+                *operation("authenticate", 0, 6), *operation("authenticate", 32768, 6))
+]
 ACCOUNT = operation("acct_mgmt")
 EXPECTED = {
     "stack-required": ["event pam_sm_acct_mgmt A 0 0 1 6", "event pam_sm_acct_mgmt B 0 0 1 0",
@@ -166,7 +171,7 @@ EXPECTED = {
         "1": [*operation("authenticate", 32768, 9), *operation("authenticate", 0, 6),
               *operation("authenticate", 32769, 9, detail=1), *operation("authenticate", 0, 6),
               *operation("authenticate", 0, 6), *operation("authenticate", 0, 6),
-              *operation("authenticate", 0, 6), "visible 5", "prompts 5"],
+              *operation("authenticate", 0, 6), *DIAGNOSTICS, "visible 5", "prompts 5"],
         "2": [*operation("authenticate", 1, 31, detail=1), *operation("authenticate", 1, 6, detail=1),
               "visible 1", "prompts 2"],
         "3": [*operation("authenticate", 0, 31), "visible 1", "prompts 1"],
