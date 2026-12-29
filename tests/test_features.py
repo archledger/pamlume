@@ -74,11 +74,11 @@ fixture = {{ {dependency}{options} }}
 
     def test_dev_feature_in_both_editions(self):
         guide = (ROOT / "docs/testing.md").read_text()
-        example, display = re.findall(r"^```rust,test_harness\n(.*?)^```$", guide, re.M | re.S)
+        example, display, mixed = re.findall(r"^```rust,test_harness\n(.*?)^```$", guide, re.M | re.S)
         feature = guide.split("### Use the development feature\n", 1)[1].split("\n### ", 1)[0]
         imports, = re.findall(r"^```text\n(.*?)^```$", feature, re.M | re.S)
         sources = {}
-        for target, source in (("downstream", example), ("display", display)):
+        for target, source in (("downstream", example), ("display", display), ("mixed", mixed)):
             _, body = source.split("\n}\n", 1)
             sources[target] = imports + body
         self.check_dev_features(sources)

@@ -15,6 +15,17 @@ pub enum Step {
     Error(Result<MessageOutcome, Error>),
 }
 
+/// One synthetic operation for [`Script::from_expectations`].
+pub enum Expectation {
+    /// Check the exact optional prompt for a user call. For display calls,
+    /// check only the style.
+    Step(Step),
+    /// Require an informational message with these exact bytes.
+    Info(&'static CStr, Result<MessageOutcome, Error>),
+    /// Require an error message with these exact bytes.
+    Error(&'static CStr, Result<MessageOutcome, Error>),
+}
+
 /// Replays synthetic [`UserSource`] and [`DisplaySink`] operations in order.
 ///
 /// Each call consumes one step. A pending outcome leaves resumption to the caller.
@@ -41,6 +52,41 @@ impl Script {
     pub fn new(steps: impl IntoIterator<Item = Step>) -> Self {
         Self {
             steps: steps.into_iter().map(|step| (step, None)).collect(),
+            calls: 0,
+            step_numbers: false,
+        }
+    }
+
+    /// Checks display text only for [`Expectation::Info`] and [`Expectation::Error`].
+    /// Each call must match before the script returns its result, even when
+    /// the request fails, stays pending or is silenced.
+    ///
+    /// # Examples
+    ///
+    /// Enable the `test-support` feature for this example.
+    ///
+    /// ```
+    /// use pamlume::test_support::{Expectation, Script, Step};
+    /// use pamlume::{DisplaySink, MessageOutcome::Accepted};
+    ///
+    /// let mut script = Script::from_expectations([
+    ///     Expectation::Step(Step::Info(Ok(Accepted))),
+    ///     Expectation::Error(c"Stopped", Ok(Accepted)),
+    /// ]);
+    /// assert_eq!(script.info(c"50%"), Ok(Accepted));
+    /// assert_eq!(script.error(c"Stopped"), Ok(Accepted));
+    /// script.finish();
+    /// ```
+    pub fn from_expectations(expectations: impl IntoIterator<Item = Expectation>) -> Self {
+        let steps = expectations
+            .into_iter()
+            .map(|expectation| match expectation {
+                Expectation::Step(step) => (step, None),
+                Expectation::Info(text, result) => (Step::Info(result), Some(text)),
+                Expectation::Error(text, result) => (Step::Error(result), Some(text)),
+            });
+        Self {
+            steps: steps.collect(),
             calls: 0,
             step_numbers: false,
         }

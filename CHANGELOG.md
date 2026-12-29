@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Use `Script::from_expectations` to [check selected messages](docs/testing.md#check-selected-messages)
+  and pair each expected text with its result.
 - Use `Script::run_step` to [check one operation per policy call](docs/testing.md#check-one-operation-per-policy-call)
   and catch premature retries in synthetic tests.
 - The scripted starter now checks each pending notice and username lookup
