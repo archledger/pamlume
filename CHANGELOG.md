@@ -5,7 +5,8 @@
 - [Script failures](docs/testing.md#locate-a-failed-step) now point to the
   direct call in your test or policy.
 - The scripted starter's [pending notice test](starter/README.md#replay-a-pending-notice)
-  now reports which step failed if you skip a resume or change the notice.
+  now identifies the failed step and points to `script.run` for a skipped
+  resume or `source.info` for a changed notice.
 - Add `Script::with_step_numbers` to [locate a failed step](docs/testing.md#locate-a-failed-step)
   in synthetic tests.
 - The [client starter](starter/README.md#find-a-mismatched-answer) shows

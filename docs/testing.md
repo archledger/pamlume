@@ -56,8 +56,10 @@ Take a `&mut impl UserSource` in the function that decides how to handle a
 name. The module passes its borrowed `Context`. A test can pass a script
 instead. Use `DisplaySink` separately for code that sends notices or errors.
 
-Use a verified checkout with `.with_step_numbers()` in
-`starter/scripted/src/lib.rs`. Run `sh starter/create.sh --scripted ../pam-scripted`.
+For the [scripted authentication starter](../starter/README.md#scripted-authentication-starter),
+use a verified checkout where both `rev` values in
+`starter/scripted/Cargo.toml.in` start with `7cf69e0`.
+Run `sh starter/create.sh --scripted ../pam-scripted`.
 In `../pam-scripted`, run `cargo fetch --locked`, then
 `cargo test --lib --locked --offline`.
 Expect seven passing tests covering username requests, notices and
@@ -70,10 +72,11 @@ To replay just the pending notice, run
 `cargo test --lib --locked --offline -- --exact tests::pending_notice_waits_for_each_resume`.
 Check for that test name and `1 passed`. The test passes `notice` directly
 to the policy and checks the same message on each manual resume.
-Follow “Replay a pending notice” in `starter/README.md` to see how the
-test identifies a skipped resume at step 3 or a changed notice at step 1.
-CI replays both edits in a temporary copy of the generated project and
-checks that the test passes again after each restoration.
+[Replay a pending notice](../starter/README.md#replay-a-pending-notice)
+to see how a skipped resume at step 3 points to `script.run` and a changed
+notice at step 1 points to `source.info`. CI replays both edits in a
+temporary copy, checks the step and source line, then verifies that the
+test passes after each restoration.
 The generated manifest enables the fixture for tests.
 
 ### Use the development feature
@@ -237,10 +240,11 @@ Calls through trait objects or function pointers can point inside the fixture.
 
 Choose a development pin with `Script::new_with_display_text` in
 `tests/support/script.rs`. The current scripted starter pin
-`e77c3d81c1833fde5fe57e81ebd65174fb131076` and the older pins
-`130b68defb656d3da5705f639762c3f6fe487a15` and
-`644bcc965c947b2978e6d1367cec6323a1e2b213` support both examples
-with explicit `finish()` calls. Both older pins predate step numbers.
+`7cf69e0e3254ef47f7e662e7b65081d8578fa8a0` supports both examples with
+explicit `finish()` calls, as do three earlier pins.
+`e77c3d81c1833fde5fe57e81ebd65174fb131076` supports step numbers but predates
+caller tracking. Both `130b68defb656d3da5705f639762c3f6fe487a15` and
+`644bcc965c947b2978e6d1367cec6323a1e2b213` predate step numbers.
 Save this separate test as `tests/display.rs`, using the
 same feature substitution or copied fixture. Run
 `cargo test --locked --offline --test display` and expect one passing test.
