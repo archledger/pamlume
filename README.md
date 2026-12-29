@@ -93,10 +93,11 @@ lets you test preliminary and update decisions without handling a token.
 | Evaluate prompts and password handling in isolation | [v0.2.0 developer preview](https://github.com/archledger/pamlume/releases/tag/v0.2.0) | GPL-3.0-or-later |
 | Build against the stable rollback point | [v0.1.0 session tutorial](docs/getting-started.md) | GPL-3.0-or-later |
 
-Check the license at the **exact commit** you use. The preview and
-this checkout share Cargo version `0.2.0`.
-Use both for synthetic tests only. Never install these builds, edit live
-PAM policy or rely on them for login or unlock.
+This checkout uses Pamlume `0.3.0` (unreleased). Check the license at the
+**exact commit** you use. The preview and earlier development commits
+share version `0.2.0` under different licenses.
+Use development and preview builds for synthetic tests only. Never install
+them, edit live PAM policy or rely on them for login or unlock.
 See [what changed](CHANGELOG.md) and the [migration guide](docs/migration.md).
 
 Pamlume v0.1.0 has runtime evidence for four x86-64 glibc builds.

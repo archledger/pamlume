@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Set the Pamlume package version to `0.3.0`. All five
+  [starter projects](starter/README.md#starter-compatibility) keep their own
+  version `0.1.0` and their existing Pamlume `0.2.0` pins.
 - Add [`DiagnosticLevel` and `Context::log_diagnostic`](docs/module-diagnostics.md)
   for error, warning and informational messages through `pam_syslog`.
   `Context::warning` keeps its signature and behavior.

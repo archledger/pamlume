@@ -82,7 +82,8 @@ starting PAM, [try a conversation offline](client-consumer.md#try-a-conversation
 When using Pamlume as a Git dependency,
 [pin the full commit SHA](choosing-a-revision.md#pin-a-development-commit)
 and verify the resolved revision in your project's `Cargo.lock`.
-The preview and development manifests both say `0.2.0`.
+This checkout uses `0.3.0` (unreleased). The preview and the development
+snapshot `3821a48` below both use `0.2.0`.
 
 | Pamlume revision | License | [Support limits](support.md) |
 | --- | --- | --- |
