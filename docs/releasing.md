@@ -102,9 +102,9 @@ An additive inventory alone cannot establish compatibility.
 
 ## Choose the Irlume reference for F5
 
-After independent approval and merge of this Pamlume change, use
-[Irlume v0.20.0](https://github.com/archledger/irlume/releases/tag/v0.20.0)
-for future gate 3 comparisons. Its signed annotated tag object
+The approved gate 3 reference remains
+[Irlume v0.20.0](https://github.com/archledger/irlume/releases/tag/v0.20.0).
+Its signed annotated tag object
 `74849bbf6fb92b27d1274729856203b59b7063cd` peels to commit
 `df2620910a6e6af53a21627cce1b230d5379c835`. New releases never advance
 the reference automatically. Keep F5 paused until the owner nominates a
@@ -147,6 +147,14 @@ add-on Debian packages. Check runtime digests and file modes. The v0.20.0
 offline builder requires Rust 1.88.0 and uses the signed v0.19.0 Debian
 package as a donor. Preseed `models/liveness_vit.onnx` with the quantized
 weight from `models-v2`.
+
+**Gate 3 remains open.** The v0.20.0 recipe uses
+[nFPM 2.47.0](https://github.com/goreleaser/nfpm/blob/v2.47.0/deb/deb.go),
+which rounds the combined regular-file bytes down to KiB. The resulting
+packages understate `Installed-Size` and cannot pass the
+[metadata check](#decide-gate-3) as built. Preserve both failed strict
+audits and their original decisions. A supplemental comparison cannot
+clear them. Never substitute a patched working tree or a later release.
 
 To change the reference, open a Pamlume GitHub pull request updating this
 section with the next proposed Irlume release, its signed annotated tag
@@ -209,11 +217,14 @@ native tests. Keep live policy and credentials out of the lab.
    [approved Irlume reference](#choose-the-irlume-reference-for-f5) under
    identical conditions. Keep v0.1.0 in one. Change only the Pamlume pin
    and necessary lock resolution in the other to test the exact candidate.
-   Run wrapper, shared-greeter, workspace and packaging checks. Compare
+   Run wrapper, shared-greeter and workspace checks on Rust 1.88.0 and
+   stable. Run packaging checks with the prescribed packaging compiler
+   and apply the [gate 3 decision procedure](#decide-gate-3). Compare
    grant, refusal, cancellation, password fallback, credential delivery,
    sessions, both intentional aborts, prompts, retries and lockouts.
-   For rollback, restore the changed copy's source, manifest and lock
-   together. Compare them byte for byte with the frozen originals.
+   For rollback on each compiler, restore the changed copy's source,
+   manifest and lock together. Compare them byte for byte with the frozen
+   originals.
    Rebuild with the same compiler and build inputs, verify the module
    hash matches the v0.1.0 build and rerun the focused release PAM checks.
    A failure on either side or during rollback keeps the gate open.
@@ -239,6 +250,72 @@ unsafe ownership, ABI contracts, panic handling and cleanup. Require its
 completion, resolution and independent retest of actionable findings and
 two independent readers each completing the [consumer exercise](getting-started.md)
 within 15 minutes. Record outstanding checks explicitly.
+
+## Decide gate 3
+
+Apply this procedure only to future nominations. Before collecting results,
+freeze the input identities and hashes, build flags, environment, packaging
+tools and compression settings. Independently review and freeze the written
+classification below and the versioned comparison controls by digest.
+Keep all strict checks, parser bounds and negative tests. Any change to
+these rules, controls or comparison inputs requires a fresh full pair,
+both compiler lanes, both package sets, focused rollback and independent
+review under the [F5 rerun rules](#when-to-rerun-f5).
+
+1. **Check each pin separately.** Bind every build output and final archive
+   to its inputs by SHA-256. Both bases must contain the exact main module
+   from that pin's build. Verify variant contents, activation capability,
+   models, runtime digests, modes, file separation and add-on dependencies.
+   Require each add-on to identify its own final capable archive. Test both
+   matching pairs and require both crossed pairs to fail.
+2. **Check all six packages individually.** Recompute
+   [Installed-Size](https://www.debian.org/doc/debian-policy/ch-controlfields.html#installed-size)
+   from each final data archive. Round each regular file's byte length and
+   each symlink target's encoded byte length up separately to whole KiB,
+   then add 1 KiB per explicit directory. Reject other types in this profile.
+   Require exactly one field with the correct value. Reject even a shared
+   error. Compare the two full estimates for each variant; rounding the
+   module's byte difference alone can give the wrong answer.
+3. **Compare like variants across pins.** Only the main base payload
+   `usr/lib/x86_64-linux-gnu/security/pam_irlume.so` may change; require
+   its digest to change. Keep the view module and other base files identical.
+   Require the total regular-file byte change in each base to equal the
+   module's change. Account for every byte in file-backed ELF loads, zero
+   gaps and trailing data. Check bounds, overlap, alignment, section geometry
+   and digests, including same-length changes. Review code and data changes
+   against the pin change and behavior results. Verify exact exports, ABI,
+   loader dependencies, symbol version floors, hardening, main module
+   retention and view unloading. Loader checks cannot replace consumer tests.
+4. **Reconstruct each complete archive.** Verify member lengths and digests.
+   Require identical order, paths, types, ownership, modes, links and
+   timestamps across pins. Reproduce control text from frozen templates
+   and each calculated estimate. Keep hooks, dependencies and all unrelated
+   fields identical. In the add-on, only the fixed-width capable archive
+   SHA-256 in `PROVENANCE` may change among the data files. The add-on's
+   estimate must stay fixed. Reproduce checksum files exactly,
+   changing only the affected rows. Reproduce compressed streams and final
+   archive bytes with the frozen settings. Allow only resulting changes to
+   header lengths, checksums, offsets, padding, compressed sizes and digests.
+
+**Hold** on missing evidence, an audit execution error, a skipped or
+failed required check, or any unexplained difference. Always run the
+strict equality audit and preserve the report, exit status and findings.
+For future nominations, a completed comparison that reports only the
+preclassified module length change and its derived size differences
+awaits independent review, even if the comparison exits nonzero.
+No byte or percentage tolerance applies.
+
+Review the linked module even at equal length. The independent reviewer
+must account for every finding and may close only the preclassified size
+differences. Record reasons, limits and exact module and archive hashes
+outside the v1 receipts. Never filter failures by name, omit fields, pad
+binaries or replace a failed receipt.
+
+**Pass** only when all findings are resolved under those rules, both pins
+pass every required identity, package and behavior check, and the
+[consumer rollback](#apply-the-six-gates) restores the exact baseline bytes
+and module hash and passes the focused checks on both compilers. This
+decision covers only the reviewed pair and grants no release approval.
 
 ## Rehearse the library rollback
 
