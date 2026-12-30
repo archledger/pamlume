@@ -12,8 +12,8 @@ lockouts. Keep those decisions in the consumer.
 2. Use synthetic inputs. Never install a development build, change live
    PAM policy, load a module on the host or test through login or unlock.
    Skip native checks during ordinary contributions.
-3. Keep real credentials, personal identifiers, biometric data and live PAM logs out of
-   fixtures, diagnostics, commits and reports. Follow the
+3. Keep real credentials, real PAM user identifiers, biometric data and
+   live PAM logs out of fixtures, diagnostics, commits and reports. Follow the
    [private reporting procedure](SECURITY.md#reporting-a-vulnerability)
    for suspected vulnerabilities. Keep details out of public issues and PRs.
 
