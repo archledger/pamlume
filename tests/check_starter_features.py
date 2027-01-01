@@ -2,6 +2,7 @@
 """Check feature isolation from a generated starter's directory."""
 
 import argparse
+from io import StringIO
 import json
 import subprocess
 
@@ -96,20 +97,19 @@ def main():
         output = cargo(phase, command, "--message-format=json-render-diagnostics", *options)
         messages = []
         try:
-            lines = iter(output.splitlines())
+            lines = StringIO(output)
             for line in lines:
                 if line.startswith("{"):
                     messages.append(json.loads(line))
                     if command == "test" and messages[-1]["reason"] == "build-finished":
                         break
                 else:
-                    print(line)
-            test_output = list(lines)
-            for line in test_output:
-                print(line)
+                    print(line, end="")
+            test_output = lines.read()
+            print(test_output, end="")
             verify_features(messages, expected, packages[0])
             if command == "test" and check_count:
-                verify_summary(test_output, mode)
+                verify_summary(test_output.split("\n"), mode)
         except (KeyError, TypeError, ValueError) as error:
             raise SystemExit(f"{phase}: {error}") from error
         print(f"{phase}: pamlume features: {feature_names(expected)}", flush=True)

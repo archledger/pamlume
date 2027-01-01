@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Check linked PAM exports for every group selection without loading modules."""
 
+from io import StringIO
 import json
 import subprocess
 import unittest
@@ -99,7 +100,7 @@ class GroupExportTests(unittest.TestCase):
     def assert_duplicate_registration(self, result):
         self.assertEqual(result.returncode, 1, result.stderr)
         errors = []
-        for diagnostic in map(json.loads, result.stderr.splitlines()):
+        for diagnostic in map(json.loads, StringIO(result.stderr)):
             if not diagnostic["level"].startswith("error"):
                 continue
             message = diagnostic["message"]

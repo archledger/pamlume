@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Check downstream module APIs without linking a PAM module."""
 
+from io import StringIO
 import json
 import re
 import subprocess
@@ -154,7 +155,7 @@ class RegistrationTests(unittest.TestCase):
     def rejection(self, selection):
         result = self.register(selection)
         self.assertEqual(result.returncode, 1, result.stderr)
-        diagnostics = map(json.loads, result.stderr.splitlines())
+        diagnostics = map(json.loads, StringIO(result.stderr))
         errors = [d for d in diagnostics if d["level"] == "error" and d["spans"]]
         self.assertTrue(errors, result.stderr)
         return errors
@@ -182,7 +183,7 @@ class RegistrationTests(unittest.TestCase):
     def errors_at(self, result, codes, site):
         self.assertEqual(result.returncode, 1, result.stderr)
         errors = []
-        for diag in map(json.loads, result.stderr.splitlines()):
+        for diag in map(json.loads, StringIO(result.stderr)):
             if diag["level"] == "failure-note" and any(code in diag["message"] for code in codes):
                 continue
             self.assertEqual(diag["level"], "error", diag)

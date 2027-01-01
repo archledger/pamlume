@@ -76,7 +76,7 @@ fixture = {{ {dependency}{options} }}
         for flags in ([], ["--release"]):
             with self.subTest(flags=flags):
                 output = self.cargo("check", "--tests", "--message-format=json", *flags)
-                messages = [json.loads(line) for line in output.splitlines()]
+                messages = [json.loads(line) for line in StringIO(output)]
                 targets = [m["target"]["src_path"] for m in messages if m["reason"] == "compiler-artifact"]
                 self.assertIn(str(integration.resolve()), targets)
                 verify_features(messages, [], package)
@@ -178,7 +178,7 @@ fn policy(sink: &mut impl DisplaySink) {
                                           (test, normal + ["test-support"]),
                                           (["build", "--lib"], normal)):
                     output = self.cargo(*command, "--message-format=json")
-                    messages = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
+                    messages = [json.loads(line) for line in StringIO(output) if line.startswith("{")]
                     verify_features(messages, expected, package)
                     if command == test:
                         self.assertEqual(output.count("test result: ok. 1 passed; 0 failed; 0 ignored"), len(sources))
@@ -193,7 +193,7 @@ fn policy(sink: &mut impl DisplaySink) {
                 self.manifest("2021", options)
                 self.lib.write_text(f"pub use fixture::{module};\n")
                 output = self.cargo("check", "--lib", "--message-format=json", status=101)
-                messages = [json.loads(line) for line in output.splitlines()]
+                messages = [json.loads(line) for line in StringIO(output)]
                 error, = [m for m in messages if m["reason"] == "compiler-message"
                           and m["message"]["level"] == "error"]
                 self.assertEqual(error["target"]["name"], "consumer")
@@ -224,7 +224,7 @@ class PortabilityTests(unittest.TestCase):
                     workspace(Path(tmp), "a" * 40, "0.1.0",
                               [f"observer.o{separator}cargo::rustc-link-arg=extra"])
 
-    @patch.dict(os.environ, CARGO_TERM_COLOR="always")
+    @patch.dict(os.environ, CARGO_TERM_COLOR="always", CARGO_TERM_VERBOSE="true", RUST_TEST_NOCAPTURE="1")
     def test_walkthrough_scans_test_output_but_allows_cargo_paths(self):
         for test, name, count, secret in (
             (walkthrough.CLIENT_TEST, "client", 17, "fox"),
@@ -249,6 +249,9 @@ class PortabilityTests(unittest.TestCase):
                         command = cargo.call_args.args[0]
                         options = command[:command.index("--")] if "--" in command else command
                         self.assertIn("--color=never", options)
+                        env = cargo.call_args.kwargs["env"]
+                        self.assertEqual(env["CARGO_TERM_VERBOSE"], "false")
+                        self.assertEqual(env["RUST_TEST_NOCAPTURE"], "0")
 
             result = subprocess.CompletedProcess([], 0, stdout, progress)
             with patch("subprocess.run", return_value=result), self.assertRaisesRegex(SystemExit, "exposed"):
@@ -270,7 +273,7 @@ class StarterTests(unittest.TestCase):
         self.scripted_test = self.result(dict(self.normal, features=["test-support"]), self.done)
 
     def result(self, *messages, output="", status=0):
-        stdout = "".join(json.dumps(message) + "\n" for message in messages) + output
+        stdout = "".join(json.dumps(message, ensure_ascii=False) + "\n" for message in messages) + output
         return subprocess.CompletedProcess([], status, stdout)
 
     def check(self, build, test, rebuild, mode="client", shipped=False):
@@ -337,6 +340,12 @@ class StarterTests(unittest.TestCase):
         self.assertIn("initial build: pamlume features: client\n", self.output.getvalue())
         self.assertIn("test: pamlume features: client, test-support\n", self.output.getvalue())
         self.assertIn("rebuild: pamlume features: client\n", self.output.getvalue())
+
+    def test_unicode_separators_inside_cargo_records_and_test_output(self):
+        path = "line\u2028paragraph\u2029next\u0085end"
+        build = self.result(dict(self.normal, filenames=[path]), self.done)
+        self.check(build, self.result(self.dev, self.done, output=path + "\n"), build)
+        self.assertIn(path + "\n", self.output.getvalue())
 
     def test_only_test_output_after_build_finished_is_opaque(self):
         output = '{"reason":"build-finished","success":false}\n{not JSON\n'
