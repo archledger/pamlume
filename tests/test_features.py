@@ -192,9 +192,10 @@ class StarterTests(unittest.TestCase):
         stdout = "".join(json.dumps(message) + "\n" for message in messages) + output
         return subprocess.CompletedProcess([], status, stdout)
 
-    def check(self, build, test, rebuild, mode="client"):
+    def check(self, build, test, rebuild, mode="client", shipped=False):
         self.output = StringIO()
-        with patch("sys.argv", ["checker", mode]), patch(
+        argv = ["checker", mode] + (["--shipped"] if shipped else [])
+        with patch("sys.argv", argv), patch(
             "subprocess.run", side_effect=[self.metadata, build, test, rebuild]
         ) as run:
             with redirect_stdout(self.output):
@@ -204,6 +205,8 @@ class StarterTests(unittest.TestCase):
         test_command = ["cargo", "test", *flags, output]
         if mode in ("session", "identity", "scripted", "password"):
             test_command.append("--lib")
+            if shipped:
+                test_command.extend(["--", "--color=never"])
         self.assertEqual([call.args[0] for call in run.call_args_list], [
             ["cargo", "metadata", *flags, "--format-version=1"],
             ["cargo", "build", *flags, output],
@@ -253,6 +256,41 @@ class StarterTests(unittest.TestCase):
         self.assertIn("initial build: pamlume features: client\n", self.output.getvalue())
         self.assertIn("test: pamlume features: client, test-support\n", self.output.getvalue())
         self.assertIn("rebuild: pamlume features: client\n", self.output.getvalue())
+
+    def test_only_test_output_after_build_finished_is_opaque(self):
+        output = '{"reason":"build-finished","success":false}\n{not JSON\n'
+        test = self.result(self.dev, self.done, output=output)
+        self.check(self.build, test, self.build)
+        self.assertIn(output, self.output.getvalue())
+
+    def test_malformed_compiler_output_is_rejected(self):
+        for index, phase in enumerate(("initial build", "test", "rebuild")):
+            phases = [self.build, self.test, self.build]
+            phases[index] = self.result(self.normal, self.done, output="{broken\n")
+            if phase == "test":
+                phases[index].stdout = "{broken\n" + self.test.stdout
+            with self.subTest(phase=phase), self.assertRaisesRegex(SystemExit, "^" + phase):
+                self.check(*phases)
+
+    def test_shipped_module_counts(self):
+        for mode, count in (("session", 3), ("identity", 3), ("scripted", 7), ("password", 4)):
+            with self.subTest(mode=mode):
+                features = ["test-support"] if mode == "scripted" else []
+                summary = (f"test result: ok. {count} passed; 0 failed; 0 ignored; "
+                           "0 measured; 0 filtered out; finished in 0.00s\n")
+                test = self.result(dict(self.normal, features=features), self.done, output=summary)
+                self.check(self.no_features, test, self.no_features, mode, shipped=True)
+                self.assertIn(summary, self.output.getvalue())
+
+    def test_only_shipped_modules_require_one_matching_summary(self):
+        summary = "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n"
+        for output in ("", summary * 2, summary.replace("3 passed", "13 passed"),
+                       summary.replace("0 ignored", "1 ignored")):
+            with self.subTest(output=output):
+                test = self.result(dict(self.normal, features=[]), self.done, output=output)
+                self.check(self.no_features, test, self.no_features, "session")
+                with self.assertRaisesRegex(SystemExit, "^test: expected.*3 passed"):
+                    self.check(self.no_features, test, self.no_features, "session", shipped=True)
 
     def test_features_in_each_phase(self):
         for phase, build, test, rebuild in (

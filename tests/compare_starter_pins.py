@@ -71,7 +71,7 @@ def exercise(project, mode):
     def helper(name, *args):
         subprocess.run([sys.executable, "-I", "-B", TESTS / name, *args], cwd=project, check=True)
 
-    helper("check_starter_features.py", mode)
+    helper("check_starter_features.py", "--shipped", mode)
     debug = project / "target/debug"
     if mode == "client":
         demo = subprocess.run([debug / "pam_client_demo"], cwd=project, capture_output=True, check=True)
@@ -90,7 +90,8 @@ def main():
     if not re.fullmatch("[0-9a-f]{40}", args.revision):
         parser.error("provide the full reviewed lowercase GitHub SHA")
 
-    with TemporaryDirectory(dir="/tmp") as directory:
+    scratch = Path(os.environ.get("TMPDIR") or "/tmp").resolve()
+    with TemporaryDirectory(dir=scratch) as directory:
         root = Path(directory)
         for parent in root.parents:
             if any((parent / ".cargo" / name).exists() for name in ("config", "config.toml")):
