@@ -33,10 +33,10 @@ class Overview(HTMLParser):
             return
         path = unquote(link.path)
         target = self.page.parent / path if path else self.page
-        if target == self.page and link.fragment:
-            self.fragments.add(link.fragment)
-        elif path and not target.exists():
+        if path and not target.exists():
             self.missing.add(path)
+        elif link.fragment and (not path or target.samefile(self.page)):
+            self.fragments.add(link.fragment)
 
 
 if __name__ == "__main__":
