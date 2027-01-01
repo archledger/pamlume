@@ -7,6 +7,25 @@ use renamed::{
 };
 use std::ffi::{CStr, CString};
 
+pub const fn flag_accessors(
+    auth: renamed::AuthFlags,
+    account: renamed::AccountFlags,
+    session: renamed::SessionFlags,
+    cred: renamed::CredentialFlags,
+    password: renamed::PasswordFlags,
+) {
+    let _: (i32, i32, bool) = (auth.bits(), auth.unknown_bits(), auth.silent());
+    let _: (i32, i32, bool) = (account.bits(), account.unknown_bits(), account.silent());
+    let _: (i32, i32, bool) = (session.bits(), session.unknown_bits(), session.silent());
+    let _: (i32, i32, bool) = (cred.bits(), cred.unknown_bits(), cred.silent());
+    let _: (i32, i32, bool) = (password.bits(), password.unknown_bits(), password.silent());
+    let _: bool = auth.disallow_null_token();
+    let _: bool = account.disallow_null_token();
+    let _: CredentialOperation = cred.operation();
+    let _: PasswordPhase = password.phase();
+    let _: bool = password.expired_only();
+}
+
 pub fn credential_operation(value: CredentialOperation) {
     match value {
         CredentialOperation::Establish
