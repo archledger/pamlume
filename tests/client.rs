@@ -46,6 +46,7 @@ struct Script {
     start: c_int,
     prompt: bool,
     again: bool,
+    expected_answer: Option<u8>,
     changed: bool,
     masked: bool,
     null_handle: bool,
@@ -468,8 +469,10 @@ fn prompt(descriptor: Descriptor) -> c_int {
     // and its separately allocated NUL-terminated string to the caller.
     unsafe {
         let reply = (*output).resp;
-        let valid =
-            !reply.is_null() && (*output).code == 0 && CStr::from_ptr(reply).to_bytes() == [0xff];
+        let expected = SCRIPT.get().expected_answer.unwrap_or(0xff);
+        let valid = !reply.is_null()
+            && (*output).code == 0
+            && CStr::from_ptr(reply).to_bytes() == [expected];
         free(reply.cast());
         free(output.cast());
         record(if valid { Delivered } else { Invalid });
@@ -676,6 +679,43 @@ fn repeated_wait_consumes_each_answer_once() {
         Requested,
         Callback(CONV_AGAIN),
         End(INCOMPLETE),
+        Disposed,
+    ]);
+}
+
+#[test]
+fn repeated_wait_delivers_both_answers_and_completes() {
+    let mut tx = start(Script {
+        prompt: true,
+        again: true,
+        ..Script::default()
+    })
+    .unwrap();
+    assert_eq!(tx.authenticate(), Ok(Authentication::Pending));
+    assert_eq!(tx.resume(vec![vec![0xff]]), Ok(Authentication::Pending));
+    SCRIPT.set(Script {
+        again: false,
+        expected_answer: Some(0xfe),
+        ..SCRIPT.get()
+    });
+    assert_eq!(tx.resume(vec![vec![0xfe]]), Ok(Authentication::Complete));
+    assert_eq!(tx.check_account(), Ok(Account::Approved));
+    tx.finish().unwrap();
+    trace(&[
+        Start,
+        Auth(0),
+        Requested,
+        Callback(CONV_AGAIN),
+        Auth(0),
+        Callback(SUCCESS),
+        Delivered,
+        Requested,
+        Callback(CONV_AGAIN),
+        Auth(0),
+        Callback(SUCCESS),
+        Delivered,
+        Check(0),
+        End(SUCCESS),
         Disposed,
     ]);
 }

@@ -69,6 +69,8 @@ mod tests {
     fn malformed_arguments_fail_only_on_check_and_open() {
         for args in [
             &[c"unknown"][..],
+            &[c"Maintenance"],
+            &[c"maintenance "],
             &[c""],
             &[c"\xff"],
             &[c"maintenance", c"extra"],
