@@ -54,6 +54,22 @@ def make_checkout(tmp: str) -> Path:
 
 
 class PolicyTests(unittest.TestCase):
+    def test_checker_arguments(self):
+        for name, args, status in (
+            ("policy.py", ["--help"], 0),
+            ("policy.py", ["other-checkout"], 2),
+            ("policy.py", ["--unknown"], 2),
+            ("check_rustdoc.py", ["--help"], 0),
+            ("check_rustdoc.py", [], 2),
+            ("check_rustdoc.py", ["first.html", "second.html"], 2),
+        ):
+            with self.subTest(name=name, args=args):
+                script = Path(__file__).with_name(name)
+                result = subprocess.run([sys.executable, "-B", script, *args],
+                                        text=True, capture_output=True, timeout=10)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertIn("usage:", result.stderr if status else result.stdout)
+
     def test_packaged_rustdoc_checker_does_not_need_the_starter_tree(self):
         checker = Path(__file__).with_name("check_rustdoc.py")
         with TemporaryDirectory() as tmp:
@@ -61,7 +77,17 @@ class PolicyTests(unittest.TestCase):
             script = root / "tests/check_rustdoc.py"
             script.parent.mkdir()
             script.write_bytes(checker.read_bytes())
-            page = root / "index.html"
+            page = root / "pamlume/index.html"
+            page.parent.mkdir()
+
+            def check_page():
+                return subprocess.run([sys.executable, "-IB", script, page],
+                                      text=True, capture_output=True, timeout=10)
+
+            result = check_page()
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("Cannot check", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
             prefix = "https://github.com/archledger/pamlume/blob/" + "a" * 40 + "/"
             targets = ("docs/backends.md", "docs/releasing.md",
                        "starter/README.md#scripted-authentication-starter",
@@ -70,11 +96,26 @@ class PolicyTests(unittest.TestCase):
                 with self.subTest(missing=missing):
                     page.write_text("".join(f'<a href="{prefix}{link}">guide</a>'
                                             for link in targets if link != missing))
-                    result = subprocess.run([sys.executable, "-IB", script, page],
-                                            text=True, capture_output=True, timeout=10)
+                    result = check_page()
                     self.assertEqual(result.returncode, int(missing is not None), result.stderr)
                     if missing:
                         self.assertIn(f"Missing pinned guides: {missing}", result.stderr)
+
+            guides = "".join(f'<a href="{prefix}{link}">guide</a>' for link in targets)
+            page.write_text(guides + '<a href="../pamlume/index.html#removed">same page</a>')
+            result = check_page()
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("#removed", result.stderr)
+
+            links = ('<a href="#caf%C3%A9">forward</a><a href="index.html#impl%3CT%3E">literal</a>'
+                     '<a href="https://example.org/#remote">external</a>')
+            for anchor in ("café", "renamed"):
+                page.write_text(guides + links + f'<h2 id="{anchor}"></h2><div id="impl%3CT%3E"></div>',
+                                encoding="utf-8")
+                result = check_page()
+                self.assertEqual(result.returncode, int(anchor == "renamed"), result.stderr)
+                if anchor == "renamed":
+                    self.assertIn("#caf%C3%A9", result.stderr)
 
     def test_license_choice_and_included_texts(self):
         root = Path(__file__).resolve().parents[1]
@@ -102,6 +143,7 @@ class PolicyTests(unittest.TestCase):
 
     def check_extra_claims(self, text):
         # Guard known forms of drift. Human review must still check the receipts.
+        text = re.sub(r"\[([^\[\]\n]*)\]\(docs/qualification\.md\)", r"\1", text)
         self.assertNotRegex(" ".join(text.lower().split()),
                             r"\b(?:un)?qualifi\w*|\bproduction\b|\bisolated tests? only\b|"
                             r"\b(?:supports?|supported|tested|verified|validated|certified) "
@@ -154,6 +196,13 @@ class PolicyTests(unittest.TestCase):
         ):
             with self.subTest(claim=claim):
                 self.check_extra_claims(claim)
+
+    def test_guest_guide_link_keeps_its_label_under_review(self):
+        self.check_extra_claims("See the [guest steps](docs/qualification.md).")
+        with self.assertRaises(AssertionError):
+            self.check_extra_claims("[All Linux builds are qualified](docs/qualification.md).")
+        with self.assertRaises(AssertionError):
+            self.check_extra_claims("Pamlume supports [musl](docs/qualification.md).")
 
     def test_support_claims_match(self):
         root = Path(__file__).resolve().parents[1]
