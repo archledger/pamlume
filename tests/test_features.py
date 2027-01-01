@@ -263,6 +263,14 @@ class StarterTests(unittest.TestCase):
         self.check(self.build, test, self.build)
         self.assertIn(output, self.output.getvalue())
 
+    def test_feature_mismatch_preserves_test_output_before_summary_check(self):
+        output = '{"reason":"build-finished","success":false}\n{not JSON\n'
+        test = self.result(dict(self.normal, features=[]), self.done, output=output)
+        with self.assertRaises(SystemExit) as error:
+            self.check(self.no_features, test, self.no_features, "scripted", shipped=True)
+        self.assertEqual(str(error.exception), "test: expected pamlume features test-support, found (none)")
+        self.assertIn(output, self.output.getvalue())
+
     def test_malformed_compiler_output_is_rejected(self):
         for index, phase in enumerate(("initial build", "test", "rebuild")):
             phases = [self.build, self.test, self.build]

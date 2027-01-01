@@ -98,13 +98,12 @@ def main():
                         break
                 else:
                     print(line)
+            test_output = list(lines)
+            for line in test_output:
+                print(line)
             verify_features(messages, expected, packages[0])
-            if command == "test":
-                test_output = list(lines)
-                for line in test_output:
-                    print(line)
-                if check_count:
-                    verify_summary(test_output, mode)
+            if command == "test" and check_count:
+                verify_summary(test_output, mode)
         except (KeyError, TypeError, ValueError) as error:
             raise SystemExit(f"{phase}: {error}") from error
         print(f"{phase}: pamlume features: {feature_names(expected)}", flush=True)
