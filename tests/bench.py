@@ -116,8 +116,9 @@ def build(root, revision, toolchain):
     reference = root / "reference.so"
     command("cc", *REFERENCE_FLAGS, native, "-o", reference, "-lpam")
     consumer = (current / "tests/consumers/bench.rs").read_text()
+    tools = run.rust_tools(toolchain)
     paths = {
-        label: run.build_cdylib(root / label, consumer, toolchain, "release",
+        label: run.build_cdylib(root / label, consumer, tools, "release",
                                 dependency_root=source, with_fixture=False)
         for label, source in (("release", previous), ("candidate", current))
     }

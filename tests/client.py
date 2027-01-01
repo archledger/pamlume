@@ -185,6 +185,8 @@ def differential(runtime, fixture, reference, applications):
 
 def workspace(project, revision, version, link):
     """Use a local mirror of the exact guest revision. No registry inputs."""
+    if any("\n" in arg or "\r" in arg for arg in link):
+        raise ValueError("link arguments must be single lines")
     uri = run.ROOT.as_uri()
     source = f"git+{uri}?rev={revision}#{revision}"
     lock = [f'version = 4\n\n[[package]]\nname = "pamlume"\nversion = "{version}"\n'
@@ -219,8 +221,13 @@ client = ["pamlume/client"]
         (app / "src").mkdir()
         (app / "src/main.rs").write_bytes((run.CONSUMERS / "client.rs").read_bytes())
         # Only the application links the observer. Module builds are unchanged.
-        args = "".join(f'    println!("cargo::rustc-link-arg={arg}");\n' for arg in link)
-        (app / "build.rs").write_text("fn main() {\n" + args + "}\n")
+        (app / "link-args.txt").write_text("\n".join(link), encoding="utf-8")
+        (app / "build.rs").write_text("""fn main() {
+    for arg in include_str!("link-args.txt").lines() {
+        println!("cargo::rustc-link-arg={arg}");
+    }
+}
+""", encoding="utf-8")
         selected = {}
         for size in range(1, 5):
             for groups in combinations(run.ENTRIES, size):
@@ -298,6 +305,22 @@ def select_application(messages, package_id, app, root, *, unified):
     return expected
 
 
+def cargo_runner(executable, profile, project, env):
+    def cargo(command, *options, check=True):
+        flags = ["--locked"]
+        if command != "fetch":
+            flags.append("--offline")
+        if profile == "release" and command in ("build", "check"):
+            flags.append("--release")
+        result = subprocess.run([executable, command, *flags, *options], cwd=project, env=env,
+                                timeout=180, text=True, capture_output=True)
+        if check and result.returncode:
+            raise ValueError(f"cargo {command} failed: {result.stderr}\n{result.stdout[-5000:]}")
+        return result
+
+    return cargo
+
+
 def matrix(root, args, runtime, revision, link):
     project = root / "consumers"
     project.mkdir()
@@ -305,18 +328,10 @@ def matrix(root, args, runtime, revision, link):
     env = run.cargo_environment(project, rustc)
     env.update(CARGO_INCREMENTAL="0", CARGO_BUILD_JOBS="2", RUSTFLAGS="-Dwarnings")
     target = Path(env["CARGO_TARGET_DIR"]) / args.profile
-    mode = ["--release"] if args.profile == "release" else []
-
-    def cargo(command, *options, check=True):
-        flags = ["--locked"] if command == "fetch" else ["--locked", "--offline"]
-        result = subprocess.run([cargo_bin, command, *flags, *options], cwd=project, env=env,
-                                timeout=180, text=True, capture_output=True)
-        if check and result.returncode:
-            raise ValueError(f"cargo {command} failed: {result.stderr}\n{result.stdout[-5000:]}")
-        return result
+    cargo = cargo_runner(cargo_bin, args.profile, project, env)
 
     def build(*flags):
-        result = cargo("build", *mode, "--message-format=json", *flags)
+        result = cargo("build", "--message-format=json", *flags)
         return [json.loads(line) for line in result.stdout.splitlines()]
 
     manifest = ["--manifest-path", str(run.ROOT / "Cargo.toml")]

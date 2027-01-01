@@ -58,7 +58,7 @@ fn complete_service_groups() {
 #[test]
 fn status_round_trip() {
     assert_eq!(Status::SUCCESS.code(), 0);
-    assert_eq!(Status::IGNORE.code(), 25);
+    assert_eq!(const { Status::IGNORE.code() }, 25);
     assert_eq!(Status::try_from(31), Ok(Status::INCOMPLETE));
     for (code, status) in [
         (0, Status::SUCCESS),

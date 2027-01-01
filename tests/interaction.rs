@@ -37,6 +37,7 @@ fn same_decision_for_script_and_guest() {
         (Ok(Pending), Status::INCOMPLETE),
         (Ok(Name(c"unexpected".to_owned())), Status::SERVICE_ERR),
         (Err(Error::Pam(Status::CONV_ERR)), Status::CONV_ERR),
+        (Err(Error::Pam(Status::ABORT)), Status::ABORT),
         (Err(Error::UnknownStatus(99)), Status::SERVICE_ERR),
         (Err(Error::Pam(Status::INCOMPLETE)), Status::SERVICE_ERR),
     ] {
@@ -96,6 +97,7 @@ fn user_and_display_operations_share_one_script() {
     script.finish();
 }
 
+#[track_caller]
 fn assert_script_panic(expected: &str, operation: impl FnOnce() + std::panic::UnwindSafe) {
     let payload = std::panic::catch_unwind(operation).expect_err("expected script to panic");
     let message = payload

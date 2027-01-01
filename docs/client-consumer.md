@@ -225,7 +225,8 @@ uses Bubblewrap and separate workers. Never invoke a worker directly.
 Each run primes a fresh Cargo home with `cargo fetch --locked` from a
 local `file://` Git mirror pinned to the 40-character checkout revision.
 A cold cache requires this exception inside the disconnected guest.
-Metadata, checks and builds use `--locked --offline`.
+Metadata, checks and builds use `--locked --offline`. In release runs,
+both builds and the eight expected compiler rejections use `--release`.
 
 ## Recorded results
 
@@ -248,7 +249,9 @@ Both revisions used disposable offline Arch x86-64 KVM guests with Linux-PAM
   exact exports alone and with [feature unification](https://github.com/rust-lang/cargo/blob/rust-1.88.0/src/doc/src/reference/features.md#feature-unification)
   alongside the other edition's application. Applications exported no
   `pam_sm_*` symbols. The compiler rejected imports with the feature off,
-  `Send` and `Sync` bounds, and reuse after finish.
+  `Send` and `Sync` bounds, and reuse after finish. That revision ran
+  these rejection checks in the development profile for both runs.
+  Release builds and runtime traces remain separate evidence.
 
 These results cover only the private fixture. They give no evidence for
 other stacks, vendor modules, installations, real accounts or hardware.

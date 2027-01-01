@@ -32,7 +32,7 @@ def caller_line(source, call):
 
 def check(project, test, stage, diagnostic=None, caller=None):
     client = test == CLIENT_TEST
-    command = ["cargo", "test", "--locked", "--offline"]
+    command = ["cargo", "test", "--locked", "--offline", "--color=never"]
     if not client:
         command.extend(["--lib", "--", "--exact", test])
     result = subprocess.run(
@@ -42,7 +42,16 @@ def check(project, test, stage, diagnostic=None, caller=None):
         capture_output=True,
         text=True,
     )
-    for output in (result.stdout, result.stderr):
+    # Leave both test streams intact, even if a test prints a Cargo progress line.
+    stderr = result.stderr
+    running = re.search(r"^     Running unittests src/(?:main|lib)\.rs \(", stderr, re.MULTILINE)
+    if running:
+        progress = re.sub(
+            rf"^   Compiling pam_(?:client|scripted)_demo v[0-9.]+ \({re.escape(str(project))}\)$",
+            "", stderr[:running.start()], flags=re.MULTILINE,
+        )
+        stderr = progress + running.group() + stderr[running.end():].removeprefix(f"{project}/target/")
+    for output in (result.stdout, stderr):
         if client and re.search(r"\b(Forest|Animal|Trail closed|Shelter|fox|den|hut)\b", output):
             raise SystemExit(f"{stage} exposed a message or answer")
         if not client and NOTICE in output:

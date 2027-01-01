@@ -362,6 +362,37 @@ fn conversation_lives_through_end() {
 }
 
 #[test]
+fn cancelling_an_open_session_reports_cancellation_after_clean_teardown() {
+    for cancel in [false, true] {
+        let mut tx = established(Script::default());
+        tx.open_session().unwrap();
+        if cancel {
+            let err = tx.cancel().unwrap_err();
+            assert_eq!(err.primary.step, Step::Finish);
+            assert_eq!(err.primary.cause, Cause::Cancelled);
+            assert_eq!(err.primary.native, None);
+            assert_eq!(err.cleanup.close, Outcome::Success);
+            assert_eq!(err.cleanup.delete, Outcome::Success);
+            assert_eq!(err.cleanup.end, Outcome::Success);
+            assert_eq!(err.cleanup.dispose, Outcome::Success);
+        } else {
+            tx.finish().unwrap();
+        }
+        trace(&[
+            Start,
+            Auth(0),
+            Check(0),
+            SetCred(2),
+            Open(0),
+            Close(0),
+            SetCred(4),
+            End(SUCCESS),
+            Disposed,
+        ]);
+    }
+}
+
+#[test]
 fn drop_after_open_closes_deletes_and_ends() {
     let mut tx = established(Script::default());
     tx.open_session().unwrap();
