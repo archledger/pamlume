@@ -2,6 +2,7 @@
 """Check downstream module APIs without linking a PAM module."""
 
 import json
+import re
 import subprocess
 import unittest
 from pathlib import Path
@@ -343,6 +344,20 @@ class RegistrationTests(unittest.TestCase):
             with self.subTest(selection=selection):
                 result = self.register(selection)
                 self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_empty_implementations_require_every_callback(self):
+        for group, methods in (
+            ("Authentication", ["authenticate", "set_credentials"]),
+            ("Account", ["check_account"]),
+            ("Session", ["open_session", "close_session"]),
+            ("Password", ["change_token"]),
+        ):
+            site = f"impl renamed::{group} for Probe {{}}"
+            for edition in ("2021", "2024"):
+                with self.subTest(group=group, edition=edition):
+                    result = self.compile_consumer(f"pub struct Probe;\n{site}", edition)
+                    error, = self.errors_at(result, {"E0046"}, site)
+                    self.assertCountEqual(re.findall(r"`(\w+)`", error["message"]), methods)
 
     def test_missing_trait_names_required_methods(self):
         for group, methods, flags in (
