@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Check the zero-dependency and GitHub-only distribution policy."""
 
+import argparse
 import json
 import os
 from pathlib import Path
@@ -210,6 +211,7 @@ def check_metadata(root: Path) -> list[str]:
 
 
 def main() -> int:
+    argparse.ArgumentParser(description=__doc__, allow_abbrev=False).parse_args()
     root = Path(__file__).resolve().parents[1]
     errors = check_policy(root) or check_metadata(root)
     for error in errors:
