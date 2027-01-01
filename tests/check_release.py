@@ -38,11 +38,15 @@ def git(*args, cwd=ROOT):
     return result.stdout.removesuffix(b"\n")
 
 
+class CheckoutError(ValueError):
+    """Fixed checkout diagnostics suitable for the rollback report."""
+
+
 def checkout_identity(root=ROOT):
     if git("rev-parse", "--show-toplevel", cwd=root) != os.fsencode(root):
-        raise ValueError("expected the root of a Git checkout")
+        raise CheckoutError("expected the root of a Git checkout")
     if git("status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none", cwd=root):
-        raise ValueError("dirty checkout")
+        raise CheckoutError("dirty checkout")
     head = git("rev-parse", "--verify", "HEAD", cwd=root).decode("ascii")
     tree = git("rev-parse", "--verify", "HEAD^{tree}", cwd=root).decode("ascii")
     return head, tree
@@ -51,13 +55,13 @@ def checkout_identity(root=ROOT):
 def check_checkout(scope):
     head, tree = checkout_identity()
     if scope["commit"] != head or scope["tree"] != tree:
-        raise ValueError("candidate commit or tree differs from HEAD")
+        raise CheckoutError("candidate commit or tree differs from HEAD")
     old = scope["predecessor"]
     if (not isinstance(old, str) or not re.fullmatch("[0-9a-f]+", old)
             or len(old) != len(head) or old == head):
-        raise ValueError("expected a distinct, full predecessor commit ID")
+        raise CheckoutError("expected a distinct, full predecessor commit ID")
     if git("rev-parse", "--verify", "--end-of-options", old + "^{commit}").decode("ascii") != old:
-        raise ValueError("expected a predecessor commit")
+        raise CheckoutError("expected a predecessor commit")
     git("merge-base", "--is-ancestor", old, head)
 
 
@@ -122,6 +126,8 @@ def check_scope(scope, directory):
 
 
 def check_release(path):
+    if ".." in path.parts:
+        raise ValueError("use a physical path without '..' for the receipt")
     path = path.absolute()
     receipt, _ = read_json(path)
     require_fields(receipt, {"schema", "scope", "evidence"}, "receipt")
@@ -152,7 +158,7 @@ def check_release(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("receipt", type=Path)
+    parser.add_argument("receipt", type=Path, help="physical path without '..' or symbolic links")
     try:
         check_release(parser.parse_args().receipt)
     except subprocess.SubprocessError:

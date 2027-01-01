@@ -434,8 +434,16 @@ restriction and handle repeated attempts. Token availability grants no access.
 
 ## Password changes
 
-Only `Password::change_token` can borrow `ctx.password()?`. Dispatch selects
-the phase from validated native flags. Constructing your own `PasswordFlags`
+Only `Password::change_token` can obtain password access. The callback
+returns `Status`, so handle the result of `ctx.password()` explicitly.
+The [password example](examples/password.rs) starts with:
+
+    let Ok(mut access) = ctx.password() else {
+        return Status::SERVICE_ERR;
+    };
+
+Dispatch selects the phase from validated native flags.
+Constructing your own `PasswordFlags`
 cannot change it. Other callbacks get `TokenError::WrongCallback`.
 
 | Method | Preliminary | Update |

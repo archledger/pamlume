@@ -382,6 +382,10 @@ initial build, test, and rebuild. On failure, read the diagnostic for the
 failed phase. For unexpected features, check the selected mode and the
 dependency feature lists in the generated project's `Cargo.toml`.
 
+For unmodified module starters, add `--shipped` to require zero ignored
+tests and the same pass counts as CI: 3 for session, 3 for identity,
+7 for scripted and 4 for password. Omit it after changing the test suite.
+
 If you run the checker in a scripted project with `session`, it reports
 `test: expected pamlume features (none), found test-support`. The scripted
 tests use `test-support`. Retry from that project with the matching mode.
@@ -452,6 +456,9 @@ commit as above. From a trusted checkout on Linux with Python 3.11+, Rust
 ```sh
 python3 -B tests/compare_starter_pins.py "$reviewed_full_sha" "$library_version"
 ```
+
+If `/tmp` disallows execution, set `TMPDIR` to a trusted directory that
+allows it. Keep Cargo configuration out of that directory and its ancestors.
 
 Use the full lowercase SHA from `https://github.com/archledger/pamlume` and
 its package version (for example, `0.2.0`). This manual check fetches online

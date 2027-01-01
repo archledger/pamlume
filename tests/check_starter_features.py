@@ -5,6 +5,8 @@ import argparse
 import json
 import subprocess
 
+MODULE_TESTS = {"session": 3, "identity": 3, "scripted": 7, "password": 4}
+
 
 def require_finished(messages, success):
     finished = [m for m in messages if m["reason"] == "build-finished"]
@@ -36,6 +38,13 @@ def verify_features(messages, expected, package):
         raise ValueError(f"expected pamlume features {feature_names(expected)}, found {feature_names(observed)}")
 
 
+def verify_summary(lines, mode):
+    summaries = [line for line in lines if line.startswith("test result:")]
+    prefix = f"test result: ok. {MODULE_TESTS[mode]} passed; 0 failed; 0 ignored;"
+    if len(summaries) != 1 or not summaries[0].startswith(prefix):
+        raise ValueError(f"expected one {mode} summary starting with {prefix}")
+
+
 def cargo(phase, command, *options):
     result = subprocess.run(
         ["cargo", command, "--locked", "--offline", *options],
@@ -56,11 +65,17 @@ def main():
                "requires 'client'. Only the scripted and client starters add "
                "'test-support' for tests.",
     )
-    parser.add_argument("mode", choices=("client", "session", "identity", "scripted", "password"))
-    mode = parser.parse_args().mode
+    parser.add_argument("mode", choices=("client", *MODULE_TESTS))
+    parser.add_argument("--shipped", action="store_true",
+                        help="require the shipped module's test count and zero ignored tests")
+    args = parser.parse_args()
+    mode = args.mode
     normal = ["client"] if mode == "client" else []
     test_features = normal + ["test-support"] if mode in ("client", "scripted") else []
     test_options = [] if mode == "client" else ["--lib"]
+    check_count = args.shipped and mode in MODULE_TESTS
+    if check_count:
+        test_options.extend(["--", "--color=never"])
 
     metadata = json.loads(cargo("metadata", "metadata", "--format-version=1"))
     packages = [p for p in metadata["packages"] if p["name"] == "pamlume"]
@@ -75,12 +90,20 @@ def main():
         output = cargo(phase, command, "--message-format=json-render-diagnostics", *options)
         messages = []
         try:
-            for line in output.splitlines():
+            lines = iter(output.splitlines())
+            for line in lines:
                 if line.startswith("{"):
                     messages.append(json.loads(line))
+                    if command == "test" and messages[-1]["reason"] == "build-finished":
+                        break
                 else:
                     print(line)
+            test_output = list(lines)
+            for line in test_output:
+                print(line)
             verify_features(messages, expected, packages[0])
+            if command == "test" and check_count:
+                verify_summary(test_output, mode)
         except (KeyError, TypeError, ValueError) as error:
             raise SystemExit(f"{phase}: {error}") from error
         print(f"{phase}: pamlume features: {feature_names(expected)}", flush=True)
