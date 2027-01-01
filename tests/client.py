@@ -185,6 +185,8 @@ def differential(runtime, fixture, reference, applications):
 
 def workspace(project, revision, version, link):
     """Use a local mirror of the exact guest revision. No registry inputs."""
+    if any("\n" in arg or "\r" in arg for arg in link):
+        raise ValueError("link arguments must be single lines")
     uri = run.ROOT.as_uri()
     source = f"git+{uri}?rev={revision}#{revision}"
     lock = [f'version = 4\n\n[[package]]\nname = "pamlume"\nversion = "{version}"\n'
@@ -219,8 +221,13 @@ client = ["pamlume/client"]
         (app / "src").mkdir()
         (app / "src/main.rs").write_bytes((run.CONSUMERS / "client.rs").read_bytes())
         # Only the application links the observer. Module builds are unchanged.
-        args = "".join(f'    println!("cargo::rustc-link-arg={arg}");\n' for arg in link)
-        (app / "build.rs").write_text("fn main() {\n" + args + "}\n")
+        (app / "link-args.txt").write_text("\n".join(link), encoding="utf-8")
+        (app / "build.rs").write_text("""fn main() {
+    for arg in include_str!("link-args.txt").lines() {
+        println!("cargo::rustc-link-arg={arg}");
+    }
+}
+""", encoding="utf-8")
         selected = {}
         for size in range(1, 5):
             for groups in combinations(run.ENTRIES, size):
