@@ -86,6 +86,12 @@ class ReleaseTests(unittest.TestCase):
         if not valid:
             self.assertTrue(result.stderr.strip())
             self.assertNotIn("Traceback", result.stderr)
+        return result.stderr
+
+    def test_sibling_path_explains_how_to_name_the_same_receipt(self):
+        self.verify(valid=True)
+        error = self.verify(path=Path("../receipt.json"))
+        self.assertIn("use a physical path without '..'", error)
 
     def test_accepts_scoped_receipts(self):
         self.verify(valid=True)

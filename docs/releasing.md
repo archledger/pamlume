@@ -323,12 +323,16 @@ Use the [reference guest](qualification.md) for `arch-x86_64-gnu` with
 Python 3.11+, full Git including `git-upload-pack` on the system path,
 `/bin/sh`, both installed toolchains, a visible hypervisor CPU flag and
 loopback only. As the unprivileged checkout owner, start in the candidate
-root under a private trusted parent with all output names unused.
+root under a private trusted parent with all output names unused. Set
+`stable_home` if stable uses a separate Rustup home. For a nonstandard
+minimum-toolchain home, set `msrv_home` too. Both default to `$HOME/.rustup`.
 
 ```sh
 set -euC
-python3 -B tests/rollback.py --toolchain 1.88.0 --output ../msrv > ../msrv.json
-python3 -B tests/rollback.py --toolchain stable --output ../stable > ../stable.json
+RUSTUP_HOME="${msrv_home:-$HOME/.rustup}" \
+  python3 -B tests/rollback.py --toolchain 1.88.0 --output ../msrv > ../msrv.json
+RUSTUP_HOME="${stable_home:-$HOME/.rustup}" \
+  python3 -B tests/rollback.py --toolchain stable --output ../stable > ../stable.json
 ```
 
 Keep each stdout file with its corresponding directory. Discard incomplete
@@ -387,6 +391,8 @@ done
 ```
 
 After writing the receipts, run the checker from the same candidate root.
+Use physical paths without `..` or symbolic links. `pwd -P` below gives
+the physical path to the parent directory.
 
 ```sh
 set -eu

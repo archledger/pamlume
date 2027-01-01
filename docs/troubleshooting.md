@@ -68,8 +68,10 @@ secret bytes out of logs and saved results. See
 If `rustc` reports `E0500` or `E0501`, check for a call like
 `ctx.service()` inside a token, password or reply reader. The reader
 call needs exclusive access to that `Context`. Call `ctx.service()`
-after the reader returns. The `PasswordAccess` from `ctx.password()?`
-keeps that borrow until its last use, so finish all calls on it first.
+after the reader returns. The [password example](../examples/password.rs)
+handles the result of `ctx.password()` with `let`-`else` because the
+callback returns `Status`. Finish all calls on the returned `PasswordAccess`
+first: it keeps the exclusive borrow until its last use.
 
 ## A password reader gets the wrong view type
 

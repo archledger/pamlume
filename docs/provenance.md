@@ -64,9 +64,11 @@ dependency.
 
 CI runs these checks on Rust 1.88.0 and stable. It builds with an empty Cargo
 home and a fresh target directory, lists the archive contents with
-`cargo package --list --locked --offline` and creates a local archive.
-The archive check uses `--no-verify`. Native runtime qualification follows
-the separate [guest procedure](evidence.md).
+`cargo package --list --locked --offline` and verifies the packaged crate
+with `cargo package --locked --offline --all-features`. The separate
+[rollback rehearsal](releasing.md#rehearse-the-library-rollback) uses
+`--no-verify` and builds its probe from the checkout. For native runtime
+qualification, follow the [guest procedure](qualification.md).
 [Cargo package reference](https://doc.rust-lang.org/cargo/commands/cargo-package.html)
 
 Review workflow changes and any actions or scripts they call for registry

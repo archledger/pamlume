@@ -10,12 +10,22 @@ import tarfile
 from tempfile import TemporaryDirectory
 import unittest
 
+from check_release import checkout_identity
 from rollback import (
     RollbackError, Snapshot, check_guest, check_resolution, checkout, stage_error, verify_package,
 )
 
 
 class RollbackTests(unittest.TestCase):
+    def test_dirty_checkout_reports_the_reason_without_filenames(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            subprocess.run(["git", "init", "-q", root], check=True)
+            (root / "private-name").touch()
+            with self.assertRaisesRegex(RollbackError, "^candidate and ancestry: dirty checkout$"):
+                with stage_error("candidate and ancestry"):
+                    checkout_identity(root)
+
     def test_help_from_outside_checkout(self):
         script = Path(__file__).resolve().with_name("rollback.py")
         with TemporaryDirectory() as tmp:

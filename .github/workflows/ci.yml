@@ -170,7 +170,9 @@ jobs:
       - name: Docs (strict)
         env:
           RUSTDOCFLAGS: -D warnings -D missing_docs
-        run: cargo doc --no-deps --locked --offline
+        run: |
+          cargo doc --no-deps --locked --offline
+          python3 -B tests/check_rustdoc.py "${CARGO_TARGET_DIR:-target}/doc/pamlume/index.html"
 
       - name: Unit, contract and doc tests (debug and release)
         run: |
@@ -185,7 +187,9 @@ jobs:
       - name: Client docs (strict)
         env:
           RUSTDOCFLAGS: -D warnings -D missing_docs
-        run: cargo doc --features client --no-deps --locked --offline
+        run: |
+          cargo doc --features client --no-deps --locked --offline
+          python3 -B tests/check_rustdoc.py "${CARGO_TARGET_DIR:-target}/doc/pamlume/index.html"
 
       - name: Client unit, test double and doc tests (debug and release)
         # The native comparison in tests/client.py requires a disconnected Arch guest.
