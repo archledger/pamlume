@@ -360,7 +360,7 @@ class RunnerTests(unittest.TestCase):
                             "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER": str(fake)}),
             ]:
                 with self.subTest(name=name), patch.dict(os.environ, overrides):
-                    path = run.build_cdylib(root / name, source, TEST_TOOLCHAIN, "debug",
+                    path = run.build_cdylib(root / name, source, run.rust_tools(TEST_TOOLCHAIN), "debug",
                                             rustflags=GUEST.rustflags)
                     self.assertTrue(path.is_file())
                     self.assertFalse(marker.exists())
@@ -376,7 +376,7 @@ class RunnerTests(unittest.TestCase):
                 config = parent / name
                 config.write_text("[profile.dev]\ndebug-assertions = false\n")
                 with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Cargo config"):
-                    run.build_cdylib(nested / name, "", TEST_TOOLCHAIN, "debug")
+                    run.build_cdylib(nested / name, "", run.rust_tools(TEST_TOOLCHAIN), "debug")
                 config.unlink()
 
     def test_driver_and_queries_ignore_overrides(self):
