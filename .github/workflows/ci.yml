@@ -92,6 +92,9 @@ jobs:
       - name: Qualification receipt checks
         run: python3 -B -m unittest discover -s tests -p 'test_release.py'
 
+      - name: Qualification command checks (synthetic)
+        run: python3 -B -m unittest discover -s tests -p 'test_matrix.py'
+
       - name: Rollback fixture checks
         run: python3 -B -m unittest discover -s tests -p 'test_rollback.py'
 

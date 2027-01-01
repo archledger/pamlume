@@ -229,7 +229,7 @@ def require_rejection(messages, returncode, stderr, package_id, expected):
         raise ValueError(f"expected {expected}, got {primary}")
 
 
-def build_cdylib(project, source, toolchain, profile, *, edition="2021",
+def build_cdylib(project, source, tools, profile, *, edition="2021",
                  dependency="pamlume", rejection=None, with_fixture=True,
                  dependency_root=ROOT, rustflags=()):
     """Create a fresh consumer. The caller owns the directory and artifact lifetime."""
@@ -255,7 +255,7 @@ crate-type = ["cdylib"]
         for name in ("fixture.rs", "decision.rs"):
             (project / name).write_bytes((CONSUMERS / name).read_bytes())
     target_dir = project.resolve() / "target"
-    cargo_bin, rustc = rust_tools(toolchain)
+    cargo_bin, rustc = tools
     env = cargo_environment(project, rustc)
     if rustflags:
         env["RUSTFLAGS"] = " ".join(rustflags)
@@ -441,12 +441,13 @@ def compile_cases():
 
 def compile_suite(toolchain, profile, runtime):
     cases = compile_cases()
+    tools = rust_tools(toolchain)
     expected = [name for name, *_ in cases]
     print(f"compile expected {len(expected)}: {json.dumps(expected)}", flush=True)
     observed = []
     for name, source, symbols, options in cases:
         with TemporaryDirectory(prefix="pamlume-") as scratch:
-            path = build_cdylib(Path(scratch) / TARGET, source, toolchain, profile,
+            path = build_cdylib(Path(scratch) / TARGET, source, tools, profile,
                                 rustflags=runtime.rustflags, **options)
             if symbols:
                 module = isolate.inspect_module(path, symbols)
@@ -515,13 +516,13 @@ def password_reference(root, runtime):
     return reference
 
 
-def native_module(root, toolchain, profile, session, runtime):
+def native_module(root, tools, profile, session, runtime):
     if session:
         path = build_cdylib(root / "session", (CONSUMERS / "session.rs").read_text(),
-                            toolchain, profile, edition="2024", dependency="renamed",
+                            tools, profile, edition="2024", dependency="renamed",
                             rustflags=runtime.rustflags)
         return isolate.inspect_module(path, ENTRIES["Session"])
-    path = build_cdylib(root / "all", module_source(ENTRIES), toolchain, profile,
+    path = build_cdylib(root / "all", module_source(ENTRIES), tools, profile,
                         rustflags=runtime.rustflags)
     return isolate.inspect_module(path, ALL_ENTRIES)
 
@@ -531,11 +532,10 @@ def compare_abi(c_output, rust_output):
         raise ValueError("C and Rust ABI observations disagree")
 
 
-def check_abi(root, toolchain, runtime):
+def check_abi(root, rustc, runtime):
     source = ROOT / "tests" / "native"
     c = root / "abi-c"
     rust = root / "abi-rust"
-    _, rustc = rust_tools(toolchain)
     subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                     source / "abi.c", "-o", c], env=BUILD_ENV, check=True, timeout=30)
     subprocess.run([rustc, *runtime.rustflags, "--edition=2021", "-Dwarnings", source / "abi.rs", "-o", rust],
@@ -561,13 +561,14 @@ def native_suite(toolchain, profile, command, runtime):
     observed = []
     with TemporaryDirectory(prefix="pamlume-") as scratch:
         root = Path(scratch)
-        check_abi(root, toolchain, runtime)
+        tools = rust_tools(toolchain)
+        check_abi(root, tools[1], runtime)
         driver = build_driver(root, runtime)
         runtime.check_elf(driver, executable=True, required=("libpam.so.0", "libmd.so.0"))
         print(f"artifact: driver sha256={isolate.digest(driver)}")
         reference = password_reference(root, runtime) if stack else None
         for session in (False, True):
-            module = native_module(root, toolchain, profile, session, runtime)
+            module = native_module(root, tools, profile, session, runtime)
             runtime.check_elf(module.path, required=("libpam.so.0",))
             label = "renamed Session 2024" if session else "all groups 2021"
             print(f"artifact: native {label} sha256={module.digest}", flush=True)

@@ -298,6 +298,15 @@ def select_application(messages, package_id, app, root, *, unified):
     return expected
 
 
+def cargo_command(executable, profile, command, *options):
+    flags = ["--locked"]
+    if command != "fetch":
+        flags.append("--offline")
+    if profile == "release" and command in ("build", "check"):
+        flags.append("--release")
+    return [executable, command, *flags, *options]
+
+
 def matrix(root, args, runtime, revision, link):
     project = root / "consumers"
     project.mkdir()
@@ -305,18 +314,17 @@ def matrix(root, args, runtime, revision, link):
     env = run.cargo_environment(project, rustc)
     env.update(CARGO_INCREMENTAL="0", CARGO_BUILD_JOBS="2", RUSTFLAGS="-Dwarnings")
     target = Path(env["CARGO_TARGET_DIR"]) / args.profile
-    mode = ["--release"] if args.profile == "release" else []
 
     def cargo(command, *options, check=True):
-        flags = ["--locked"] if command == "fetch" else ["--locked", "--offline"]
-        result = subprocess.run([cargo_bin, command, *flags, *options], cwd=project, env=env,
+        argv = cargo_command(cargo_bin, args.profile, command, *options)
+        result = subprocess.run(argv, cwd=project, env=env,
                                 timeout=180, text=True, capture_output=True)
         if check and result.returncode:
             raise ValueError(f"cargo {command} failed: {result.stderr}\n{result.stdout[-5000:]}")
         return result
 
     def build(*flags):
-        result = cargo("build", *mode, "--message-format=json", *flags)
+        result = cargo("build", "--message-format=json", *flags)
         return [json.loads(line) for line in result.stdout.splitlines()]
 
     manifest = ["--manifest-path", str(run.ROOT / "Cargo.toml")]

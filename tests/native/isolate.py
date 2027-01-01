@@ -10,7 +10,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from check_exports import Module, digest, inspect_module, read_exports
+from check_exports import Module, digest, inspect_module
 
 from . import policies, profiles
 

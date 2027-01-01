@@ -685,9 +685,7 @@ The crate uses Rust 2021, requires Rust 1.88.0 or later and has no Rust
 dependencies. Use an unprivileged x86-64 Arch Linux glibc test environment
 with Git, rustup, Rust 1.88.0 and stable (tested with 1.100.1), Cargo,
 rustfmt and Clippy. The runner uses `$HOME/.cargo/bin/rustup` to locate
-installed tools and disables automatic installation. The `test_runner.py`
-builds use 1.88.0 in the default Rustup home or stable when `RUSTUP_HOME`
-is set. The runner CLI always uses the explicit `--toolchain` selection.
+installed tools and disables automatic installation.
 Use the standard profiles and no extra build flags.
 Run native checks (`direct`, `stack` or `all`) only in a disposable VM.
 The [pinned native packages](docs/evidence.md#native-test-prerequisites)
@@ -706,10 +704,13 @@ cargo +"$T" clippy --all-targets --locked --offline -- -D warnings -D missing_do
 RUSTDOCFLAGS="-D warnings -D missing_docs" cargo +"$T" doc --no-deps --locked --offline
 cargo +"$T" test --locked --offline
 cargo +"$T" test --release --locked --offline
-python3 -B -m unittest discover -s tests -p 'test_runner.py'
-python3 -B tests/run.py all --toolchain "$T" --profile debug
-python3 -B tests/run.py all --toolchain "$T" --profile release
 ```
+
+Then follow the [guest qualification procedure](docs/qualification.md)
+for `test_runner.py` and the debug and release `all` runs. Use its
+`qualify` function even when both compilers share one Rustup home.
+It sets `RUSTUP_HOME` for stable and unsets it for 1.88.0. Changing
+`T` alone does not select the compiler for the runner unit tests.
 
 `all` runs `compile`, `direct` and `stack`. Each also accepts the same
 options separately. Run the [client checks](docs/client-consumer.md#reproducing-the-checks)
