@@ -92,6 +92,22 @@ class RegistrationTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stderr, "")
 
+    def test_pending_username_requires_a_decision(self):
+        source = """
+            #![deny(unused_must_use)]
+            pub fn lookup(ctx: &mut renamed::Context<'_>) -> Result<(), renamed::Error> {
+                let _ = ctx.acquire_user(None)?;
+                Ok(())
+            }
+        """
+        for edition in ("2021", "2024"):
+            with self.subTest(edition=edition):
+                result = self.compile_consumer(source, edition)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, "")
+                result = self.compile_consumer(source.replace("let _ = ", ""), edition)
+                self.errors_at(result, {"unused_must_use"}, "ctx.acquire_user(None)?;")
+
     def test_diagnostic_level_requires_wildcard(self):
         source = """
             use renamed::DiagnosticLevel;

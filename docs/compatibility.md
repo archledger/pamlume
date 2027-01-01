@@ -133,6 +133,16 @@ the inherent method may fail to compile. Even if the return types match,
 it can silently change behavior. To keep calling your extension on
 `&mut Context<'_>`, use the trait name, as in `MyTrait::requesting_user(ctx)`.
 
+## Username results in development
+
+`UserAcquisition` now carries `#[must_use]`. A statement such as
+`ctx.acquire_user(None)?;` propagates errors but discards the successful
+outcome, including `Pending`. This now warns and can break builds that
+deny warnings. Match `Name`, `Silent` and `Pending` explicitly; see
+[acquiring a username](../README.md#acquiring-a-username). In a test
+that intentionally discards the outcome, write `let _ = ctx.acquire_user(None)?;`.
+The variants, callback signatures and runtime behavior are unchanged.
+
 ## Diagnostic levels in development
 
 The [module diagnostics API](module-diagnostics.md) adds

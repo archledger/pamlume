@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Warn when a caller discards a `UserAcquisition` outcome. Review
+  [username handling](docs/compatibility.md#username-results-in-development)
+  before upgrading a project that denies warnings.
 - Set the Pamlume package version to `0.3.0`. All five
   [starter projects](starter/README.md#starter-compatibility) keep their own
   version `0.1.0` and their existing Pamlume `0.2.0` pins.

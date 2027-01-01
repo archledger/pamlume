@@ -42,6 +42,7 @@ pub struct Context<'call> {
 }
 
 /// The outcome of one explicit [`Context::acquire_user`] request.
+#[must_use = "decide how to handle a pending username request"]
 pub enum UserAcquisition {
     /// An owned snapshot of the unverified username, which may be empty.
     Name(CString),
