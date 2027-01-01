@@ -685,9 +685,7 @@ The crate uses Rust 2021, requires Rust 1.88.0 or later and has no Rust
 dependencies. Use an unprivileged x86-64 Arch Linux glibc test environment
 with Git, rustup, Rust 1.88.0 and stable (tested with 1.100.1), Cargo,
 rustfmt and Clippy. The runner uses `$HOME/.cargo/bin/rustup` to locate
-installed tools and disables automatic installation. The `test_runner.py`
-builds use 1.88.0 in the default Rustup home or stable when `RUSTUP_HOME`
-is set. The runner CLI always uses the explicit `--toolchain` selection.
+installed tools and disables automatic installation.
 Use the standard profiles and no extra build flags.
 Run native checks (`direct`, `stack` or `all`) only in a disposable VM.
 The [pinned native packages](docs/evidence.md#native-test-prerequisites)
@@ -695,9 +693,20 @@ include **test-only libmd**. The native runner needs working unprivileged
 user namespaces and Bubblewrap. If any prerequisite fails, stop that lane.
 Never run the driver or load a fixture directly.
 
-Run the following from this checkout for each `T` (`1.88.0` and `stable`):
+In the disposable offline Arch guest, run this block once per toolchain.
+Set `T` to `1.88.0` or `stable` before each run. Install 1.88.0 in the
+default Rustup home. If stable has a separate home, set `stable_home` to
+its absolute path. The runner unit tests use the presence of `RUSTUP_HOME`
+to select stable, even when the two compilers share a directory.
 
 ```sh
+(
+set -eu
+case "$T" in
+    1.88.0) unset RUSTUP_HOME ;;
+    stable) export RUSTUP_HOME="${stable_home:-$HOME/.rustup}" ;;
+    *) exit 2 ;;
+esac
 rustc +"$T" -vV
 cargo +"$T" fmt --all -- --check
 rustfmt +"$T" --edition 2021 --check tests/consumers/*.rs
@@ -709,6 +718,7 @@ cargo +"$T" test --release --locked --offline
 python3 -B -m unittest discover -s tests -p 'test_runner.py'
 python3 -B tests/run.py all --toolchain "$T" --profile debug
 python3 -B tests/run.py all --toolchain "$T" --profile release
+)
 ```
 
 `all` runs `compile`, `direct` and `stack`. Each also accepts the same
