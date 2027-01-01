@@ -6,7 +6,7 @@ use super::{Callback, Context};
 #[cfg(not(test))]
 use crate::native;
 use crate::native::{PAM_AUTHTOK, PAM_OLDAUTHTOK};
-use crate::{Error, Status};
+use crate::Error;
 use std::ffi::{c_int, c_void, CStr};
 use std::marker::PhantomData;
 use std::mem::MaybeUninit;
@@ -261,18 +261,12 @@ impl<'a> Tokens<'a> {
     }
 }
 
-fn check(code: c_int) -> Result<(), Error> {
-    match Status::try_from(code)? {
-        Status::SUCCESS => Ok(()),
-        status => Err(Error::Pam(status)),
-    }
-}
-
 fn write_token(
     value: Option<&CStr>,
     set: impl FnOnce(*const c_void) -> c_int,
 ) -> Result<(), TokenError> {
-    check(set(value.map_or(ptr::null(), |s| s.as_ptr().cast()))).map_err(TokenError::Access)
+    super::check_status(set(value.map_or(ptr::null(), |s| s.as_ptr().cast())))
+        .map_err(TokenError::Access)
 }
 
 /// # Safety
@@ -283,7 +277,7 @@ unsafe fn read_token<T, R>(
     slot: &MaybeUninit<*const T>,
     read: impl for<'a> FnOnce(AuthToken<'a>) -> R,
 ) -> Result<Option<R>, Error> {
-    check(code)?;
+    super::check_status(code)?;
     // SAFETY: Only success reaches this initialized slot.
     let value = unsafe { slot.assume_init() };
     if value.is_null() {
@@ -309,6 +303,7 @@ fn acquisition<R>(result: Option<R>, silent: bool) -> Result<TokenAcquisition<R>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Status;
     use std::ffi::c_char;
 
     #[test]
