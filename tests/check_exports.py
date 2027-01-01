@@ -61,11 +61,15 @@ def read_exports(path):
     return exports, result.stderr
 
 
-def inspect_module(path, expected):
-    selected = Module(path, digest(path))
+def require_exports(path, expected):
     exports, stderr = read_exports(path)
     if stderr or not exports or sorted(exports) != sorted(expected):
         raise ValueError(f"expected {expected}, found {exports}: {stderr}")
+
+
+def inspect_module(path, expected):
+    selected = Module(path, digest(path))
+    require_exports(path, expected)
     return selected
 
 
@@ -91,7 +95,7 @@ def check(module, expected=None):
             raise ValueError("expected a regular file")
         if expected is None:
             return inventory(module.absolute())
-        inspect_module(module.absolute(), expected)
+        require_exports(module.absolute(), expected)
         return expected
     except subprocess.TimeoutExpired as error:
         detail = f"readelf timed out after {error.timeout} seconds"

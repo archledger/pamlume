@@ -7,11 +7,13 @@ import os
 import re
 import subprocess
 from contextlib import ExitStack
+from io import StringIO
 from itertools import combinations, zip_longest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import run
+from check_exports import require_exports
 from check_starter_features import verify_features
 from native import isolate, profiles
 
@@ -255,7 +257,7 @@ def reject(cargo, app, code, needle, *, client=True):
     if client:
         args.extend(["--features", "client"])
     result = cargo(*args, check=False)
-    messages = [json.loads(line) for line in result.stdout.splitlines()]
+    messages = [json.loads(line) for line in StringIO(result.stdout)]
     run.require_finished(messages, False)
     errors = [m for m in messages if m["reason"] == "compiler-message"
               and m["message"]["level"] == "error"]
@@ -332,7 +334,7 @@ def matrix(root, args, runtime, revision, link):
 
     def build(*flags):
         result = cargo("build", "--message-format=json", *flags)
-        return [json.loads(line) for line in result.stdout.splitlines()]
+        return [json.loads(line) for line in StringIO(result.stdout)]
 
     manifest = ["--manifest-path", str(run.ROOT / "Cargo.toml")]
     metadata = json.loads(cargo("metadata", *manifest, "--format-version=1", "--all-features").stdout)
@@ -380,7 +382,7 @@ def matrix(root, args, runtime, revision, link):
             for name, expected in group.items():
                 crate, = [p for p in graph["packages"] if p["name"] == name]
                 library = run.select_cdylib(messages, crate["id"], name, target)
-                isolate.inspect_module(library, expected)
+                require_exports(library, expected)
             if enabled:
                 binary = select_application(messages, consumer["id"], app, target, unified=True)
                 applications[edition] = worker(runtime, binary)

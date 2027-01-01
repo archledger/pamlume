@@ -2,6 +2,7 @@
 """Build Linux-PAM test consumers and run native cases only inside Bubblewrap."""
 
 import argparse
+from io import StringIO
 import json
 import os
 import re
@@ -276,7 +277,7 @@ crate-type = ["cdylib"]
     flags = ["--release"] if profile == "release" else []
     result = cargo("build", "--locked", "--offline", "--message-format=json", "--quiet",
                    *flags, check=False)
-    messages = [json.loads(line) for line in result.stdout.splitlines()]
+    messages = [json.loads(line) for line in StringIO(result.stdout)]
     try:
         if rejection:
             require_rejection(messages, result.returncode, result.stderr, package["id"], rejection)

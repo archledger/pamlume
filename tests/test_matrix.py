@@ -26,10 +26,11 @@ class MatrixTests(unittest.TestCase):
                     if argv[1] != "check":
                         return SimpleNamespace(returncode=0)
                     code, text = next(diagnostics)
-                    message = {"level": "error", "code": {"code": code}, "rendered": text}
+                    message = {"level": "error", "code": {"code": code}, "rendered": f"dir\u2028name: {text}"}
                     error = {"reason": "compiler-message", "target": {"name": app}, "message": message}
                     done = {"reason": "build-finished", "success": False}
-                    return SimpleNamespace(returncode=101, stdout=json.dumps(error) + "\n" + json.dumps(done))
+                    stdout = json.dumps(error, ensure_ascii=False) + "\n" + json.dumps(done)
+                    return SimpleNamespace(returncode=101, stdout=stdout)
 
                 process.side_effect = compiler
                 for edition in ("2021", "2024"):
