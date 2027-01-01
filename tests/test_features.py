@@ -224,6 +224,7 @@ class PortabilityTests(unittest.TestCase):
                     workspace(Path(tmp), "a" * 40, "0.1.0",
                               [f"observer.o{separator}cargo::rustc-link-arg=extra"])
 
+    @patch.dict(os.environ, CARGO_TERM_COLOR="always")
     def test_walkthrough_scans_test_output_but_allows_cargo_paths(self):
         for test, name, count, secret in (
             (walkthrough.CLIENT_TEST, "client", 17, "fox"),
@@ -237,13 +238,17 @@ class PortabilityTests(unittest.TestCase):
             for out, err in (("", ""), (secret, ""), ("", secret), (progress, ""), ("", progress),
                              ("", str(project))):
                 result = subprocess.CompletedProcess([], 0, stdout + out, stderr + err)
-                with self.subTest(test=test, out=out, err=err), patch("subprocess.run", return_value=result):
+                with (self.subTest(test=test, out=out, err=err),
+                      patch("subprocess.run", return_value=result) as cargo):
                     if out or err:
                         with self.assertRaisesRegex(SystemExit, "exposed"):
                             walkthrough.check(project, test, "baseline")
                     else:
                         with redirect_stdout(StringIO()):
                             walkthrough.check(project, test, "baseline")
+                        command = cargo.call_args.args[0]
+                        options = command[:command.index("--")] if "--" in command else command
+                        self.assertIn("--color=never", options)
 
             result = subprocess.CompletedProcess([], 0, stdout, progress)
             with patch("subprocess.run", return_value=result), self.assertRaisesRegex(SystemExit, "exposed"):

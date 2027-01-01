@@ -32,7 +32,7 @@ def caller_line(source, call):
 
 def check(project, test, stage, diagnostic=None, caller=None):
     client = test == CLIENT_TEST
-    command = ["cargo", "test", "--locked", "--offline"]
+    command = ["cargo", "test", "--locked", "--offline", "--color=never"]
     if not client:
         command.extend(["--lib", "--", "--exact", test])
     result = subprocess.run(
