@@ -17,19 +17,21 @@ import run
 class MatrixTests(unittest.TestCase):
     def test_client_builds_and_rejections_share_the_profile(self):
         for profile in ("debug", "release"):
-            with self.subTest(profile=profile), TemporaryDirectory() as tmp:
+            with (self.subTest(profile=profile), TemporaryDirectory() as tmp,
+                  patch("subprocess.run") as process):
                 root = Path(tmp)
-                calls = []
+                cargo = client.cargo_runner("cargo", profile, root, {})
 
-                def cargo(command, *options, check=True):
-                    self.assertFalse(check)
-                    calls.append(client.cargo_command("cargo", profile, command, *options))
+                def compiler(argv, **kwargs):
+                    if argv[1] != "check":
+                        return SimpleNamespace(returncode=0)
                     code, text = next(diagnostics)
                     message = {"level": "error", "code": {"code": code}, "rendered": text}
                     error = {"reason": "compiler-message", "target": {"name": app}, "message": message}
                     done = {"reason": "build-finished", "success": False}
                     return SimpleNamespace(returncode=101, stdout=json.dumps(error) + "\n" + json.dumps(done))
 
+                process.side_effect = compiler
                 for edition in ("2021", "2024"):
                     app = "app" + edition
                     source = root / app / "src/main.rs"
@@ -38,16 +40,17 @@ class MatrixTests(unittest.TestCase):
                     diagnostics = iter([("E0432", "client"), ("E0277", "Send"),
                                         ("E0277", "Sync"), ("E0382", "tx")])
                     client.confinement(cargo, root, app)
-                self.assertEqual(len(calls), 8)
-                self.assertEqual([argv[1] for argv in calls], ["check"] * 8)
-                for command in [*calls, client.cargo_command("cargo", profile, "build")]:
+                cargo("build")
+                cargo("fetch")
+                cargo("metadata")
+                calls = [call.args[0] for call in process.call_args_list]
+                self.assertEqual([argv[1] for argv in calls], ["check"] * 8 + ["build", "fetch", "metadata"])
+                for command in calls[:9]:
                     self.assertEqual(command.count("--release"), int(profile == "release"))
                     self.assertIn("--locked", command)
                     self.assertIn("--offline", command)
-                self.assertEqual(client.cargo_command("cargo", profile, "fetch"),
-                                 ["cargo", "fetch", "--locked"])
-                self.assertEqual(client.cargo_command("cargo", profile, "metadata"),
-                                 ["cargo", "metadata", "--locked", "--offline"])
+                self.assertEqual(calls[-2], ["cargo", "fetch", "--locked"])
+                self.assertEqual(calls[-1], ["cargo", "metadata", "--locked", "--offline"])
 
     def test_compile_suite_resolves_tools_once_per_invocation(self):
         cases = [(name, "", None, {}) for name in ("first", "second")]

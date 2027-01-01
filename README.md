@@ -693,9 +693,20 @@ include **test-only libmd**. The native runner needs working unprivileged
 user namespaces and Bubblewrap. If any prerequisite fails, stop that lane.
 Never run the driver or load a fixture directly.
 
-Run the following from this checkout for each `T` (`1.88.0` and `stable`):
+In the disposable offline Arch guest, run this block once per toolchain.
+Set `T` to `1.88.0` or `stable` before each run. Install 1.88.0 in the
+default Rustup home. If stable has a separate home, set `stable_home` to
+its absolute path. The runner unit tests use the presence of `RUSTUP_HOME`
+to select stable, even when the two compilers share a directory.
 
 ```sh
+(
+set -eu
+case "$T" in
+    1.88.0) unset RUSTUP_HOME ;;
+    stable) export RUSTUP_HOME="${stable_home:-$HOME/.rustup}" ;;
+    *) exit 2 ;;
+esac
 rustc +"$T" -vV
 cargo +"$T" fmt --all -- --check
 rustfmt +"$T" --edition 2021 --check tests/consumers/*.rs
@@ -704,13 +715,11 @@ cargo +"$T" clippy --all-targets --locked --offline -- -D warnings -D missing_do
 RUSTDOCFLAGS="-D warnings -D missing_docs" cargo +"$T" doc --no-deps --locked --offline
 cargo +"$T" test --locked --offline
 cargo +"$T" test --release --locked --offline
+python3 -B -m unittest discover -s tests -p 'test_runner.py'
+python3 -B tests/run.py all --toolchain "$T" --profile debug
+python3 -B tests/run.py all --toolchain "$T" --profile release
+)
 ```
-
-Then follow the [guest qualification procedure](docs/qualification.md)
-for `test_runner.py` and the debug and release `all` runs. Use its
-`qualify` function even when both compilers share one Rustup home.
-It sets `RUSTUP_HOME` for stable and unsets it for 1.88.0. Changing
-`T` alone does not select the compiler for the runner unit tests.
 
 `all` runs `compile`, `direct` and `stack`. Each also accepts the same
 options separately. Run the [client checks](docs/client-consumer.md#reproducing-the-checks)
