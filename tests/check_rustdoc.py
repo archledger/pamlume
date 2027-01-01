@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Check the links embedded in the generated crate overview."""
 
+import argparse
 from html.parser import HTMLParser
 from pathlib import Path
 import re
@@ -14,27 +15,43 @@ class Overview(HTMLParser):
         self.page = page
         self.missing = set()
         self.guides = set()
+        self.ids = set()
+        self.fragments = set()
 
     def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if attrs.get("id"):
+            self.ids.add(attrs["id"])
         if tag != "a":
             return
-        href = dict(attrs).get("href") or ""
+        href = attrs.get("href") or ""
         guide = re.fullmatch(r"https://github\.com/archledger/pamlume/blob/[0-9a-f]{40}/(.+)", href)
         if guide:
             self.guides.add(guide[1])
         link = urlsplit(href)
-        if link.scheme or link.netloc or not link.path:
+        if link.scheme or link.netloc:
             return
         path = unquote(link.path)
-        if not (self.page.parent / path).exists():
+        target = self.page.parent / path if path else self.page
+        if path and not target.exists():
             self.missing.add(path)
+        elif link.fragment and (not path or target.samefile(self.page)):
+            self.fragments.add(link.fragment)
 
 
 if __name__ == "__main__":
-    page = Path(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("page", type=Path)
+    page = parser.parse_args().page
     overview = Overview(page)
-    overview.feed(page.read_text(encoding="utf-8"))
+    try:
+        overview.feed(page.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        sys.exit(f"Cannot check {page}: {error}")
     overview.close()
+    for fragment in overview.fragments:
+        if fragment not in overview.ids and unquote(fragment) not in overview.ids:
+            overview.missing.add("#" + fragment)
     if overview.missing:
         sys.exit("Missing rustdoc targets: " + ", ".join(sorted(overview.missing)))
     required = {

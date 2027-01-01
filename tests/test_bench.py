@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Offline tests for the benchmark contract. No native execution."""
 
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -84,6 +86,14 @@ class ComparisonTests(unittest.TestCase):
     def test_requires_guest_opt_in(self):
         with self.assertRaises(PermissionError):
             bench.require_guest({})
+
+    def test_help_and_usage_errors_precede_guest_checks(self):
+        for option, status in (("--help", 0), ("--unknown", 2), ("extra", 2)):
+            with self.subTest(option=option):
+                result = subprocess.run([sys.executable, "-B", bench.__file__, option],
+                                        env={}, capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertIn("usage:", result.stderr if status else result.stdout)
 
     def test_flags_only_increases_above_review_thresholds(self):
         candidate = {"load": {"median_change_pct": 10}, "cached": {"median_change_pct": -20}}
