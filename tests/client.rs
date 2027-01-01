@@ -17,9 +17,11 @@ const SUCCESS: c_int = 0;
 const SYSTEM_ERR: c_int = 4;
 const BUF_ERR: c_int = 5;
 const PERM_DENIED: c_int = 6;
+const NEW_AUTHTOK_REQD: c_int = 12;
 const SESSION_ERR: c_int = 14;
 const CRED_ERR: c_int = 17;
 const CONV_ERR: c_int = 19;
+const AUTHTOK_ERR: c_int = 20;
 const CONV_AGAIN: c_int = 30;
 const INCOMPLETE: c_int = 31;
 
@@ -58,6 +60,7 @@ struct Script {
     cancel: bool,
     expected_user: Option<&'static CStr>,
     account: c_int,
+    change_status: c_int,
     open: c_int,
     delete: c_int,
     end: c_int,
@@ -535,6 +538,7 @@ fn dispatch(pamh: Handle, event: Event) -> c_int {
         Close(_) => script.close,
         SetCred(2) => script.establish,
         Check(_) => script.account,
+        Change(_) => script.change_status,
         Open(_) => script.open,
         SetCred(4) => script.delete,
         End(_) => {
@@ -610,10 +614,44 @@ fn null_start_success_retains_handler() {
 }
 
 #[test]
+fn failed_token_change_stops_before_account_recheck() {
+    let mut tx = start(Script {
+        account: NEW_AUTHTOK_REQD,
+        change_status: AUTHTOK_ERR,
+        ..Script::default()
+    })
+    .unwrap();
+    assert_eq!(tx.authenticate(), Ok(Authentication::Complete));
+    assert_eq!(tx.check_account(), Ok(Account::ChangeRequired));
+    let error = tx.change_expired_token().unwrap_err();
+    assert_eq!(error.primary.step, Step::ChangeToken);
+    assert_eq!(error.primary.cause, Cause::Native);
+    assert_eq!(error.primary.native, Some(AUTHTOK_ERR));
+    assert_eq!(
+        tx.check_account().unwrap_err().primary.cause,
+        Cause::InvalidState
+    );
+    let final_error = tx.finish().unwrap_err();
+    assert_eq!(final_error.primary, error.primary);
+    assert_eq!(final_error.cleanup.close, Outcome::NotRequired);
+    assert_eq!(final_error.cleanup.delete, Outcome::NotRequired);
+    assert_eq!(final_error.cleanup.end, Outcome::Success);
+    assert_eq!(final_error.cleanup.dispose, Outcome::Success);
+    trace(&[
+        Start,
+        Auth(0),
+        Check(0),
+        Change(32),
+        End(AUTHTOK_ERR),
+        Disposed,
+    ]);
+}
+
+#[test]
 fn expired_change_requires_one_recheck() {
-    for recheck in [SUCCESS, 12] {
+    for recheck in [SUCCESS, NEW_AUTHTOK_REQD] {
         let mut tx = start(Script {
-            account: 12,
+            account: NEW_AUTHTOK_REQD,
             ..Script::default()
         })
         .unwrap();
