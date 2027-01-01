@@ -503,21 +503,21 @@ fn run_step_reports_the_first_missing_or_surplus_call_after_prior_progress() {
     let script = || Script::new((0..4).map(|_| Step::User(None, Ok(Pending)))).with_step_numbers();
     assert_script_panic("missing operation in run_step at step 2", || {
         let mut script = script();
-        script.acquire_user(None).unwrap();
+        let _ = script.acquire_user(None).unwrap();
         script.run_step(|_| ());
     });
     assert_script_panic("extra operation in run_step at step 3", || {
         let mut script = script();
-        script.acquire_user(None).unwrap();
+        let _ = script.acquire_user(None).unwrap();
         script.run_step(|source| {
             for _ in 0..3 {
-                source.acquire_user(None).unwrap();
+                let _ = source.acquire_user(None).unwrap();
             }
         });
     });
     assert_script_panic("missing operation at step 2", || {
         let mut script = script();
-        script.run_step(|source| source.acquire_user(None)).unwrap();
+        let _ = script.run_step(|source| source.acquire_user(None)).unwrap();
         script.finish();
     });
 }
