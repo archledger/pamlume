@@ -56,7 +56,7 @@ Take a `&mut impl UserSource` in the function that decides how to handle a
 name. The module passes its borrowed `Context`. A test can pass a script
 instead. Use `DisplaySink` separately for code that sends notices or errors.
 
-For the [scripted authentication starter](../starter/README.md#scripted-authentication-starter),
+For the [scripted authentication starter](https://github.com/archledger/pamlume/blob/8cedd98f6427c2a19ab3563d407ec5b5da548522/starter/README.md#scripted-authentication-starter),
 use a verified checkout where both `rev` values in
 `starter/scripted/Cargo.toml.in` start with `506550e`. The generator at
 `506550e` still pins `b054716`, which has `run_step` but lacks
@@ -75,7 +75,7 @@ To replay just the pending notice, run
 Check for that test name and `1 passed`. The test passes `notice` directly
 to the policy. Each `Expectation::Info` pairs the expected notice text
 with the result for that invocation.
-[Replay a pending notice](../starter/README.md#replay-a-pending-notice)
+[Replay a pending notice](https://github.com/archledger/pamlume/blob/8cedd98f6427c2a19ab3563d407ec5b5da548522/starter/README.md#replay-a-pending-notice)
 to see how a skipped resume at step 3 points to `script.run`, a changed
 notice at step 1 points to `source.info` and a premature retry at step 2
 points to the first `script.run_step`. CI replays all three edits in a

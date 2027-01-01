@@ -21,7 +21,7 @@ import tarfile
 from tempfile import TemporaryDirectory
 import tomllib
 
-from check_release import ROOT, check_checkout, checkout_identity, git, unique_fields
+from check_release import ROOT, CheckoutError, check_checkout, checkout_identity, git, unique_fields
 from native import profiles
 import run
 
@@ -58,7 +58,7 @@ def stage_error(label):
         yield
     except (OSError, EOFError, RuntimeError, ValueError, KeyError,
             tarfile.TarError, subprocess.SubprocessError) as error:
-        detail = str(error) if isinstance(error, RollbackError) else type(error).__name__
+        detail = str(error) if isinstance(error, (RollbackError, CheckoutError)) else type(error).__name__
         raise RollbackError(f"{label}: {detail}") from error
 
 

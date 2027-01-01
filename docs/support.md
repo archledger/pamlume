@@ -1,10 +1,12 @@
 # Support
 
-Pamlume targets Linux-PAM. See the [backend decisions](backends.md)
+Pamlume targets Linux-PAM. See the
+[backend decisions](https://github.com/archledger/pamlume/blob/8cedd98f6427c2a19ab3563d407ec5b5da548522/docs/backends.md)
 for FreeBSD, macOS and illumos.
 
-See [release checks](releasing.md) before carrying a claim to a new
-revision. A receipt applies only to the named build and operations.
+See [release checks](https://github.com/archledger/pamlume/blob/8cedd98f6427c2a19ab3563d407ec5b5da548522/docs/releasing.md)
+before carrying a claim to a new revision. A receipt applies only to
+the named build and operations.
 The [v0.2.0 developer preview](https://github.com/archledger/pamlume/releases/tag/v0.2.0)
 and development builds are for synthetic tests only. v0.1.0 remains
 the stable release and rollback point.
