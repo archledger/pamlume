@@ -45,7 +45,7 @@ the links you changed. You can do this without Rust.
 
 **Synthetic test.** Add a case to the
 [maintenance example](examples/maintenance.rs). For instance, what should
-happen if someone spells `maintenance` with a capital M? Compare your
+happen if the argument has a leading space (`c" maintenance"`)? Compare your
 expectations with the [policy table](docs/module-cookbook.md#block-new-sessions-during-maintenance).
 On Linux, use Rust 1.88.0 or later, Cargo, rustfmt, a C linker and runtime,
 and Linux-PAM development files. Run these checks from the repository root

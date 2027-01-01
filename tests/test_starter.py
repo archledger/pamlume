@@ -376,6 +376,11 @@ class CompatibilityTableTests(unittest.TestCase):
     def test_documented_compatibility(self):
         self.assert_compatibility_table((ROOT / "starter/README.md").read_text())
 
+    def test_rustdoc_walkthrough_headings(self):
+        headings = (ROOT / "starter/README.md").read_text(encoding="utf-8").splitlines()
+        self.assertIn("## Scripted authentication starter", headings)
+        self.assertIn("### Replay a pending notice", headings)
+
     def test_broken_table_fails(self):
         readme = (ROOT / "starter/README.md").read_text()
         section = self.compatibility_section(readme)

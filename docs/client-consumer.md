@@ -47,8 +47,9 @@ pamlume = { git = "https://github.com/archledger/pamlume", rev = "VERIFIED_FULL_
 ```
 
 With Cargo resolver 2 or 3, integration tests get both features.
-`cargo build --lib` gets only `client` unless another dependency in the
-selected workspace packages enables `test-support`.
+In the client starter, run `cargo build --locked --offline` after fetching
+the pinned dependency. This builds the binary with only `client`. In a
+workspace, other selected packages can also enable `test-support`.
 
 Save this as `tests/reply.rs`. Once the lockfile and dependency cache are
 ready, run `cargo test --locked --offline --test reply`.
