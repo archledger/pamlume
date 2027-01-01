@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Paired performance and size observations for the offline x86-64 guest."""
 
+import argparse
 import hashlib
 import itertools
 import json
@@ -179,6 +180,7 @@ def frequency_policy(root):
 
 
 def main():
+    argparse.ArgumentParser(description=__doc__, allow_abbrev=False).parse_args()
     require_guest(os.environ)
     args = SimpleNamespace(command="bench", profile="release", toolchain="stable")
     info = run.environment(args)

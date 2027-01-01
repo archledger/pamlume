@@ -325,6 +325,12 @@ class ExportTests(unittest.TestCase):
                 self.assertIn(str(bad), error)
                 self.assertIn("regular file", error)
 
+    def test_export_only_checks_do_not_hash_the_module(self):
+        with (patch("subprocess.run", return_value=output(symbols("pam_sm_acct_mgmt"))),
+              patch.object(check_exports, "digest", side_effect=AssertionError("unexpected digest"))):
+            self.invoke(self.module, "Account")
+            self.invoke(self.module, "Session", status=1)
+
     def test_inspector_keeps_preinspection_digest_and_strict_inventory(self):
         name = "pam_sm_acct_mgmt"
         original = isolate.Module(self.module, isolate.digest(self.module))

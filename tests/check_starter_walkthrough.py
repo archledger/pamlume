@@ -38,7 +38,8 @@ def check(project, test, stage, diagnostic=None, caller=None):
     result = subprocess.run(
         command,
         cwd=project,
-        env={**os.environ, "CARGO_TARGET_DIR": str(project / "target"), "RUST_BACKTRACE": "0"},
+        env={**os.environ, "CARGO_TARGET_DIR": str(project / "target"), "CARGO_TERM_VERBOSE": "false",
+             "RUST_BACKTRACE": "0", "RUST_TEST_NOCAPTURE": "0"},
         capture_output=True,
         text=True,
     )
