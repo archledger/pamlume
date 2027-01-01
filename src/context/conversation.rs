@@ -98,10 +98,7 @@ impl Context<'_> {
                     let mut item = ptr::null();
                     let code =
                         native::pam_get_item(self.handle.as_ptr(), native::PAM_CONV, &mut item);
-                    let status = Status::try_from(code)?;
-                    if status != Status::SUCCESS {
-                        return Err(Error::Pam(status));
-                    }
+                    super::check_status(code)?;
                     let conv = item
                         .cast::<native::Conv>()
                         .as_ref()

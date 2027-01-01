@@ -564,6 +564,23 @@ mod tests {
     }
 
     #[test]
+    fn replay_rejects_extra_display_message_with_unchanged_prompt_count() {
+        let state = State::new(Handler(Some(Reply::Pending)));
+        state.enable(Step::Authenticate);
+        invoke(&state, &mixed(), Status::CONV_AGAIN);
+        assert_eq!(state.returned(true), None);
+        state.supply(Answers(vec![vec![1], vec![2]]));
+        state.enable(Step::Authenticate);
+        let mut replay = Vec::from(mixed());
+        replay.push(native::Message {
+            style: MessageStyle::Info as c_int,
+            message: c"notice".as_ptr(),
+        });
+        invoke(&state, &replay, Status::CONV_ERR);
+        assert_eq!(state.returned(false), Some(Cause::Conversation));
+    }
+
+    #[test]
     fn replay_rejects_reordered_prompts_with_identical_styles() {
         let mut prompts = [c"first", c"second"].map(|text| native::Message {
             style: native::PAM_PROMPT_ECHO_ON,

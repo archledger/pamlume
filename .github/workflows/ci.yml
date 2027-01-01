@@ -126,7 +126,7 @@ jobs:
             python3 -I -B "$GITHUB_WORKSPACE/tests/check_starter_pin.py" "$starter"
             cargo fmt --all -- --check
             cargo clippy --all-targets --locked --offline -- -D warnings -D missing_docs
-            python3 -I -B "$feature_checker" "$starter"
+            python3 -I -B "$feature_checker" --shipped "$starter"
             python3 -I -B "$checker" \
               "$CARGO_TARGET_DIR/debug/libpam_${starter}_demo.so" "$@"
             if [ "$starter" = scripted ]; then

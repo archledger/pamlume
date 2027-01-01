@@ -9,8 +9,10 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from native import profiles
+import rollback
 
 
 def digest(data):
@@ -107,6 +109,42 @@ class ReleaseTests(unittest.TestCase):
         self.verify(valid=True)
         self.repo = nested
         self.verify()
+
+    def test_rehearsal_to_receipt(self):
+        old, new = self.scope["predecessor"], self.scope["commit"]
+        previous = rollback.Snapshot(old, b"old archive", b"old lock")
+        candidate = rollback.Snapshot(new, b"new archive", b"new lock")
+        compiler = "host: x86_64-unknown-linux-gnu\nrelease: 1.88.0"
+        output = self.root / "rehearsal"
+        with (
+            patch.object(rollback, "PREDECESSOR", old),
+            patch.object(rollback, "checkout_identity", return_value=(new, self.scope["tree"])),
+            patch.object(rollback, "check_checkout"),
+            patch.object(profiles.RuntimeProfile, "validate", return_value=[]),
+            patch.object(rollback.run, "rust_tools", return_value=("cargo", "rustc")),
+            patch.object(rollback.run, "version", return_value=compiler),
+            patch.object(rollback, "exercise") as exercise,
+        ):
+            exercise.side_effect = [previous, candidate, previous]
+            result = rollback.rehearse("1.88.0", output)
+            self.assertEqual(
+                [(stage.name, pin, saved) for (stage, pin, _, _, *saved), _ in exercise.call_args_list],
+                [("previous", old, []), ("candidate", new, []), ("restored", old, [previous])],
+            )
+            failed = self.root / "failed"
+            exercise.side_effect = [previous, candidate, rollback.RollbackError("mismatch")]
+            with self.assertRaisesRegex(rollback.RollbackError, "restored: mismatch"):
+                rollback.rehearse("1.88.0", failed)
+            self.assertFalse(failed.exists())
+
+        self.assertEqual(result.pop("result"), "pass")
+        self.assertEqual(result.pop("candidate_package_sha256"), digest(candidate.package))
+        result["limitations"] = "Synthetic rehearsal only"
+        self.assertEqual(result, dict(self.scope, limitations=result["limitations"],
+                                      package_sha256=digest(previous.package),
+                                      lock_sha256=digest(previous.lock)))
+        write_receipt(output, result)
+        self.verify(valid=True, path=output / "receipt.json")
 
     def test_rejects_mixed_release_evidence(self):
         for field, value in (
