@@ -56,7 +56,10 @@ def check_checkout(scope):
     head, tree = checkout_identity()
     if scope["commit"] != head or scope["tree"] != tree:
         raise CheckoutError("candidate commit or tree differs from HEAD")
-    old = scope["predecessor"]
+    check_predecessor(head, scope["predecessor"])
+
+
+def check_predecessor(head, old):
     if (not isinstance(old, str) or not re.fullmatch("[0-9a-f]+", old)
             or len(old) != len(head) or old == head):
         raise CheckoutError("expected a distinct, full predecessor commit ID")

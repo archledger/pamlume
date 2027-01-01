@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tomllib
 from tempfile import TemporaryDirectory
 import unittest
@@ -53,6 +54,28 @@ def make_checkout(tmp: str) -> Path:
 
 
 class PolicyTests(unittest.TestCase):
+    def test_packaged_rustdoc_checker_does_not_need_the_starter_tree(self):
+        checker = Path(__file__).with_name("check_rustdoc.py")
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / "tests/check_rustdoc.py"
+            script.parent.mkdir()
+            script.write_bytes(checker.read_bytes())
+            page = root / "index.html"
+            prefix = "https://github.com/archledger/pamlume/blob/" + "a" * 40 + "/"
+            targets = ("docs/backends.md", "docs/releasing.md",
+                       "starter/README.md#scripted-authentication-starter",
+                       "starter/README.md#replay-a-pending-notice")
+            for missing in (None, *targets):
+                with self.subTest(missing=missing):
+                    page.write_text("".join(f'<a href="{prefix}{link}">guide</a>'
+                                            for link in targets if link != missing))
+                    result = subprocess.run([sys.executable, "-IB", script, page],
+                                            text=True, capture_output=True, timeout=10)
+                    self.assertEqual(result.returncode, int(missing is not None), result.stderr)
+                    if missing:
+                        self.assertIn(f"Missing pinned guides: {missing}", result.stderr)
+
     def test_license_choice_and_included_texts(self):
         root = Path(__file__).resolve().parents[1]
         package = tomllib.loads((root / "Cargo.toml").read_text())["package"]

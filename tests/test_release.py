@@ -119,7 +119,8 @@ class ReleaseTests(unittest.TestCase):
         with (
             patch.object(rollback, "PREDECESSOR", old),
             patch.object(rollback, "checkout_identity", return_value=(new, self.scope["tree"])),
-            patch.object(rollback, "check_checkout"),
+            patch.object(rollback, "check_predecessor") as ancestry,
+            patch.object(rollback, "check_checkout") as recheck,
             patch.object(profiles.RuntimeProfile, "validate", return_value=[]),
             patch.object(rollback.run, "rust_tools", return_value=("cargo", "rustc")),
             patch.object(rollback.run, "version", return_value=compiler),
@@ -127,14 +128,18 @@ class ReleaseTests(unittest.TestCase):
         ):
             exercise.side_effect = [previous, candidate, previous]
             result = rollback.rehearse("1.88.0", output)
+            ancestry.assert_called_once_with(new, old)
+            recheck.assert_called_once_with({"commit": new, "tree": self.scope["tree"], "predecessor": old})
             self.assertEqual(
                 [(stage.name, pin, saved) for (stage, pin, _, _, *saved), _ in exercise.call_args_list],
                 [("previous", old, []), ("candidate", new, []), ("restored", old, [previous])],
             )
             failed = self.root / "failed"
+            recheck.reset_mock()
             exercise.side_effect = [previous, candidate, rollback.RollbackError("mismatch")]
             with self.assertRaisesRegex(rollback.RollbackError, "restored: mismatch"):
                 rollback.rehearse("1.88.0", failed)
+            recheck.assert_not_called()
             self.assertFalse(failed.exists())
 
         self.assertEqual(result.pop("result"), "pass")

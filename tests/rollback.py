@@ -21,7 +21,9 @@ import tarfile
 from tempfile import TemporaryDirectory
 import tomllib
 
-from check_release import ROOT, CheckoutError, check_checkout, checkout_identity, git, unique_fields
+from check_release import (
+    ROOT, CheckoutError, check_checkout, check_predecessor, checkout_identity, git, unique_fields,
+)
 from native import profiles
 import run
 
@@ -189,8 +191,8 @@ def rehearse(toolchain, output):
         raise RollbackError("use a new output directory outside the checkout")
     with stage_error("candidate and ancestry"):
         commit, tree = checkout_identity()
+        check_predecessor(commit, PREDECESSOR)
         scope = {"commit": commit, "tree": tree, "predecessor": PREDECESSOR}
-        check_checkout(scope)
     with stage_error("runtime profile"):
         profile = profiles.load_profile(profiles.DEFAULT)
         profile.validate(run.version)
