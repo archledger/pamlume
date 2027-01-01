@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 use super::Context;
-use crate::{native, Error, Status};
+use crate::{native, Error};
 use std::ffi::{c_int, CStr, CString};
 
 /// A failure accessing one variable in the PAM transaction environment.
@@ -122,15 +122,13 @@ fn assignment(name: &CStr, value: &CStr) -> Result<Vec<u8>, EnvError> {
 }
 
 fn write_result(code: c_int) -> Result<(), EnvError> {
-    match Status::try_from(code).map_err(EnvError::Native)? {
-        Status::SUCCESS => Ok(()),
-        status => Err(EnvError::Native(Error::Pam(status))),
-    }
+    super::check_status(code).map_err(EnvError::Native)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Status;
 
     #[test]
     fn names_cannot_be_empty_or_contain_an_assignment() {

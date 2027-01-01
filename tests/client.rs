@@ -59,7 +59,6 @@ struct Script {
     account: c_int,
     open: c_int,
     delete: c_int,
-    prompt_at_end: bool,
     end: c_int,
 }
 
@@ -340,7 +339,7 @@ fn end_failure_is_reported_once() {
 #[test]
 fn conversation_lives_through_end() {
     let mut tx = established(Script {
-        prompt_at_end: true,
+        prompt_on: Some(End(SUCCESS)),
         ..Script::default()
     });
     tx.open_session().unwrap();
@@ -505,9 +504,6 @@ fn dispatch(pamh: Handle, event: Event) -> c_int {
         Open(_) => script.open,
         SetCred(4) => script.delete,
         End(_) => {
-            if script.prompt_at_end {
-                prompt(descriptor);
-            }
             LIVE.set(None);
             script.end
         }

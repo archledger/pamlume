@@ -313,14 +313,18 @@ impl Context<'_> {
     }
 }
 
+fn check_status(code: c_int) -> Result<(), Error> {
+    match Status::try_from(code)? {
+        Status::SUCCESS => Ok(()),
+        status => Err(Error::Pam(status)),
+    }
+}
+
 /// # Safety
 /// On success, `slot` must contain null or a pointer satisfying [`CStr::from_ptr`]
 /// for the duration of the copy. On failure the slot may be uninitialized.
 unsafe fn snapshot<T>(code: c_int, slot: &MaybeUninit<*const T>) -> Result<Option<CString>, Error> {
-    let status = Status::try_from(code)?;
-    if status != Status::SUCCESS {
-        return Err(Error::Pam(status));
-    }
+    check_status(code)?;
     // SAFETY: A successful lookup guarantees an initialized pointer.
     let value = unsafe { slot.assume_init() };
     if value.is_null() {
