@@ -442,7 +442,7 @@ pub(crate) mod item_tests {
 
     impl Items {
         /// # Safety
-        /// Use only the three getters backed by this test handle.
+        /// Use only the three item getters or silent user acquisition.
         unsafe fn context(&mut self, silent: bool) -> Context<'_> {
             Context {
                 handle: NonNull::from(self).cast(),
@@ -613,6 +613,21 @@ pub(crate) mod item_tests {
             assert_eq!(replacement.as_deref(), Some(c"replacement"));
             assert!(items.lookups.is_empty());
         }
+    }
+
+    #[test]
+    fn silent_user_lookup_propagates_the_first_error_without_prompting() {
+        let mut items = Items {
+            lookups: &[(2, 29, None)],
+            live: None,
+        };
+        // SAFETY: Silent acquisition uses the synthetic PAM_USER getter.
+        let mut ctx = unsafe { items.context(true) };
+        assert!(matches!(
+            crate::UserSource::acquire_user(&mut ctx, None),
+            Err(Error::Pam(Status::BAD_ITEM))
+        ));
+        assert!(items.lookups.is_empty());
     }
 
     #[test]
