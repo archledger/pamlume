@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Regression checks for Pamlume's source distribution policy."""
 
-import json
 import os
 from pathlib import Path
 import re
@@ -11,6 +10,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from policy import check_policy
+from run import toml_path
 
 
 MANIFEST = '''[package]
@@ -168,7 +168,7 @@ version = "0.1.0"
 edition = "{edition}"
 publish = false
 [dependencies]
-pamlume = {{ path = {json.dumps(str(root))} }}
+pamlume = {{ path = {toml_path(root)} }}
 """)
                 write(project, "tests/downstream.rs", "#![deny(warnings)]\n" + source)
                 write(project, "tests/display.rs", "#![deny(warnings)]\n" + display)
