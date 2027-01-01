@@ -10,12 +10,15 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 import check_starter_features
-from client import verify_features
+import check_starter_walkthrough as walkthrough
+import run
+from client import verify_features, workspace
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,7 +34,7 @@ class FeatureTests(unittest.TestCase):
         self.lib.touch()
 
     def manifest(self, edition, options="", dev=False):
-        dependency = f'package = "pamlume", path = {json.dumps(str(ROOT))}'
+        dependency = f'package = "pamlume", path = {run.toml_path(ROOT)}'
         manifest = f"""[workspace]
 [package]
 name = "consumer"
@@ -43,7 +46,7 @@ fixture = {{ {dependency}{options} }}
 """
         if dev:
             manifest += f'[dev-dependencies]\nfixture = {{ {dependency}, features = ["test-support"] }}\n'
-        (self.project / "Cargo.toml").write_text(manifest)
+        (self.project / "Cargo.toml").write_text(manifest, encoding="utf-8")
 
     def cargo(self, *args, status=0):
         result = subprocess.run(
@@ -53,6 +56,30 @@ fixture = {{ {dependency}{options} }}
         )
         self.assertEqual(result.returncode, status, result.stderr + result.stdout)
         return result.stdout
+
+    def test_dependency_path_round_trip(self):
+        root = self.project / 'space "quote" \\ 🦊\x7f'
+        with patch.object(sys.modules[__name__], "ROOT", root):
+            self.manifest("2024", dev=True)
+        with (self.project / "Cargo.toml").open("rb") as file:
+            manifest = tomllib.load(file)
+        for table in ("dependencies", "dev-dependencies"):
+            self.assertEqual(manifest[table]["fixture"]["path"], str(root))
+
+    def test_downstream_test_named_pamlume(self):
+        self.manifest("2021")
+        integration = self.project / "tests/pamlume.rs"
+        integration.parent.mkdir()
+        integration.touch()
+        metadata = json.loads(self.cargo("metadata", "--format-version=1"))
+        package, = [p for p in metadata["packages"] if p["name"] == "pamlume"]
+        for flags in ([], ["--release"]):
+            with self.subTest(flags=flags):
+                output = self.cargo("check", "--tests", "--message-format=json", *flags)
+                messages = [json.loads(line) for line in output.splitlines()]
+                targets = [m["target"]["src_path"] for m in messages if m["reason"] == "compiler-artifact"]
+                self.assertIn(str(integration.resolve()), targets)
+                verify_features(messages, [], package)
 
     def test_standalone_checker(self):
         self.manifest("2021", dev=True)
@@ -174,11 +201,60 @@ fn policy(sink: &mut impl DisplaySink) {
                 self.assertIn(f"fixture::{module}", error["message"]["message"])
 
 
+class PortabilityTests(unittest.TestCase):
+    def test_client_link_arguments(self):
+        with TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            observer = project / 'a {"quoted"} \\ 🦊' / "observer.o"
+            workspace(project, "a" * 40, "0.1.0", [str(observer), "-lpam"])
+            for edition in ("2021", "2024"):
+                with self.subTest(edition=edition):
+                    app = project / f"app{edition}"
+                    self.assertEqual((app / "link-args.txt").read_text(encoding="utf-8"),
+                                     f"{observer}\n-lpam")
+                    subprocess.run(
+                        ["rustc", "--edition", edition, "--emit=metadata", "build.rs"],
+                        cwd=app, check=True, timeout=60,
+                    )
+
+    def test_rejects_multiline_link_arguments(self):
+        for separator in ("\r", "\n"):
+            with self.subTest(separator=separator), TemporaryDirectory() as tmp:
+                with self.assertRaises(ValueError):
+                    workspace(Path(tmp), "a" * 40, "0.1.0",
+                              [f"observer.o{separator}cargo::rustc-link-arg=extra"])
+
+    def test_walkthrough_scans_test_output_but_allows_cargo_paths(self):
+        for test, name, count, secret in (
+            (walkthrough.CLIENT_TEST, "client", 17, "fox"),
+            (walkthrough.SCRIPTED_TEST, "scripted", 1, walkthrough.NOTICE),
+        ):
+            project = Path("/scratch/den") / secret / "demo"
+            progress = f"   Compiling pam_{name}_demo v0.1.0 ({project})\n"
+            source = "main" if name == "client" else "lib"
+            stderr = progress + f"     Running unittests src/{source}.rs ({project}/target/debug/deps/demo)\n"
+            stdout = f"test {test} ... ok\ntest result: ok. {count} passed; 0 failed;\n"
+            for out, err in (("", ""), (secret, ""), ("", secret), (progress, ""), ("", progress),
+                             ("", str(project))):
+                result = subprocess.CompletedProcess([], 0, stdout + out, stderr + err)
+                with self.subTest(test=test, out=out, err=err), patch("subprocess.run", return_value=result):
+                    if out or err:
+                        with self.assertRaisesRegex(SystemExit, "exposed"):
+                            walkthrough.check(project, test, "baseline")
+                    else:
+                        with redirect_stdout(StringIO()):
+                            walkthrough.check(project, test, "baseline")
+
+            result = subprocess.CompletedProcess([], 0, stdout, progress)
+            with patch("subprocess.run", return_value=result), self.assertRaisesRegex(SystemExit, "exposed"):
+                walkthrough.check(project, test, "missing Cargo boundary")
+
+
 class StarterTests(unittest.TestCase):
     def setUp(self):
         metadata = {"packages": [{"name": "pamlume", "id": "pinned"}]}
         self.metadata = subprocess.CompletedProcess([], 0, json.dumps(metadata))
-        self.normal = {"reason": "compiler-artifact", "target": {"name": "pamlume"},
+        self.normal = {"reason": "compiler-artifact", "target": {"name": "pamlume", "kind": ["lib"]},
                        "package_id": "pinned", "features": ["client"], "fresh": True}
         self.dev = dict(self.normal, features=["client", "test-support"])
         self.done = {"reason": "build-finished", "success": True}
@@ -324,6 +400,13 @@ class StarterTests(unittest.TestCase):
                 with self.subTest(phase=phase, count=count), self.assertRaises(SystemExit) as error:
                     self.check(*phases)
                 self.assertEqual(str(error.exception), f"{phase}: expected one pamlume artifact, found {count}")
+
+    def test_only_a_library_can_satisfy_the_dependency(self):
+        test = dict(self.normal, target={"name": "pamlume", "kind": ["test"]})
+        other = dict(self.normal, package_id="other")
+        for artifacts in ([test], [self.normal, other], [other, dict(test, package_id="consumer")]):
+            with self.subTest(artifacts=artifacts), self.assertRaises(ValueError):
+                verify_features([*artifacts, self.done], ["client"], {"id": "pinned"})
 
     def test_wrong_revision_precedes_feature_mismatch(self):
         artifact = dict(self.normal, package_id="other", features=[])

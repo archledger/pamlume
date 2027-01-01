@@ -33,6 +33,10 @@ DRIVER_FLAGS = (
 )
 
 
+def toml_path(path):
+    return json.dumps(str(path), ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
 def driver_flags(runtime):
     return (*DRIVER_FLAGS, "-DPAMLUME_MUSL") if runtime.musl else DRIVER_FLAGS
 
@@ -248,8 +252,8 @@ path = "lib.rs"
 crate-type = ["cdylib"]
 
 [dependencies]
-{dependency} = {{ package = "pamlume", path = {json.dumps(str(dependency_root))} }}
-""")
+{dependency} = {{ package = "pamlume", path = {toml_path(dependency_root)} }}
+""", encoding="utf-8")
     (project / "lib.rs").write_text("#![deny(warnings, unsafe_op_in_unsafe_fn)]\n" + source)
     if with_fixture:
         for name in ("fixture.rs", "decision.rs"):

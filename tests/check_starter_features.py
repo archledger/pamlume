@@ -21,13 +21,19 @@ def feature_names(features):
 
 def verify_features(messages, expected, package):
     require_finished(messages, True)
-    artifacts = [m for m in messages if m["reason"] == "compiler-artifact"
-                 and m["target"]["name"] == "pamlume"]
+    artifacts = []
+    for message in messages:
+        if message["reason"] != "compiler-artifact" or message["target"]["name"] != "pamlume":
+            continue
+        pinned = message["package_id"] == package["id"]
+        if message["target"]["kind"] != ["lib"]:
+            continue
+        if not pinned:
+            raise ValueError("wrong package revision")
+        artifacts.append(message)
     if len(artifacts) != 1:
         raise ValueError(f"expected one pamlume artifact, found {len(artifacts)}")
     crate = artifacts[0]
-    if crate["package_id"] != package["id"]:
-        raise ValueError("wrong package revision")
     features = crate.get("features")
     if not isinstance(features, list) or not all(
         isinstance(name, str) and name and name.isprintable() for name in features
