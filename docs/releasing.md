@@ -102,23 +102,44 @@ An additive inventory alone cannot establish compatibility.
 
 ## Choose the Irlume reference for F5
 
-The approved gate 3 reference remains
-[Irlume v0.20.0](https://github.com/archledger/irlume/releases/tag/v0.20.0).
-Its signed annotated tag object
-`74849bbf6fb92b27d1274729856203b59b7063cd` peels to commit
-`df2620910a6e6af53a21627cce1b230d5379c835`. New releases never advance
-the reference automatically. Keep F5 paused until the owner nominates a
-Pamlume commit for release.
+Use [Irlume v0.22.0](https://github.com/archledger/irlume/releases/tag/v0.22.0)
+for future gate 3 comparisons only after independent approval and merge
+of this reference change. Until then, v0.20.0 remains the approved reference.
+The signed annotated v0.22.0 tag object
+`5c83e70f8ed82073218281189f8aa7026dd83cab` peels to commit
+`6823ad6f592fd8a5943d6059cd331297e8ce151f`. New releases never advance
+the reference automatically. Keep F5 paused until the owner nominates
+an exact Pamlume commit for release.
 
-Irlume v0.20.0 keeps the supported Pamlume v0.1.0 integration and includes
-the fixture changes from [Irlume #1654](https://github.com/archledger/irlume/pull/1654),
-which landed after [v0.19.1](https://github.com/archledger/irlume/tree/83f4a58e254b8401a0ccefdf3ca40fbeb25ae943).
-The [diff from v0.19.0](https://github.com/archledger/irlume/compare/91e5346396db82354e63d35207b537bc5b234a45...df2620910a6e6af53a21627cce1b230d5379c835)
-leaves the sources and tests in `irlume-pam` and `irlume-pam-view`
-unchanged. Only CycloneDX metadata changed in those crates. The workspace
-manifest and lock changed only Irlume versions. The release also changes
-paired camera startup, grouped capture, IR teardown and vision caching.
-CI and packaging now use `models-v2`.
+Irlume v0.22.0 retains the supported Pamlume v0.1.0 pin in its
+[manifest](https://github.com/archledger/irlume/blob/6823ad6f592fd8a5943d6059cd331297e8ce151f/Cargo.toml)
+and [lockfile](https://github.com/archledger/irlume/blob/6823ad6f592fd8a5943d6059cd331297e8ce151f/Cargo.lock).
+It includes the [Debian size correction](https://github.com/archledger/irlume/pull/1747).
+The published `irlume_0.22.0_amd64.deb` (SHA-256
+`e70706a99b5beed68a6e62c3d01c890b1b31470ca9931e4e7793726c857cbcb4`)
+declares `Installed-Size: 426593`.
+Recomputing the estimate from 52 regular files, two symlinks and 36
+directories gives the same KiB total. This checks only the published
+standard package. **Gate 3 remains open.**
+
+The [changes since v0.20.0](https://github.com/archledger/irlume/compare/df2620910a6e6af53a21627cce1b230d5379c835...6823ad6f592fd8a5943d6059cd331297e8ce151f)
+affect both PAM modules. The wrapper changes wait deadlines, low-light
+prompts and session handling. The view module adds diagnostics for failures
+detaching the private PAM view. Both crates keep their direct dependencies.
+`irlume-auth` and `irlume-vision` now depend directly on `subtle`. The
+workspace enables `zeroize` on several dependencies and updates `libc`
+and `x509-cert` in the lockfile.
+Debian packaging now selects an explicit Cargo target, sets file modes
+and changes service hooks. Freeze the test inventory from the tagged source.
+
+Preserve both failed strict audits and the hold against
+[Irlume v0.20.0](https://github.com/archledger/irlume/releases/tag/v0.20.0),
+tag object `74849bbf6fb92b27d1274729856203b59b7063cd` and peeled commit
+`df2620910a6e6af53a21627cce1b230d5379c835`. Its
+[nFPM 2.47.0](https://github.com/goreleaser/nfpm/blob/v2.47.0/deb/deb.go)
+recipe rounded the combined regular-file bytes down to KiB. Both pins
+understated the absolute package estimates. Keep those decisions tied
+to the original inputs. Never substitute patched packages or later results.
 
 Preserve the original gate 3 failure and hold against signed
 [Irlume v0.19.0](https://github.com/archledger/irlume/tree/91e5346396db82354e63d35207b537bc5b234a45),
@@ -128,8 +149,10 @@ tag object `514dcde467e40db5ace53bb8c5761e8a357b0f0f` and peeled commit
 or other exact snapshots separate. These supplemental results cannot
 satisfy gate 3. No later comparison clears a v0.19.0 failure.
 
-At release qualification, repeat the full [gate 3 comparison and rollback](#apply-the-six-gates).
-For each compiler, retest these cases on both pins under matching conditions.
+At the next nomination, repeat the full [gate 3 comparison and rollback](#apply-the-six-gates).
+Use the tagged fixtures, which include [Irlume #1654](https://github.com/archledger/irlume/pull/1654).
+Retest the earlier failures and the new wrapper cases on both pins
+with each compiler under matching conditions.
 
 - Run the paired BRIO hot-reopen test in the workspace and in isolation.
   The fixture now holds the first synthetic IR frame until RGB starts its
@@ -141,20 +164,28 @@ For each compiler, retest these cases on both pins under matching conditions.
   token publication and leaves the PAM stack unchanged. The new simulated
   `systemctl` timings are diagnostic only.
 - Exercise synthetic lockouts directly through PAM and compare return codes.
+- Run the tagged `pamwrap` tests for slow replies, soft-lighting prompts,
+  remote sessions and nested attempts. Check that the view module reports
+  each detach failure and stays quiet on success.
 
-For each pin, test a matching set of actual standard, LiteRT-capable and
-add-on Debian packages. Check runtime digests and file modes. The v0.20.0
-offline builder requires Rust 1.88.0 and uses the signed v0.19.0 Debian
-package as a donor. Preseed `models/liveness_vit.onnx` with the quantized
-weight from `models-v2`.
+Use the [v0.22.0 offline builder](https://github.com/archledger/irlume/blob/6823ad6f592fd8a5943d6059cd331297e8ce151f/packaging/debian/build-deb.sh)
+on Debian 12 amd64 with Rust 1.88.0. It requires the signed
+[v0.21.0](https://github.com/archledger/irlume/releases/tag/v0.21.0)
+donor `irlume_0.21.0_amd64.deb` (SHA-256
+`78de47a17a419e90ab8d92f7f33247e94e7bf682b49fc9a798ea0ad08f0372bb`).
+Use it only for runtime files and model weights. The donor still understates
+its own `Installed-Size`; never copy that field into a new package.
+Verify all seven model hashes, including the quantized `models-v2` weight
+for `liveness_vit.onnx`.
+The [donor update to v0.22.0](https://github.com/archledger/irlume/pull/1795)
+landed after the tag.
 
-**Gate 3 remains open.** The v0.20.0 recipe uses
-[nFPM 2.47.0](https://github.com/goreleaser/nfpm/blob/v2.47.0/deb/deb.go),
-which rounds the combined regular-file bytes down to KiB. The resulting
-packages understate `Installed-Size` and cannot pass the
-[metadata check](#decide-gate-3) as built. Preserve both failed strict
-audits and their original decisions. A supplemental comparison cannot
-clear them. Never substitute a patched working tree or a later release.
+For each pin, build fresh standard and LiteRT-capable packages and the
+matching private add-on. Check runtime digests and file modes. Verify that
+the add-on records the SHA-256 of the final capable archive after size
+correction. Recompute `Installed-Size` for all six archives and repeat the
+strict comparison, crossed-pair checks and rollback under the
+[gate 3 rules](#decide-gate-3).
 
 To change the reference, open a Pamlume GitHub pull request updating this
 section with the next proposed Irlume release, its signed annotated tag
